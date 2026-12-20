@@ -1,0 +1,37 @@
+#pragma once
+
+#include <QMenu>
+#include <QObject>
+#include <QSystemTrayIcon>
+
+namespace stasis {
+
+class CaptureSession;
+
+namespace platform {
+class GlobalHotkey;
+}
+
+// 常驻后台的程序本体：菜单栏图标、全局快捷键，以及发起每一次截图。
+class Application : public QObject {
+    Q_OBJECT
+
+public:
+    explicit Application(QObject *parent = nullptr);
+    ~Application() override;
+
+    void startCapture();
+
+private:
+    void showPermissionHelp();
+    void showWarning(const QString &title, const QString &text);
+
+    QMenu m_menu;
+    QSystemTrayIcon m_trayIcon;
+    platform::GlobalHotkey *m_hotkey = nullptr;
+    CaptureSession *m_session = nullptr;
+    // 从开始截屏到截图界面关闭的整个过程中为 true，期间不再发起新的截图。
+    bool m_capturing = false;
+};
+
+} // namespace stasis
