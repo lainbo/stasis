@@ -27,6 +27,9 @@ public:
     // toDisplay 把 sRGB 颜色换算到所在显示器的色彩空间。
     PropertyBar(ToolState *tools, const QColorTransform &toDisplay, QWidget *parent);
 
+    // 让当前工具的滑杆接收方向键。只在选中了工具时调用。
+    void focusSlider();
+
 private:
     void rebuildVariants();
     void syncWithStyle();

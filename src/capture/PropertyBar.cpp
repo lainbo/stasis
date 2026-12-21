@@ -22,15 +22,26 @@ namespace {
 
 constexpr int kSliderLength = 96;
 
-QSlider *createSlider(int minimum, int maximum, const QString &toolTip, QWidget *parent)
-{
-    auto *slider = new QSlider(Qt::Horizontal, parent);
-    slider->setRange(minimum, maximum);
-    slider->setFixedWidth(kSliderLength);
-    slider->setFocusPolicy(Qt::NoFocus);
-    slider->setToolTip(toolTip);
-    return slider;
-}
+// 滑杆。用鼠标很难调准，点过或拖过以后可以用方向键每次加减 1。
+class Slider : public QSlider {
+public:
+    Slider(int minimum, int maximum, const QString &toolTip, QWidget *parent)
+        : QSlider(Qt::Horizontal, parent)
+    {
+        setRange(minimum, maximum);
+        setFixedWidth(kSliderLength);
+        setFocusPolicy(Qt::ClickFocus);
+        setToolTip(toolTip);
+    }
+
+protected:
+    // 收起以后，方向键回到截图窗口。
+    void hideEvent(QHideEvent *event) override
+    {
+        QSlider::hideEvent(event);
+        clearFocus();
+    }
+};
 
 // 滑块右边的数值，宽度按最大值留出。
 QLabel *createValueLabel(int maximum, QWidget *parent)
@@ -49,17 +60,18 @@ PropertyBar::PropertyBar(ToolState *tools, const QColorTransform &toDisplay, QWi
     , m_variantLayout(new QHBoxLayout)
     , m_variantButtons(new QButtonGroup(this))
     , m_variantSeparator(ui::createPanelSeparator(this))
-    , m_width(createSlider(annotation::kMinWidth, annotation::kMaxWidth,
-                           tr("粗细。画完后也可以用滚轮或触摸板双指上下滑动调整"), this))
+    , m_width(new Slider(annotation::kMinWidth, annotation::kMaxWidth,
+                         tr("粗细。画完后也可以用滚轮或触摸板双指上下滑动调整，再按方向键微调"), this))
     , m_widthLabel(createValueLabel(annotation::kMaxWidth, this))
     , m_cornerRadiusGroup(new QWidget(this))
     , m_cornerRadius(new ui::NumberField(annotation::kMaxCornerRadius, m_cornerRadiusGroup))
     , m_colorSeparator(ui::createPanelSeparator(this))
     , m_color(new ui::ColorControl(toDisplay, this))
     , m_dimmingGroup(new QWidget(this))
-    , m_dimming(createSlider(0, annotation::kMaxDimming,
-                             tr("四周遮罩的深浅，0 是没有遮罩，100 是全黑。也可以用滚轮或触摸板双指上下滑动调整"),
-                             m_dimmingGroup))
+    , m_dimming(new Slider(
+          0, annotation::kMaxDimming,
+          tr("四周遮罩的深浅，0 是没有遮罩，100 是全黑。也可以用滚轮或触摸板双指上下滑动调整，再按方向键微调"),
+          m_dimmingGroup))
     , m_dimmingLabel(createValueLabel(annotation::kMaxDimming, m_dimmingGroup))
 {
     ui::applyPanelStyle(this);
@@ -152,6 +164,11 @@ void PropertyBar::syncWithStyle()
     m_widthLabel->setEnabled(m_tools->variant().hasWidth);
     m_cornerRadius->setValue(style.cornerRadius);
     m_color->setColor(style.color);
+}
+
+void PropertyBar::focusSlider()
+{
+    (m_tools->tool() == Tool::Spotlight ? m_dimming : m_width)->setFocus();
 }
 
 void PropertyBar::syncWithDimming()

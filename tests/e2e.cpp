@@ -273,6 +273,8 @@ private slots:
     void maskComesAndGoesWithSpotlights();
     void insideOfSpotlightCanBeDrawnOn();
     void maskDepthIsSaved();
+    void arrowKeysFineTuneSlider_data();
+    void arrowKeysFineTuneSlider();
     void savedStylesStayReadable();
     void panelsKeepShortcutsWorking();
     void panelsFitAfterSwitchingTools();
@@ -1569,6 +1571,73 @@ void CaptureTest::maskDepthIsSaved()
     }
 }
 
+void CaptureTest::arrowKeysFineTuneSlider_data()
+{
+    QTest::addColumn<Tool>("tool");
+    QTest::addColumn<int>("wheelStep");
+    QTest::newRow("粗细") << Tool::Line << 1;
+    QTest::newRow("遮罩") << Tool::Spotlight << 5;
+}
+
+void CaptureTest::arrowKeysFineTuneSlider()
+{
+    QFETCH(Tool, tool);
+    QFETCH(int, wheelStep);
+    const QImage blank = exported();
+    QVERIFY(openTool(toolSpec(tool)));
+    drag(m_overlay, {200, 150}, {400, 250});
+    QSlider *slider = tool == Tool::Spotlight ? dimmingSlider() : propertyBar()->findChild<QSlider *>();
+    slider->setValue(20);
+    // 按键发给窗口，由窗口交给当前接收按键的控件。
+    const auto press = [this](Qt::Key key) { QTest::keyClick(m_overlay->windowHandle(), key); };
+
+    // 没有动过滑杆时，方向键不改变数值。
+    press(Qt::Key_Up);
+    QCOMPARE(slider->value(), 20);
+
+    // 用鼠标拖过滑杆，之后上和右加 1，下和左减 1，选中的标注跟着变。
+    drag(slider, {slider->width() / 4, slider->height() / 2}, {slider->width() / 2, slider->height() / 2});
+    const int dragged = slider->value();
+    const QImage before = exported();
+    press(Qt::Key_Up);
+    QCOMPARE(slider->value(), dragged + 1);
+    QVERIFY(exported() != before);
+    press(Qt::Key_Right);
+    QCOMPARE(slider->value(), dragged + 2);
+    press(Qt::Key_Down);
+    QCOMPARE(slider->value(), dragged + 1);
+    press(Qt::Key_Left);
+    QCOMPARE(slider->value(), dragged);
+    QCOMPARE(exported(), before);
+
+    // 点一下截图，方向键就不再调整。
+    QTest::mouseClick(m_overlay, Qt::LeftButton, {}, {150, 100});
+    press(Qt::Key_Up);
+    QCOMPARE(slider->value(), dragged);
+
+    // 用滚轮调过以后也一样可以微调。
+    QTest::wheelEvent(m_overlay->windowHandle(), QPoint(150, 100), {0, QWheelEvent::DefaultDeltasPerStep});
+    QCOMPARE(slider->value(), dragged + wheelStep);
+    press(Qt::Key_Down);
+    QCOMPARE(slider->value(), dragged + wheelStep - 1);
+
+    // 收起工具后方向键不再调整。
+    closeTool();
+    press(Qt::Key_Up);
+    QCOMPARE(slider->value(), dragged + wheelStep - 1);
+
+    // 调过滑杆以后，delete 仍然删除选中的标注，Esc 仍然退出截图。
+    QVERIFY(openTool(toolSpec(tool)));
+    QTest::mouseClick(m_overlay, Qt::LeftButton, {}, tool == Tool::Spotlight ? QPoint(300, 150) : QPoint(300, 200));
+    drag(slider, {slider->width() / 2, slider->height() / 2}, {slider->width() / 4, slider->height() / 2});
+    QVERIFY(exported() != blank);
+    press(Qt::Key_Backspace);
+    QCOMPARE(exported(), blank);
+    QSignalSpy finished(m_session.get(), &CaptureSession::finished);
+    press(Qt::Key_Escape);
+    QCOMPARE(finished.count(), 1);
+}
+
 void CaptureTest::savedStylesStayReadable()
 {
     // 用户的设置文件里存着工具名和样式序号。已有的行不能改名、删除或调换顺序，新样式只能加在后面。
@@ -1626,10 +1695,11 @@ void CaptureTest::panelsKeepShortcutsWorking()
             if (QWidget *popup = QApplication::activePopupWidget())
                 popup->close();
         }
-        // 面板里的控件拿走键盘焦点后，Esc、回车、delete 就到不了截图窗口。
+        // 面板里的控件拿走键盘焦点后，Esc、回车、delete 就到不了截图窗口。滑杆只用方向键，点过才接收。
         for (const auto *widget : m_overlay->findChildren<QWidget *>()) {
+            const auto expected = qobject_cast<const QSlider *>(widget) ? Qt::ClickFocus : Qt::NoFocus;
             if (widget->window() == m_overlay)
-                QVERIFY2(widget->focusPolicy() == Qt::NoFocus, widget->metaObject()->className());
+                QVERIFY2(widget->focusPolicy() == expected, widget->metaObject()->className());
         }
     }
     QSignalSpy finished(m_session.get(), &CaptureSession::finished);

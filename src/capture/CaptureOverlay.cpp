@@ -209,9 +209,9 @@ void CaptureOverlay::mousePressEvent(QMouseEvent *event)
 {
     if (event->button() != Qt::LeftButton || isOnPanel(event->position()))
         return;
-    // 二级菜单里的输入框正在输入时，点截图就结束输入，之后的按键回到截图窗口。
-    if (QWidget *input = focusWidget())
-        input->clearFocus();
+    // 二级菜单里的输入框或滑杆正在接收按键时，点截图后按键回到截图窗口。
+    if (QWidget *control = focusWidget())
+        control->clearFocus();
 
     const QPointF pos = event->position();
     const auto tool = m_tools->tool();
@@ -315,6 +315,8 @@ void CaptureOverlay::wheelEvent(QWheelEvent *event)
         m_tools->setDimming(m_tools->dimming() + steps * kDimmingPerStep);
     else
         m_tools->setWidth(m_tools->style().width + steps);
+    // 滚轮调的就是滑杆的数值，接着也可以用方向键微调。
+    m_propertyBar->focusSlider();
 }
 
 void CaptureOverlay::keyPressEvent(QKeyEvent *event)
