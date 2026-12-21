@@ -147,7 +147,7 @@ void PropertyBar::rebuildVariants()
     m_colorSeparator->setVisible(spec.hasColor);
     m_color->setVisible(spec.hasColor);
     m_dimmingGroup->setVisible(tool == Tool::Spotlight);
-    m_color->setDefaultColor(spec.defaultStyle.color);
+    m_color->setPresets(QList<QColor>{spec.defaultStyle.color} + spec.presetColors);
     syncWithStyle();
     adjustSize();
 }

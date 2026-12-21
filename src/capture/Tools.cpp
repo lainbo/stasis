@@ -61,6 +61,8 @@ const QList<ToolSpec> &toolSpecs()
             .defaultStyle = {ui::kHighlighterColor, kDefaultHighlighterWidth, LineAnnotation::Straight},
             // 系统指针不能和画面正片叠底，用半透明代替：看得清下面的文字，也认得出颜色。
             .cursorDotOpacity = 0.5,
+            // 正片叠底时白色画不出来，黑色会盖住文字，所以不列出黑白两色。
+            .presetColors = ui::kPresetColors,
         },
         {
             .tool = Tool::Rectangle,

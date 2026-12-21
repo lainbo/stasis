@@ -4,7 +4,6 @@
 #include "ui/Colors.h"
 
 #include <QAbstractButton>
-#include <QColorTransform>
 #include <QConicalGradient>
 #include <QHBoxLayout>
 #include <QPainter>
@@ -91,34 +90,37 @@ private:
 
 ColorControl::ColorControl(const QColorTransform &toDisplay, QWidget *parent)
     : QWidget(parent)
+    , m_toDisplay(toDisplay)
+    , m_layout(new QHBoxLayout(this))
     , m_picker(new ColorPicker(toDisplay, this))
 {
-    auto *layout = new QHBoxLayout(this);
-    layout->setContentsMargins(0, 0, 0, 0);
-    layout->setSpacing(2);
-
-    // 第一个留给默认颜色，由 setDefaultColor() 设置。
-    for (const QColor &preset : QList<QColor>{QColor()} + kPresetColors) {
-        auto *swatch = new Swatch(toDisplay, preset, false, this);
-        swatch->setToolTip(preset.name());
-        connect(swatch, &QAbstractButton::clicked, this, [this, swatch] { choose(swatch->color()); });
-        layout->addWidget(swatch);
-        m_presets.append(swatch);
-    }
+    m_layout->setContentsMargins(0, 0, 0, 0);
+    m_layout->setSpacing(2);
 
     m_custom = new Swatch(toDisplay, QColor(), true, this);
     m_custom->setToolTip(tr("自定义颜色"));
     connect(m_custom, &QAbstractButton::clicked, this,
             [this] { m_picker->popup(m_color, QRect(m_custom->mapToGlobal(QPoint(0, 0)), m_custom->size())); });
-    layout->addWidget(m_custom);
+    m_layout->addWidget(m_custom);
 
     connect(m_picker, &ColorPicker::colorPicked, this, &ColorControl::choose);
 }
 
-void ColorControl::setDefaultColor(const QColor &color)
+void ColorControl::setPresets(const QList<QColor> &colors)
 {
-    m_presets.first()->setColor(color);
-    m_presets.first()->setToolTip(color.name());
+    qDeleteAll(m_presets);
+    m_presets.clear();
+    for (const QColor &color : colors) {
+        auto *swatch = new Swatch(m_toDisplay, color, false, this);
+        swatch->setToolTip(color.name());
+        connect(swatch, &QAbstractButton::clicked, this, [this, color] { choose(color); });
+        m_layout->insertWidget(int(m_presets.size()), swatch);
+        // 控件正显示时，新加的色块默认要等到事件循环才显示，外面的菜单算尺寸时会漏掉它们。
+        swatch->show();
+        m_presets.append(swatch);
+    }
+    // 立即更新布局，外面的菜单接着算尺寸时才是新的宽度。
+    m_layout->activate();
 }
 
 void ColorControl::setColor(const QColor &color)

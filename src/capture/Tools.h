@@ -1,7 +1,9 @@
 #pragma once
 
 #include "annotation/Style.h"
+#include "ui/Colors.h"
 
+#include <QColor>
 #include <QList>
 #include <QPointF>
 #include <QString>
@@ -41,6 +43,8 @@ struct ToolSpec {
     bool hasCornerRadius = false;
     // 有没有颜色可以选。
     bool hasColor = true;
+    // 二级菜单里排在默认颜色后面的常用色。
+    QList<QColor> presetColors = ui::kPresetColorsWithBlackAndWhite;
 };
 
 // 所有工具的说明。

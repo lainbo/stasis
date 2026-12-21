@@ -19,10 +19,12 @@ inline const QColor kHighlighterColor = QColor::fromRgb(0xffff00);
 
 // 选颜色时列出的常用色，排在工具的默认颜色后面。
 inline const QList<QColor> kPresetColors{
-    QColor::fromRgb(0x00b42a),
     QColor::fromRgb(0xff7d00),
+    QColor::fromRgb(0x00b42a),
     QColor::fromRgb(0x165eff),
 };
+inline const QList<QColor> kPresetColorsWithBlackAndWhite =
+    kPresetColors + QList<QColor>{QColor::fromRgb(0xffffff), QColor::fromRgb(0x000000)};
 
 // 解析用户输入的颜色，不区分大小写，前后空格不限：
 // HEX 写成 #d84a2e、d84a2e 或缩写 #d4a；RGB 写成 rgb(216, 74, 46)、216, 74, 46 或 216 74 46。

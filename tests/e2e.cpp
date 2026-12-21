@@ -280,6 +280,7 @@ private slots:
     void panelsFitAfterSwitchingTools();
     void panelGapsIgnoreClicks();
     void defaultColorCanBeChosenAgain();
+    void commonColorsAreListedInOrder();
     void typedColorIsExported();
     void colorCanBePickedFromGradient();
     void wheelChangesWidth_data();
@@ -1797,7 +1798,7 @@ void CaptureTest::defaultColorCanBeChosenAgain()
             continue;
         QVERIFY(openTool(spec));
         for (const auto &[button, expected] :
-             {std::pair(1, QColor(0x00, 0xb4, 0x2a)), std::pair(0, spec.defaultStyle.color)}) {
+             {std::pair(1, QColor(0xff, 0x7d, 0x00)), std::pair(0, spec.defaultStyle.color)}) {
             QTest::mouseClick(colorButtons()[button], Qt::LeftButton);
             QCOMPARE(colorButtons()[button]->toolTip(), expected.name());
             drag(m_overlay, {200, 150}, {420, 260});
@@ -1805,6 +1806,38 @@ void CaptureTest::defaultColorCanBeChosenAgain()
             QVERIFY2(sameColor(color, expected), qPrintable("导出的颜色是 " + color.name()));
             QTest::keyClick(m_overlay, Qt::Key_Backspace);
         }
+    }
+}
+
+void CaptureTest::commonColorsAreListedInOrder()
+{
+    // 灰色的画面，黑色和白色都看得出来。
+    open({makeFrame({}, [](int, int) { return qRgb(128, 128, 128); })});
+    drag(m_overlay, kSelection.topLeft(), kSelection.topLeft() + QPoint(kSelection.width(), kSelection.height()));
+    // 第一个是工具的默认颜色，后面是橙、绿、蓝、白、黑，最后是自定义颜色。荧光笔没有白和黑。
+    const QStringList common{"#ff7d00", "#00b42a", "#165eff", "#ffffff", "#000000"};
+    for (const ToolSpec &spec : toolSpecs()) {
+        if (!spec.hasColor)
+            continue;
+        QVERIFY(openTool(spec));
+        QStringList listed;
+        for (const QAbstractButton *button : colorButtons())
+            listed.append(button->toolTip());
+        QCOMPARE(listed,
+                 QStringList{spec.defaultStyle.color.name()}
+                     + (spec.tool == Tool::Highlighter ? common.first(3) : common) + QStringList{"自定义颜色"});
+        // 色块的数量变了，菜单的大小跟着变。
+        QCOMPARE(propertyBar()->size(), propertyBar()->sizeHint());
+    }
+
+    QVERIFY(openTool(toolSpec(Tool::Line)));
+    const QImage blank = exported();
+    for (int i = 0; i < common.size(); ++i) {
+        QTest::mouseClick(colorButtons()[i + 1], Qt::LeftButton);
+        drag(m_overlay, {200, 150}, {420, 260});
+        const QColor color = mainColor(exported(), changedPixels(blank, exported()));
+        QVERIFY2(sameColor(color, QColor(common[i])), qPrintable("导出的颜色是 " + color.name()));
+        QTest::keyClick(m_overlay, Qt::Key_Backspace);
     }
 }
 
@@ -1993,7 +2026,7 @@ void CaptureTest::drawingCursorShowsWidthAndColor()
         QVERIFY2(showsDot(spec, width + 3, color), qPrintable(spec.name));
 
         // 在二级菜单里改了样式，鼠标回到截图上时已经是新的。
-        QTest::mouseClick(colorButtons()[1], Qt::LeftButton);
+        QTest::mouseClick(colorButtons()[2], Qt::LeftButton);
         propertyBar()->findChild<QSlider *>()->setValue(annotation::kMaxWidth);
         QTest::mouseMove(m_overlay, blank);
         const QColor green(0x00, 0xb4, 0x2a);
