@@ -9,7 +9,6 @@
 #include <optional>
 
 class QAction;
-class QActionGroup;
 
 namespace stasis {
 
@@ -45,7 +44,6 @@ private:
     std::optional<Tool> m_tool;
     std::map<Tool, annotation::Style> m_styles;
     std::map<Tool, QAction *> m_actions;
-    QActionGroup *m_actionGroup = nullptr;
 };
 
 } // namespace stasis

@@ -438,15 +438,21 @@ void CaptureTest::otherMouseButtons()
     QTest::mouseClick(m_overlay, Qt::MiddleButton, {}, point);
     QVERIFY(m_overlay->hasSelection());
 
-    // 右键先清除选区并收起工具，再点一次退出截图。
-    QTest::mouseClick(m_overlay, Qt::RightButton, {}, point);
-    QVERIFY(!m_overlay->hasSelection());
-    QVERIFY(!toolbar()->isVisible());
-    for (const auto *button : toolbar()->findChildren<QToolButton *>())
-        QVERIFY(!button->isChecked());
+    // 右键没有任何操作：选区、标注和打开的工具都保持原样，也不退出截图。
+    drag(m_overlay, point, point + QPoint(100, 50));
     QSignalSpy finished(m_session.get(), &CaptureSession::finished);
+    const QImage before = shown();
+    for (const QPoint &pos : {point, QPoint(20, 20)}) {
+        QTest::mouseClick(m_overlay, Qt::RightButton, {}, pos);
+        QCOMPARE(shown(), before);
+    }
+    QCOMPARE(finished.count(), 0);
+
+    // 还没有选区时也一样。
+    open({plainFrame()});
+    QSignalSpy finishedWithoutSelection(m_session.get(), &CaptureSession::finished);
     QTest::mouseClick(m_overlay, Qt::RightButton, {}, point);
-    QCOMPARE(finished.count(), 1);
+    QCOMPARE(finishedWithoutSelection.count(), 0);
 }
 
 void CaptureTest::doubleClickCopies()

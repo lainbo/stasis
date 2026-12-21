@@ -189,13 +189,6 @@ CaptureOverlay::Target CaptureOverlay::targetAt(const QPointF &pos) const
 
 void CaptureOverlay::mousePressEvent(QMouseEvent *event)
 {
-    if (event->button() == Qt::RightButton) {
-        if (hasSelection())
-            clearSelection();
-        else
-            emit cancelRequested();
-        return;
-    }
     if (event->button() != Qt::LeftButton)
         return;
 

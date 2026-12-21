@@ -41,8 +41,6 @@ signals:
     void selectionChanged();
     // 双击选区。
     void confirmRequested();
-    // 没有选区时点右键。
-    void cancelRequested();
 
 protected:
     void paintEvent(QPaintEvent *event) override;

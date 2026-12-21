@@ -50,7 +50,6 @@ CaptureSession::CaptureSession(const QList<platform::ScreenFrame> &frames, QObje
         });
         connect(current, &CaptureOverlay::selectionChanged, this, &CaptureSession::updateActions);
         connect(current, &CaptureOverlay::confirmRequested, m_copyAction, &QAction::trigger);
-        connect(current, &CaptureOverlay::cancelRequested, m_cancelAction, &QAction::trigger);
     }
     updateActions();
 }
@@ -94,9 +93,6 @@ void CaptureSession::updateActions()
     m_saveAction->setEnabled(hasSelection);
     m_copyAction->setEnabled(hasSelection);
     m_deleteAction->setEnabled(hasSelection);
-    // 标注画在选区上，选区没了就收起标注工具。
-    if (!hasSelection)
-        m_tools->setTool(std::nullopt);
 }
 
 void CaptureSession::copySelection()

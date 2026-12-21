@@ -49,15 +49,15 @@ void saveStyle(const ToolSpec &spec, const annotation::Style &style)
 
 ToolState::ToolState(QObject *parent)
     : QObject(parent)
-    , m_actionGroup(new QActionGroup(this))
 {
-    m_actionGroup->setExclusionPolicy(QActionGroup::ExclusionPolicy::ExclusiveOptional);
+    auto *actionGroup = new QActionGroup(this);
+    actionGroup->setExclusionPolicy(QActionGroup::ExclusionPolicy::ExclusiveOptional);
     for (const ToolSpec &spec : toolSpecs()) {
         m_styles[spec.tool] = loadStyle(spec);
 
         auto *action = new QAction(QIcon(spec.icon), spec.name, this);
         action->setCheckable(true);
-        action->setActionGroup(m_actionGroup);
+        action->setActionGroup(actionGroup);
         connect(action, &QAction::toggled, this, [this, tool = spec.tool](bool checked) {
             if (checked)
                 setTool(tool);
@@ -75,8 +75,6 @@ void ToolState::setTool(std::optional<Tool> tool)
     m_tool = tool;
     if (tool)
         action(*tool)->setChecked(true);
-    else if (QAction *checked = m_actionGroup->checkedAction())
-        checked->setChecked(false);
     emit toolChanged();
 }
 
