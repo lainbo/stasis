@@ -41,7 +41,7 @@ std::array<QPoint, 8> handleCenters(const QRect &rect)
     const int bottom = rect.y() + rect.height();
     const int midX = (left + right) / 2;
     const int midY = (top + bottom) / 2;
-    return {QPoint(left, top), QPoint(midX, top), QPoint(right, top), QPoint(right, midY),
+    return {QPoint(left, top),     QPoint(midX, top),    QPoint(right, top),   QPoint(right, midY),
             QPoint(right, bottom), QPoint(midX, bottom), QPoint(left, bottom), QPoint(left, midY)};
 }
 
@@ -149,8 +149,8 @@ void CaptureOverlay::paintSelection(QPainter &painter, const QRect &dirty)
 
     painter.setBrush(Qt::white);
     for (const QPoint &center : handleCenters(selection)) {
-        painter.drawRect(QRectF(center.x() - kHandleSize / 2.0, center.y() - kHandleSize / 2.0,
-                                kHandleSize, kHandleSize));
+        painter.drawRect(
+            QRectF(center.x() - kHandleSize / 2.0, center.y() - kHandleSize / 2.0, kHandleSize, kHandleSize));
     }
 
     const QString text = sizeLabelText();
@@ -319,7 +319,7 @@ QRect CaptureOverlay::decorationBounds() const
     if (!hasSelection())
         return {};
     return m_selector.rect().adjusted(-kHandleSize, -kHandleSize, kHandleSize, kHandleSize)
-         | sizeLabelRect(sizeLabelText());
+        | sizeLabelRect(sizeLabelText());
 }
 
 void CaptureOverlay::updateCursor(const QPointF &pos)

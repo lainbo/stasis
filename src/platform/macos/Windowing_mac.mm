@@ -25,9 +25,8 @@ void prepareOverlayWindow(QWidget *window)
     NSWindow *nsWindow = nativeWindow(window);
     nsWindow.level = kOverlayLevel;
     nsWindow.collectionBehavior = NSWindowCollectionBehaviorCanJoinAllSpaces
-                                | NSWindowCollectionBehaviorFullScreenAuxiliary
-                                | NSWindowCollectionBehaviorStationary
-                                | NSWindowCollectionBehaviorIgnoresCycle;
+        | NSWindowCollectionBehaviorFullScreenAuxiliary | NSWindowCollectionBehaviorStationary
+        | NSWindowCollectionBehaviorIgnoresCycle;
     nsWindow.animationBehavior = NSWindowAnimationBehaviorNone;
 }
 

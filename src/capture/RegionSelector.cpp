@@ -15,7 +15,10 @@ struct Edges {
     int left, top, right, bottom;
 
     explicit Edges(const QRect &rect)
-        : left(rect.x()), top(rect.y()), right(rect.x() + rect.width()), bottom(rect.y() + rect.height())
+        : left(rect.x())
+        , top(rect.y())
+        , right(rect.x() + rect.width())
+        , bottom(rect.y() + rect.height())
     {
     }
 

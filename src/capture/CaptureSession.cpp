@@ -66,9 +66,8 @@ void CaptureSession::start()
 
     // 让鼠标所在屏幕的窗口接收键盘输入。
     const QPoint cursor = QCursor::pos();
-    const auto it = std::ranges::find_if(m_overlays, [&](const auto &overlay) {
-        return overlay->geometry().contains(cursor);
-    });
+    const auto it =
+        std::ranges::find_if(m_overlays, [&](const auto &overlay) { return overlay->geometry().contains(cursor); });
     if (it != m_overlays.end())
         (*it)->activateWindow();
 }

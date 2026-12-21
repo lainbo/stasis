@@ -81,8 +81,7 @@ void Application::startCapture()
 void Application::showPermissionHelp()
 {
     platform::activateApp();
-    QMessageBox box(QMessageBox::Information, tr("需要录屏权限"),
-                    tr("Stasis 需要“录屏与系统录音”权限才能截图。"));
+    QMessageBox box(QMessageBox::Information, tr("需要录屏权限"), tr("Stasis 需要“录屏与系统录音”权限才能截图。"));
     box.setInformativeText(tr("点“打开系统设置”，在列表里打开 Stasis 的开关，然后按系统提示退出并重新打开 Stasis。"));
     QPushButton *openSettings = box.addButton(tr("打开系统设置"), QMessageBox::AcceptRole);
     box.addButton(tr("取消"), QMessageBox::RejectRole);

@@ -13,3 +13,7 @@ PointerAlignment: Right
 AllowShortFunctionsOnASingleLine: InlineOnly
 IncludeBlocks: Preserve
 SortIncludes: CaseSensitive
+AlignAfterOpenBracket: Align
+BreakBeforeBinaryOperators: NonAssignment
+Cpp11BracedListStyle: true
+SpaceBeforeCpp11BracedList: false

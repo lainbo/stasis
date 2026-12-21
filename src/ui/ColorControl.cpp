@@ -106,9 +106,8 @@ ColorControl::ColorControl(const QColorTransform &toDisplay, QWidget *parent)
 
     m_custom = new Swatch(toDisplay, QColor(), true, this);
     m_custom->setToolTip(tr("自定义颜色"));
-    connect(m_custom, &QAbstractButton::clicked, this, [this] {
-        m_picker->popup(m_color, QRect(m_custom->mapToGlobal(QPoint(0, 0)), m_custom->size()));
-    });
+    connect(m_custom, &QAbstractButton::clicked, this,
+            [this] { m_picker->popup(m_color, QRect(m_custom->mapToGlobal(QPoint(0, 0)), m_custom->size())); });
     layout->addWidget(m_custom);
 
     connect(m_picker, &ColorPicker::colorPicked, this, &ColorControl::choose);

@@ -40,8 +40,7 @@ PropertyBar::PropertyBar(ToolState *tools, const QColorTransform &toDisplay, QWi
     m_width->setFocusPolicy(Qt::NoFocus);
     m_width->setToolTip(tr("粗细。画完后也可以用滚轮或触摸板双指上下滑动调整"));
     m_widthLabel->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-    m_widthLabel->setFixedWidth(m_widthLabel->fontMetrics().horizontalAdvance(
-        QString::number(annotation::kMaxWidth)));
+    m_widthLabel->setFixedWidth(m_widthLabel->fontMetrics().horizontalAdvance(QString::number(annotation::kMaxWidth)));
 
     auto *layout = new QHBoxLayout(this);
     layout->setContentsMargins(4, 4, 8, 4);

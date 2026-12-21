@@ -191,8 +191,7 @@ void ColorPicker::popup(const QColor &color, const QRect &anchor)
     adjustSize();
 
     const QRect area = parentWidget()->screen()->geometry();
-    const int x = std::clamp(anchor.x() + (anchor.width() - width()) / 2, area.x(),
-                             area.x() + area.width() - width());
+    const int x = std::clamp(anchor.x() + (anchor.width() - width()) / 2, area.x(), area.x() + area.width() - width());
     int y = anchor.y() + anchor.height() + kPopupGap;
     if (y + height() > area.y() + area.height())
         y = anchor.y() - kPopupGap - height();

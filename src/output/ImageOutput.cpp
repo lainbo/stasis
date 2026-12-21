@@ -35,13 +35,12 @@ void copyImage(const QImage &image)
 void saveImageWithDialog(const QImage &image)
 {
     QSettings settings;
-    const QString directory = settings
-        .value(kLastSaveDirKey, QStandardPaths::writableLocation(QStandardPaths::DesktopLocation))
-        .toString();
+    const QString directory =
+        settings.value(kLastSaveDirKey, QStandardPaths::writableLocation(QStandardPaths::DesktopLocation)).toString();
     const QString fileName = QDateTime::currentDateTime().toString(u"'截图 'yyyy-MM-dd HH.mm.ss'.png'");
 
-    const QString path = QFileDialog::getSaveFileName(
-        nullptr, tr("保存截图"), QDir(directory).filePath(fileName), tr("PNG 图片 (*.png)"));
+    const QString path = QFileDialog::getSaveFileName(nullptr, tr("保存截图"), QDir(directory).filePath(fileName),
+                                                      tr("PNG 图片 (*.png)"));
     if (path.isEmpty())
         return;
     settings.setValue(kLastSaveDirKey, QFileInfo(path).absolutePath());

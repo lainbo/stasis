@@ -32,7 +32,6 @@ bool hasScreenCaptureAccess();
 void requestScreenCaptureAccess();
 
 // 截取给定的每块显示器，排除本程序自己的窗口。截图在后台完成，done 在主线程调用。
-void captureScreens(const QList<QScreen *> &screens,
-                    std::function<void(ScreenCaptureResult)> done);
+void captureScreens(const QList<QScreen *> &screens, std::function<void(ScreenCaptureResult)> done);
 
 } // namespace stasis::platform

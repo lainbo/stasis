@@ -37,9 +37,9 @@ QImage toQImage(CGImageRef cgImage, NSColorSpace *colorSpace, const QRect &geome
     CGColorSpaceRef cgColorSpace = colorSpace.CGColorSpace;
 
     QImage image(int(width), int(height), QImage::Format_ARGB32_Premultiplied);
-    CGContextRef context = CGBitmapContextCreate(
-        image.bits(), width, height, 8, size_t(image.bytesPerLine()), cgColorSpace,
-        CGBitmapInfo(kCGImageAlphaPremultipliedFirst) | kCGBitmapByteOrder32Little);
+    CGContextRef context =
+        CGBitmapContextCreate(image.bits(), width, height, 8, size_t(image.bytesPerLine()), cgColorSpace,
+                              CGBitmapInfo(kCGImageAlphaPremultipliedFirst) | kCGBitmapByteOrder32Little);
     if (!context)
         return {};
     CGContextDrawImage(context, CGRectMake(0, 0, width, height), cgImage);
@@ -121,9 +121,7 @@ void captureDisplays(SCShareableContent *content, Jobs jobs, Done done)
 
     // block 只复制按值捕获的 C++ 对象，所以 jobs 和 done 按值传进这个函数，
     // 由 block 各自持有一份，所有截图回调结束前不会被释放。
-    dispatch_group_notify(group, dispatch_get_main_queue(), ^{
-        finish(jobs, done);
-    });
+    dispatch_group_notify(group, dispatch_get_main_queue(), ^{ finish(jobs, done); });
 }
 
 } // namespace
@@ -137,8 +135,8 @@ void requestScreenCaptureAccess()
 {
     // 第一次调用时系统会把本程序加进权限列表，之后用户才能在系统设置里看到它。
     CGRequestScreenCaptureAccess();
-    QDesktopServices::openUrl(QUrl(QStringLiteral(
-        "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")));
+    QDesktopServices::openUrl(
+        QUrl(QStringLiteral("x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")));
 }
 
 void captureScreens(const QList<QScreen *> &screens, std::function<void(ScreenCaptureResult)> done)
