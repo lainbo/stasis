@@ -15,12 +15,20 @@
 #include <QToolButton>
 
 #include <algorithm>
+#include <memory>
 
 namespace stasis {
 
 namespace {
 
 constexpr int kSliderLength = 96;
+
+// 菜单的上下内边距，也是样式按钮到左边的距离。
+constexpr int kPadding = 4;
+// 菜单左右两边到滑杆、数值和色块看得见的部分的距离。
+constexpr int kSidePadding = 12;
+// 色块四周自带的空白。
+constexpr int kSwatchPadding = 4;
 
 // 滑杆。用鼠标很难调准，点过或拖过以后可以用方向键每次加减 1。
 class Slider : public QSlider {
@@ -89,14 +97,14 @@ PropertyBar::PropertyBar(ToolState *tools, const QColorTransform &toDisplay, QWi
     radiusLayout->addWidget(m_cornerRadius);
 
     auto *dimmingLayout = new QHBoxLayout(m_dimmingGroup);
-    dimmingLayout->setContentsMargins(0, 0, 0, 0);
+    // 数值靠着菜单的右边，没有色块那样自带的空白，在这里补上。
+    dimmingLayout->setContentsMargins(0, 0, kSwatchPadding, 0);
     dimmingLayout->setSpacing(4);
     dimmingLayout->addWidget(new QLabel(tr("遮罩"), m_dimmingGroup));
     dimmingLayout->addWidget(m_dimming);
     dimmingLayout->addWidget(m_dimmingLabel);
 
     auto *layout = new QHBoxLayout(this);
-    layout->setContentsMargins(4, 4, 8, 4);
     layout->setSpacing(4);
     layout->addLayout(m_variantLayout);
     layout->addWidget(m_variantSeparator);
@@ -106,6 +114,9 @@ PropertyBar::PropertyBar(ToolState *tools, const QColorTransform &toDisplay, QWi
     layout->addWidget(m_colorSeparator);
     layout->addWidget(m_color);
     layout->addWidget(m_dimmingGroup);
+    // 荧光笔没有样式按钮，也留出按钮的高度，各种工具的菜单才一样高。
+    const std::unique_ptr<QToolButton> button(ui::createPanelButton(this));
+    layout->addStrut(button->sizeHint().height());
 
     connect(m_variantButtons, &QButtonGroup::idClicked, m_tools, &ToolState::setVariant);
     connect(m_width, &QSlider::valueChanged, m_tools, &ToolState::setWidth);
@@ -140,6 +151,9 @@ void PropertyBar::rebuildVariants()
         button->setVisible(hasChoice);
     }
     m_variantSeparator->setVisible(hasChoice);
+    // 没有样式按钮时，最左边是滑杆。
+    layout()->setContentsMargins(hasChoice ? kPadding : kSidePadding, kPadding, kSidePadding - kSwatchPadding,
+                                 kPadding);
     const bool hasWidth = std::ranges::any_of(variants, &ToolVariant::hasWidth);
     m_width->setVisible(hasWidth);
     m_widthLabel->setVisible(hasWidth);

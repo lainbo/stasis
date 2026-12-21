@@ -29,6 +29,7 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QScreen>
+#include <QSet>
 #include <QSettings>
 #include <QSignalSpy>
 #include <QSlider>
@@ -278,6 +279,7 @@ private slots:
     void savedStylesStayReadable();
     void panelsKeepShortcutsWorking();
     void panelsFitAfterSwitchingTools();
+    void propertyBarIsEvenlyPadded();
     void panelGapsIgnoreClicks();
     void defaultColorCanBeChosenAgain();
     void commonColorsAreListedInOrder();
@@ -1718,7 +1720,8 @@ void CaptureTest::panelsFitAfterSwitchingTools()
         propertyBar()->findChild<QSlider *>()->setValue(5 + i);
         drag(m_overlay, start(i), start(i) + QPoint(200, 10));
     }
-    // 点选另一种标注时，二级菜单一直开着，原地换成另一种工具的按钮。
+    // 点选另一种标注时，二级菜单一直开着，原地换成另一种工具的按钮。宽度随内容变化，高度都一样。
+    QSet<int> heights;
     for (int i = 0; i < toolSpecs().size(); ++i) {
         QTest::mouseClick(m_overlay, Qt::LeftButton, {}, start(i) + QPoint(100, 0));
         // 没有主动显示的按钮在这之后才显示，菜单的尺寸要已经算上它们。
@@ -1735,9 +1738,44 @@ void CaptureTest::panelsFitAfterSwitchingTools()
             QCOMPARE(propertyBar()->findChild<QSlider *>()->value(), 5 + i);
         QVERIFY(propertyBar()->isVisible());
         QCOMPARE(propertyBar()->size(), propertyBar()->sizeHint());
+        heights.insert(propertyBar()->height());
         QCOMPARE(propertyBar()->geometry().right(), toolbar()->geometry().right());
         QVERIFY(m_overlay->rect().contains(propertyBar()->geometry()));
         QVERIFY(!propertyBar()->geometry().intersects(toolbar()->geometry()));
+    }
+    QCOMPARE(heights.size(), 1);
+}
+
+void CaptureTest::propertyBarIsEvenlyPadded()
+{
+    // 菜单左右两边到第一个看得见的内容有多宽。边框和圆角附近不算。
+    const auto visiblePadding = [](QWidget *panel) {
+        const QImage image = panel->grab().toImage();
+        const QRgb background = image.pixel(image.width() / 2, 3);
+        const auto isBlank = [&](int x) {
+            for (int y = 8; y < image.height() - 8; ++y) {
+                if (!sameColor(image.pixelColor(x, y), QColor(background)))
+                    return false;
+            }
+            return true;
+        };
+        int left = 2;
+        while (isBlank(left))
+            ++left;
+        int right = 2;
+        while (isBlank(image.width() - 1 - right))
+            ++right;
+        return std::pair(left, right);
+    };
+    for (const ToolSpec &spec : toolSpecs()) {
+        QVERIFY(openTool(spec));
+        const auto [left, right] = visiblePadding(propertyBar());
+        const QByteArray actual = QStringLiteral("%1：左 %2，右 %3").arg(spec.name).arg(left).arg(right).toUtf8();
+        // 滑杆两端画到哪里各种系统样式不同，可以差 1 像素。
+        QVERIFY2(std::abs(right - 12) <= 1, actual);
+        // 有样式按钮时，左边是按钮的底色，离边缘近一些。
+        if (spec.variants.size() == 1)
+            QVERIFY2(std::abs(left - right) <= 1, actual);
     }
 }
 
