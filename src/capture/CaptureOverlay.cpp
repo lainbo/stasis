@@ -100,6 +100,11 @@ void CaptureOverlay::clearSelection()
     onSelectionUpdated();
 }
 
+void CaptureOverlay::deleteSelectedAnnotation()
+{
+    updateAnnotations(m_annotations.removeSelected());
+}
+
 QImage CaptureOverlay::selectedImage() const
 {
     const QRect pixels = toPixels(m_selector.rect());
@@ -157,6 +162,24 @@ void CaptureOverlay::paintSelection(QPainter &painter, const QRect &dirty)
     painter.setPen(Qt::white);
     painter.setFont(m_labelFont);
     painter.drawText(labelRect, Qt::AlignCenter, text);
+
+    // 骨架在选区外也显示，标注的端点落在选区外时仍然可以拖动。
+    m_annotations.paintSkeleton(painter, kAccent);
+}
+
+CaptureOverlay::Target CaptureOverlay::targetAt(const QPointF &pos) const
+{
+    using Part = annotation::AnnotationLayer::Part;
+    using Handle = RegionSelector::Handle;
+
+    const Part part = m_annotations.partAt(pos, m_selector.rect());
+    if (part == Part::Handle)
+        return Target::AnnotationHandle;
+    // 标注可以从别处拖动，和选区的边重叠的地方留给选区。
+    const Handle handle = m_selector.handleAt(pos.toPoint());
+    if (handle != Handle::None && handle != Handle::Move)
+        return Target::SelectionEdge;
+    return part == Part::Body ? Target::AnnotationBody : Target::Canvas;
 }
 
 void CaptureOverlay::mousePressEvent(QMouseEvent *event)
@@ -171,12 +194,27 @@ void CaptureOverlay::mousePressEvent(QMouseEvent *event)
     if (event->button() != Qt::LeftButton)
         return;
 
-    if (const auto tool = m_tools->tool()) {
-        updateAnnotations(m_annotations.begin(createAnnotation(*tool, m_tools->style(), event->position())));
+    const QPointF pos = event->position();
+    const auto tool = m_tools->tool();
+    const Target target = targetAt(pos);
+    if (target == Target::AnnotationHandle || target == Target::AnnotationBody) {
+        updateAnnotations(m_annotations.press(pos, m_selector.rect()));
+        // 工具换成选中标注的类型和样式，二级菜单显示的就是它，之后的调整也从它现在的样式开始。
+        if (tool) {
+            m_tools->setTool(toolOf(*m_annotations.selected()));
+            m_tools->setStyle(m_annotations.selected()->style());
+        }
         return;
     }
+    if (target == Target::Canvas) {
+        if (tool) {
+            updateAnnotations(m_annotations.begin(createAnnotation(*tool, m_tools->style(), pos)));
+            return;
+        }
+        updateAnnotations(m_annotations.deselect());
+    }
 
-    m_selector.press(event->position().toPoint());
+    m_selector.press(pos.toPoint());
     if (!hasSelection()) {
         // 开始框选新的区域，原来选区上的标注一起作废。
         m_annotations.clear();
@@ -187,13 +225,13 @@ void CaptureOverlay::mousePressEvent(QMouseEvent *event)
 
 void CaptureOverlay::mouseMoveEvent(QMouseEvent *event)
 {
-    if (m_annotations.isDrawing()) {
-        updateAnnotations(m_annotations.dragTo(event->position()));
+    const QPointF pos = event->position();
+    if (m_annotations.isDragging()) {
+        updateAnnotations(m_annotations.dragTo(pos));
         return;
     }
-    const QPoint pos = event->position().toPoint();
     if (m_selector.isDragging()) {
-        m_selector.move(pos);
+        m_selector.move(pos.toPoint());
         onSelectionUpdated();
         return;
     }
@@ -204,22 +242,23 @@ void CaptureOverlay::mouseReleaseEvent(QMouseEvent *event)
 {
     if (event->button() != Qt::LeftButton)
         return;
-    if (m_annotations.isDrawing()) {
+    if (m_annotations.isDragging()) {
         updateAnnotations(m_annotations.finish());
+        updateCursor(event->position());
         return;
     }
     if (!m_selector.isDragging())
         return;
     m_selector.release();
-    updateCursor(event->position().toPoint());
+    updateCursor(event->position());
     onSelectionUpdated();
 }
 
 void CaptureOverlay::mouseDoubleClickEvent(QMouseEvent *event)
 {
     // Qt 只把双击的第二次按下作为双击事件发送，不是确认的双击要按普通按下处理，否则快速连点会丢掉一次。
-    // 选中标注工具时，双击也是在画标注。
-    if (event->button() == Qt::LeftButton && !m_tools->tool()
+    // 选中标注工具时双击也是在画标注，双击已有的标注是在选中它。
+    if (event->button() == Qt::LeftButton && !m_tools->tool() && targetAt(event->position()) == Target::Canvas
         && m_selector.handleAt(event->position().toPoint()) == RegionSelector::Handle::Move)
         emit confirmRequested();
     else
@@ -283,10 +322,24 @@ QRect CaptureOverlay::decorationBounds() const
          | sizeLabelRect(sizeLabelText());
 }
 
-// 选中标注工具时整个窗口都用十字指针画标注，否则按指针下的选区部位显示。
-void CaptureOverlay::updateCursor(const QPoint &pos)
+void CaptureOverlay::updateCursor(const QPointF &pos)
 {
-    const auto shape = m_tools->tool() ? Qt::CrossCursor : RegionSelector::cursorFor(m_selector.handleAt(pos));
+    const auto shape = [&] {
+        switch (targetAt(pos)) {
+        case Target::AnnotationHandle:
+            return Qt::PointingHandCursor;
+        case Target::AnnotationBody:
+            return Qt::SizeAllCursor;
+        case Target::Canvas:
+            // 选了标注工具时，在选区内外都可以开始画。
+            if (m_tools->tool())
+                return Qt::CrossCursor;
+            break;
+        case Target::SelectionEdge:
+            break;
+        }
+        return RegionSelector::cursorFor(m_selector.handleAt(pos.toPoint()));
+    }();
     if (cursor().shape() != shape)
         setCursor(shape);
 }
@@ -310,10 +363,9 @@ void CaptureOverlay::updatePanels()
     m_propertyBar->setVisible(showProperties);
 }
 
-// 标注只显示在选区里，重绘范围也限制在选区内。
 void CaptureOverlay::updateAnnotations(const QRectF &area)
 {
-    update(area.toAlignedRect() & m_selector.rect());
+    update(area.toAlignedRect());
 }
 
 void CaptureOverlay::onSelectionUpdated()
@@ -327,8 +379,11 @@ void CaptureOverlay::onSelectionUpdated()
 
 void CaptureOverlay::onToolChanged()
 {
-    // 换了工具或者收起工具后，滚轮不再调整刚画的标注。
-    m_annotations.releaseCurrent();
+    // 选了工具时，选中的标注要和工具的类型、样式一致。类型不同或者收起了工具就取消选中。
+    if (const auto *selected = m_annotations.selected(); selected && m_tools->tool() == toolOf(*selected))
+        m_tools->setStyle(selected->style());
+    else
+        updateAnnotations(m_annotations.deselect());
     m_wheelRemainder = 0;
     updateCursor(mapFromGlobal(QCursor::pos()));
     updatePanels();
@@ -336,8 +391,8 @@ void CaptureOverlay::onToolChanged()
 
 void CaptureOverlay::onStyleChanged()
 {
-    // 粗细的设置同时作用于刚画的标注，所以画完后用滚轮或滑块都能调整它。
-    updateAnnotations(m_annotations.setCurrentWidth(m_tools->style().width));
+    // 工具的样式同时作用于选中的标注。刚画完的标注就是选中的。
+    updateAnnotations(m_annotations.setSelectedStyle(m_tools->style()));
 }
 
 } // namespace stasis

@@ -16,7 +16,7 @@ class ColorControl;
 
 class ToolState;
 
-// 标注工具的二级菜单：当前工具的样式、粗细和颜色。改动写回 ToolState，之后画的标注都用新的样式。
+// 标注工具的二级菜单：当前工具的样式、粗细和颜色。改动写回 ToolState，作用于选中的标注和之后画的标注。
 // 选中工具后显示在工具栏下面，按当前工具的样式选项换按钮。
 class PropertyBar : public QWidget {
     Q_OBJECT

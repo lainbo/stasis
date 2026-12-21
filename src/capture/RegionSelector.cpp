@@ -138,7 +138,9 @@ void RegionSelector::move(const QPoint &pos)
         adjust(e.top, delta.y(), bounds.top, bounds.bottom);
     if (m_handle == Handle::Bottom || m_handle == Handle::BottomLeft || m_handle == Handle::BottomRight)
         adjust(e.bottom, delta.y(), bounds.top, bounds.bottom);
-    m_rect = e.normalized();
+    // 拖到和对边重合时保留上一个位置，调整选区不会让它消失。
+    if (const QRect adjusted = e.normalized(); !adjusted.isEmpty())
+        m_rect = adjusted;
 }
 
 void RegionSelector::release()

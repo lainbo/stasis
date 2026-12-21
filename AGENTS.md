@@ -2,7 +2,7 @@
 
 Stasis 是常驻菜单栏的截图工具，用 C++20 和 Qt 6 Widgets 编写，系统相关的部分用 Objective-C++。目前只有 macOS 版本（Apple 芯片，macOS 14.4 以上），以后要做 Windows 版。
 
-已完成：区域截图、复制、保存 PNG、箭头（F1）、直线（F2）。其余功能见需求文档，都还没做。
+已完成：区域截图、复制、保存 PNG、箭头（F1）、直线（F2），回去编辑（F6：选中、移动、拖端点、改样式、删除）。其余功能见需求文档，都还没做。
 
 ## 先看哪份文档
 
@@ -44,12 +44,13 @@ cmake --build --preset debug
 | 要改什么 | 从哪里开始 |
 |---|---|
 | 工具的名称、图标、样式选项、默认值 | `src/capture/Tools.cpp` 的 `toolSpecs()` |
-| 标注画出来的形状 | `src/annotation/LineAnnotation.cpp` |
+| 标注画出来的形状、怎样算点中 | `src/annotation/LineAnnotation.cpp` |
+| 标注的选中、拖动、删除，骨架的样子 | `src/annotation/AnnotationLayer.cpp` |
 | 标注的公共数据（颜色、粗细范围） | `src/annotation/Style.h` |
 | 当前工具、每种工具的样式、样式的保存和读取 | `src/capture/ToolState` |
 | 二级菜单里的控件 | `src/capture/PropertyBar` |
 | 工具栏有哪些按钮、怎么分组，截图界面的快捷键 | `src/capture/CaptureSession.cpp` 的构造函数 |
-| 鼠标、滚轮、绘制、面板摆放、导出图片 | `src/capture/CaptureOverlay.cpp` |
+| 鼠标、滚轮、绘制、面板摆放、导出图片 | `src/capture/CaptureOverlay.cpp`，按下鼠标操作什么由 `targetAt()` 决定 |
 | 选区的移动和缩放 | `src/capture/RegionSelector` |
 | 主色、常用色、HEX 和 RGB 解析、色彩换算 | `src/ui/Colors` |
 | 面板外观、面板里的按钮和分隔线 | `src/ui/Panel` |
@@ -61,6 +62,7 @@ cmake --build --preset debug
 - 颜色：主色用 `ui::kPrimaryColor`，常用色用 `ui::kPresetColors`，解析用户输入用 `ui::parseColor()`。不要在别处重写 `#d84a2e` 这类颜色值。
 - 选颜色的控件：`ui::ColorControl`，已经包含常用色和选色面板。
 - 粗细：范围用 `annotation::kMinWidth` 和 `kMaxWidth`，修改用 `ToolState::setWidth()`，它负责限制范围、保存和通知。滑块和滚轮都走这个函数。
+- 改选中标注的样式：只改 `ToolState`（`setStyle()` 等），`CaptureOverlay` 会把它用到选中的标注上。
 - 面板：外观用 `ui::applyPanelStyle()`，按钮用 `ui::createPanelButton()`，分隔线用 `ui::createPanelSeparator()`。
 - 两点决定的标注（矩形、椭圆等）：继承 `annotation::TwoPointAnnotation`。
 - 警告框：`ui/Alerts` 的 `showWarning()`。
@@ -81,7 +83,7 @@ cmake --build --preset debug
 - **颜色**：程序里的颜色值是 sRGB，截图和窗口用显示器的色彩空间（多数 Mac 是 Display P3）。画之前用 `ui::fromSRgb()` 得到的转换处理，漏掉这一步颜色会偏艳。检查导出图片的颜色时，先把图片换算回 sRGB 再和 HEX 比较。
 - **弹出窗口**：覆盖窗口的层级是 `NSScreenSaverWindowLevel`。菜单和弹出面板每次显示之前都要调用 `platform::preparePopupWindow()`，让层级高一级，否则会被覆盖窗口盖住。
 - **透明弹出面板**：带 `WA_TranslucentBackground` 的顶层窗口不画样式表背景，背景要画在里面的子控件上，参考 `ColorPicker`。
-- **键盘焦点**：截图界面的快捷键（Esc、回车、⌘C、⌘S）挂在覆盖窗口上。面板里的按钮和滑块设为 `Qt::NoFocus`。以后在画面上直接输入文字时，要处理回车和 Esc 与这些快捷键的冲突。
+- **键盘焦点**：截图界面的快捷键（Esc、回车、delete、⌘C、⌘S）挂在覆盖窗口上。面板里的按钮和滑块设为 `Qt::NoFocus`。以后在画面上直接输入文字时，要处理回车、Esc 和 delete 与这些快捷键的冲突。
 - **多显示器**：每块屏幕一个 `CaptureOverlay`，各有自己的工具栏、二级菜单和标注，`ToolState` 只有一份。同一时间只有一块屏幕上有选区。
 - **滚轮**：触摸板和鼠标滚轮的单位不同，还有惯性滚动和“自然滚动”方向，处理方式见 `CaptureOverlay::wheelEvent()`。
 - **信号顺序**：`PropertyBar` 要先于 `CaptureOverlay` 连接 `toolChanged`，这样摆放面板时尺寸已经更新。
@@ -90,9 +92,10 @@ cmake --build --preset debug
 
 - **形状（F3）**：可以按现有结构直接加，步骤见 `docs/architecture.md` 的“以后加功能时改哪里”。
 - **马赛克（F4）**：`Annotation::paint()` 只拿到画笔和颜色转换，拿不到原始截图像素，要先扩展接口。
-- **回去编辑（F6）、二次编辑（F12）**：`Annotation` 还没有命中测试、移动和序列化，也没有撤销和重做。标注已经是保存完整数据的对象，在此基础上加。
+- **撤销和重做**：还没有。标注的修改都经过 `AnnotationLayer`，从那里加。
+- **二次编辑（F12）**：`Annotation` 还没有序列化。标注已经是保存完整数据的对象，在此基础上加。
 - **高亮（F8）**：显示和导出时都是先画截图再画标注，正片叠底可以直接用 `QPainter::CompositionMode_Multiply`。
-- **Shift 约束（F9）**：`Annotation::dragTo()` 只收到位置，没有修饰键，需要传进去。
+- **Shift 约束（F9）**：`Annotation::dragTo()` 和 `moveHandle()` 只收到位置，没有修饰键，需要传进去。
 - **吸色（F10）**：读出的像素是显示器色彩空间的值，要换算成 sRGB，方向和 `ui::fromSRgb()` 相反。
 
 需求文档 2.5 节列了还没定的问题（序号重排、录屏格式、长截图方向等）。做到相关功能时先问用户。

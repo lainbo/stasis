@@ -25,6 +25,11 @@ CaptureSession::CaptureSession(const QList<platform::ScreenFrame> &frames, QObje
     connect(m_saveAction, &QAction::triggered, this, &CaptureSession::saveSelection);
     connect(m_copyAction, &QAction::triggered, this, &CaptureSession::copySelection);
 
+    // 只有快捷键，不放进工具栏。Mac 键盘上的 delete 键在 Qt 里是 Backspace。
+    m_deleteAction = new QAction(tr("删除标注"), this);
+    m_deleteAction->setShortcuts({Qt::Key_Backspace, Qt::Key_Delete});
+    connect(m_deleteAction, &QAction::triggered, this, [this] { selectedOverlay()->deleteSelectedAnnotation(); });
+
     const QList<QList<QAction *>> toolbarItems{
         {m_tools->action(Tool::Arrow), m_tools->action(Tool::Line)},
         {},
@@ -35,6 +40,7 @@ CaptureSession::CaptureSession(const QList<platform::ScreenFrame> &frames, QObje
     for (const platform::ScreenFrame &frame : frames) {
         auto &overlay = m_overlays.emplace_back(std::make_unique<CaptureOverlay>(frame, toolbarItems, m_tools));
         CaptureOverlay *current = overlay.get();
+        current->addAction(m_deleteAction);
         connect(current, &CaptureOverlay::selectionStarted, this, [this, current] {
             for (const auto &other : m_overlays) {
                 if (other.get() != current)
@@ -87,6 +93,7 @@ void CaptureSession::updateActions()
     const bool hasSelection = selectedOverlay() != nullptr;
     m_saveAction->setEnabled(hasSelection);
     m_copyAction->setEnabled(hasSelection);
+    m_deleteAction->setEnabled(hasSelection);
     // 标注画在选区上，选区没了就收起标注工具。
     if (!hasSelection)
         m_tools->setTool(std::nullopt);

@@ -68,4 +68,13 @@ std::unique_ptr<annotation::Annotation> createAnnotation(Tool tool, const annota
     Q_UNREACHABLE_RETURN(nullptr);
 }
 
+Tool toolOf(const annotation::Annotation &annotation)
+{
+    if (dynamic_cast<const annotation::ArrowAnnotation *>(&annotation))
+        return Tool::Arrow;
+    if (dynamic_cast<const annotation::LineAnnotation *>(&annotation))
+        return Tool::Line;
+    Q_UNREACHABLE_RETURN({});
+}
+
 } // namespace stasis

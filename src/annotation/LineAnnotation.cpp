@@ -36,6 +36,17 @@ qreal headLength(int width)
     return width * 3 + 6;
 }
 
+// 头部的四个顶点：尖端、一侧的翼、后缘的缺口、另一侧的翼。line 的长度不能是 0。
+QPolygonF headPolygon(const QLineF &line, int width)
+{
+    // 箭头比头部还短时，头部按比例缩小。
+    const qreal head = std::min(headLength(width), line.length());
+    const QPointF direction = (line.p2() - line.p1()) / line.length();
+    const QPointF wing = QPointF(-direction.y(), direction.x()) * (head / 2);
+    const QPointF back = line.p2() - direction * head;
+    return {line.p2(), back + wing, line.p2() - direction * (head / 2), back - wing};
+}
+
 QPainterPath wavePath(const QLineF &line, int width)
 {
     const qreal length = line.length();
@@ -58,11 +69,20 @@ QPainterPath wavePath(const QLineF &line, int width)
 
 } // namespace
 
-QRectF LineAnnotation::bounds() const
+qreal LineAnnotation::halfThickness() const
 {
     const int width = style().width;
-    const qreal wave = style().variant == Wavy ? waveAmplitude(width) : 0;
-    return pointsRect(wave + width / 2.0 + kAntialiasMargin);
+    return width / 2.0 + (style().variant == Wavy ? waveAmplitude(width) : 0);
+}
+
+bool LineAnnotation::contains(const QPointF &pos, qreal tolerance) const
+{
+    return distanceToLine(pos) <= halfThickness() + tolerance;
+}
+
+QRectF LineAnnotation::bounds() const
+{
+    return pointsRect(halfThickness() + kAntialiasMargin);
 }
 
 void LineAnnotation::paint(QPainter &painter, const QColorTransform &toTarget) const
@@ -76,6 +96,14 @@ void LineAnnotation::paint(QPainter &painter, const QColorTransform &toTarget) c
         painter.drawLine(line);
 }
 
+bool ArrowAnnotation::contains(const QPointF &pos, qreal tolerance) const
+{
+    if (distanceToLine(pos) <= style().width / 2.0 + tolerance)
+        return true;
+    // 粗箭头的头部比线条宽很多，单独判断。
+    return !isEmpty() && headPolygon({start(), end()}, style().width).containsPoint(pos, Qt::WindingFill);
+}
+
 QRectF ArrowAnnotation::bounds() const
 {
     // 头部的半宽比线条的一半宽，按头部算就能包住整个箭头。
@@ -84,23 +112,19 @@ QRectF ArrowAnnotation::bounds() const
 
 void ArrowAnnotation::paint(QPainter &painter, const QColorTransform &toTarget) const
 {
-    const qreal length = QLineF(start(), end()).length();
-    if (length < 1)
+    const QLineF line(start(), end());
+    if (line.length() < 1)
         return;
 
     const int width = style().width;
-    // 箭头比头部还短时，头部按比例缩小。
-    const qreal head = std::min(headLength(width), length);
-    const QPointF direction = (end() - start()) / length;
-    const QPointF normal(-direction.y(), direction.x());
-    const QPointF back = end() - direction * head;
-    // 头部后缘的缺口，线条接到这里，被头部盖住。
-    const QPointF notch = end() - direction * (head / 2);
-    const QPointF wing = normal * (head / 2);
+    const QPolygonF head = headPolygon(line, width);
+    // 线条接到头部后缘的缺口，被头部盖住。
+    const QPointF notch = head[2];
 
     const QColor color = toTarget.map(style().color);
     painter.setBrush(color);
     if (style().variant == Tapered) {
+        const QPointF normal = line.normalVector().unitVector().p2() - start();
         const QPointF halfWidth = normal * (width * kTaperedWidthRatio / 2);
         painter.setPen(Qt::NoPen);
         painter.drawPolygon(QPolygonF{start(), notch + halfWidth, notch - halfWidth});
@@ -109,7 +133,7 @@ void ArrowAnnotation::paint(QPainter &painter, const QColorTransform &toTarget) 
         painter.drawLine(start(), notch);
     }
     painter.setPen(Qt::NoPen);
-    painter.drawPolygon(QPolygonF{end(), back + wing, notch, back - wing});
+    painter.drawPolygon(head);
 }
 
 } // namespace stasis::annotation

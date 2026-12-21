@@ -2,6 +2,7 @@
 
 #include "annotation/Style.h"
 
+#include <QList>
 #include <QPointF>
 #include <QRectF>
 
@@ -26,6 +27,15 @@ public:
     virtual void dragTo(const QPointF &pos) = 0;
     // 太小、看不出来的标注，松开鼠标后丢弃。
     virtual bool isEmpty() const = 0;
+
+    // 选中后可以拖动的端点。
+    virtual QList<QPointF> handles() const = 0;
+    // 把 handles() 里第 index 个端点移到 pos。
+    virtual void moveHandle(qsizetype index, const QPointF &pos) = 0;
+    virtual void translate(const QPointF &offset) = 0;
+    // pos 是否在画出来的线条上，或者离线条不超过 tolerance。
+    virtual bool contains(const QPointF &pos, qreal tolerance) const = 0;
+
     // 绘制时涉及的范围，用来计算重绘区域。
     virtual QRectF bounds() const = 0;
     // toTarget 把 sRGB 颜色换算到 painter 目标的色彩空间。
@@ -51,7 +61,14 @@ public:
     void dragTo(const QPointF &pos) override { m_end = pos; }
     bool isEmpty() const override;
 
+    // 依次是起点和终点。
+    QList<QPointF> handles() const override { return {m_start, m_end}; }
+    void moveHandle(qsizetype index, const QPointF &pos) override { (index == 0 ? m_start : m_end) = pos; }
+    void translate(const QPointF &offset) override;
+
 protected:
+    // pos 到起点和终点之间连线的距离。
+    qreal distanceToLine(const QPointF &pos) const;
     // 包含起点和终点的矩形，四周各放宽 margin。
     QRectF pointsRect(qreal margin) const;
 

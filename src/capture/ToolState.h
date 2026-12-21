@@ -30,6 +30,7 @@ public:
 
     // 下面这些只在选中了工具时调用，读写的是当前工具的样式。
     const annotation::Style &style() const { return m_styles.at(*m_tool); }
+    void setStyle(const annotation::Style &style);
     void setColor(const QColor &color);
     // 超出粗细范围时取最近的边界值。
     void setWidth(int width);
@@ -41,8 +42,6 @@ signals:
     void styleChanged();
 
 private:
-    void updateStyle(const annotation::Style &style);
-
     std::optional<Tool> m_tool;
     std::map<Tool, annotation::Style> m_styles;
     std::map<Tool, QAction *> m_actions;

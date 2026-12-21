@@ -2,6 +2,8 @@
 
 #include <QLineF>
 
+#include <algorithm>
+
 namespace stasis::annotation {
 
 namespace {
@@ -14,6 +16,23 @@ constexpr qreal kMinLength = 3;
 bool TwoPointAnnotation::isEmpty() const
 {
     return QLineF(m_start, m_end).length() < kMinLength;
+}
+
+void TwoPointAnnotation::translate(const QPointF &offset)
+{
+    m_start += offset;
+    m_end += offset;
+}
+
+qreal TwoPointAnnotation::distanceToLine(const QPointF &pos) const
+{
+    const QPointF line = m_end - m_start;
+    const qreal lengthSquared = QPointF::dotProduct(line, line);
+    // 垂足在连线上的位置，0 是起点，1 是终点；落在两端之外时取最近的端点。
+    const qreal ratio = lengthSquared > 0
+        ? std::clamp(QPointF::dotProduct(pos - m_start, line) / lengthSquared, 0.0, 1.0)
+        : 0;
+    return QLineF(pos, m_start + line * ratio).length();
 }
 
 QRectF TwoPointAnnotation::pointsRect(qreal margin) const

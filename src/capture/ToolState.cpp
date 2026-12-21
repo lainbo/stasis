@@ -80,28 +80,7 @@ void ToolState::setTool(std::optional<Tool> tool)
     emit toolChanged();
 }
 
-void ToolState::setColor(const QColor &color)
-{
-    annotation::Style style = this->style();
-    style.color = color;
-    updateStyle(style);
-}
-
-void ToolState::setWidth(int width)
-{
-    annotation::Style style = this->style();
-    style.width = std::clamp(width, annotation::kMinWidth, annotation::kMaxWidth);
-    updateStyle(style);
-}
-
-void ToolState::setVariant(int variant)
-{
-    annotation::Style style = this->style();
-    style.variant = variant;
-    updateStyle(style);
-}
-
-void ToolState::updateStyle(const annotation::Style &style)
+void ToolState::setStyle(const annotation::Style &style)
 {
     annotation::Style &current = m_styles.at(*m_tool);
     if (style == current)
@@ -109,6 +88,27 @@ void ToolState::updateStyle(const annotation::Style &style)
     current = style;
     saveStyle(toolSpec(*m_tool), style);
     emit styleChanged();
+}
+
+void ToolState::setColor(const QColor &color)
+{
+    annotation::Style style = this->style();
+    style.color = color;
+    setStyle(style);
+}
+
+void ToolState::setWidth(int width)
+{
+    annotation::Style style = this->style();
+    style.width = std::clamp(width, annotation::kMinWidth, annotation::kMaxWidth);
+    setStyle(style);
+}
+
+void ToolState::setVariant(int variant)
+{
+    annotation::Style style = this->style();
+    style.variant = variant;
+    setStyle(style);
 }
 
 } // namespace stasis

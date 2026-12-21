@@ -42,6 +42,7 @@ private:
     QAction *m_cancelAction = nullptr;
     QAction *m_saveAction = nullptr;
     QAction *m_copyAction = nullptr;
+    QAction *m_deleteAction = nullptr;
     std::vector<std::unique_ptr<CaptureOverlay>> m_overlays;
 };
 

@@ -42,5 +42,7 @@ const ToolSpec &toolSpec(Tool tool);
 // 用 tool 和 style 从 start 开始画一个新标注。
 std::unique_ptr<annotation::Annotation> createAnnotation(Tool tool, const annotation::Style &style,
                                                          const QPointF &start);
+// 画出 annotation 的工具。
+Tool toolOf(const annotation::Annotation &annotation);
 
 } // namespace stasis

@@ -18,9 +18,12 @@ void addToolMenu(QToolButton *button, const QList<QAction *> &tools)
     QObject::connect(menu, &QMenu::aboutToShow, menu, [menu] { platform::preparePopupWindow(menu); });
     for (QAction *tool : tools) {
         // 从菜单里选的工具总是打开，不像点按钮那样切换开关。
-        QObject::connect(menu->addAction(tool->icon(), tool->text()), &QAction::triggered, button, [button, tool] {
-            button->setDefaultAction(tool);
-            tool->setChecked(true);
+        QObject::connect(menu->addAction(tool->icon(), tool->text()), &QAction::triggered, tool,
+                         [tool] { tool->setChecked(true); });
+        // 点选已有的标注也会换工具，按钮始终显示最近打开的那个。
+        QObject::connect(tool, &QAction::toggled, button, [button, tool](bool checked) {
+            if (checked)
+                button->setDefaultAction(tool);
         });
     }
     button->setMenu(menu);

@@ -30,6 +30,8 @@ public:
     bool hasSelection() const { return m_selector.hasSelection(); }
     // 清除选区和上面的标注。
     void clearSelection();
+    // 删除选中的标注，没有选中的标注时什么也不做。
+    void deleteSelectedAnnotation();
 
     // 选区内的原始像素加上标注，带有显示器的色彩空间，DPI 按屏幕缩放比例设置。
     QImage selectedImage() const;
@@ -51,12 +53,16 @@ protected:
     void wheelEvent(QWheelEvent *event) override;
 
 private:
+    // 按下鼠标时操作的对象。Canvas 是其余的地方：选了标注工具就画新标注，否则移动选区或重新框选。
+    enum class Target { AnnotationHandle, AnnotationBody, SelectionEdge, Canvas };
+
+    Target targetAt(const QPointF &pos) const;
     QRect toPixels(const QRect &rect) const;
     QRect sizeLabelRect(const QString &text) const;
     QString sizeLabelText() const;
     QRect decorationBounds() const;
     void paintSelection(QPainter &painter, const QRect &dirty);
-    void updateCursor(const QPoint &pos);
+    void updateCursor(const QPointF &pos);
     void updatePanels();
     void updateAnnotations(const QRectF &area);
     void onSelectionUpdated();
