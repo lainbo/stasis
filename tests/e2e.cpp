@@ -216,6 +216,7 @@ private slots:
     void savedStylesStayReadable();
     void panelsKeepShortcutsWorking();
     void panelsFitAfterSwitchingTools();
+    void panelGapsIgnoreClicks();
     void defaultColorCanBeChosenAgain();
     void typedColorIsExported();
     void colorCanBePickedFromGradient();
@@ -829,6 +830,55 @@ void CaptureTest::panelsFitAfterSwitchingTools()
         QVERIFY(m_overlay->rect().contains(propertyBar()->geometry()));
         QVERIFY(!propertyBar()->geometry().intersects(toolbar()->geometry()));
     }
+}
+
+void CaptureTest::panelGapsIgnoreClicks()
+{
+    // 面板正中一行里不属于任何控件的位置：按钮之间的空白、分隔线和文字。
+    const auto gaps = [](const QWidget *panel) {
+        QList<QPoint> points;
+        for (int x = 1; x < panel->width() - 1; ++x) {
+            const QPoint point(x, panel->height() / 2);
+            const QWidget *child = panel->childAt(point);
+            if (!qobject_cast<const QAbstractButton *>(child) && !qobject_cast<const QSlider *>(child)
+                && !qobject_cast<const QLineEdit *>(child))
+                points.append(point);
+        }
+        return points;
+    };
+    // 选了工具时，点空白处不会取消选中，从空白处拖到截图上也不会画出标注。
+    QVERIFY(openTool(toolSpec(Tool::Line)));
+    drag(m_overlay, {200, 150}, {400, 250});
+    const QImage selected = shown();
+    for (QWidget *panel : QList<QWidget *>{toolbar(), propertyBar()}) {
+        const QList<QPoint> points = gaps(panel);
+        QVERIFY(points.size() > 10);
+        for (const QPoint &point : points)
+            QTest::mouseClick(panel, Qt::LeftButton, {}, point);
+        drag(panel, points.first(), panel->mapFrom(m_overlay, QPoint(300, 200)));
+        QCOMPARE(shown(), selected);
+    }
+    // 在空白处滚动滚轮仍然可以调粗细。
+    auto *slider = propertyBar()->findChild<QSlider *>();
+    const int width = slider->value();
+    QTest::wheelEvent(m_overlay->windowHandle(), propertyBar()->mapTo(m_overlay, gaps(propertyBar()).first()),
+                      {0, QWheelEvent::DefaultDeltasPerStep});
+    QCOMPARE(slider->value(), width + 1);
+
+    // 没选工具时，点空白处不会清除选区。
+    open({plainFrame()});
+    drag(m_overlay, kSelection.topLeft(), kSelection.topLeft() + QPoint(kSelection.width(), kSelection.height()));
+    const QImage untouched = shown();
+    for (const QPoint &point : gaps(toolbar()))
+        QTest::mouseClick(toolbar(), Qt::LeftButton, {}, point);
+    QCOMPARE(shown(), untouched);
+
+    // 工具栏放在选区里面时，双击空白处不会复制。
+    open({plainFrame()});
+    drag(m_overlay, {1, 0}, {kScreenSize.width(), kScreenSize.height()});
+    QSignalSpy finished(m_session.get(), &CaptureSession::finished);
+    doubleClick(toolbar(), gaps(toolbar()).first());
+    QCOMPARE(finished.count(), 0);
 }
 
 void CaptureTest::defaultColorCanBeChosenAgain()

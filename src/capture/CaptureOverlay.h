@@ -56,6 +56,9 @@ private:
     // 按下鼠标时操作的对象。Canvas 是其余的地方：选了标注工具就画新标注，否则移动选区或重新框选。
     enum class Target { AnnotationHandle, AnnotationBody, SelectionEdge, Canvas };
 
+    // pos 是否在工具栏或二级菜单上。面板里按钮之间的空白、分隔线和禁用的控件不处理鼠标，
+    // 点击会传到这个窗口，不能当成点在截图上。
+    bool isOnPanel(const QPointF &pos) const;
     Target targetAt(const QPointF &pos) const;
     QRect toPixels(const QRect &rect) const;
     QRect sizeLabelRect(const QString &text) const;

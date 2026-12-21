@@ -174,6 +174,11 @@ void CaptureOverlay::paintSelection(QPainter &painter, const QRect &dirty)
     m_annotations.paintSkeleton(painter, kAccent);
 }
 
+bool CaptureOverlay::isOnPanel(const QPointF &pos) const
+{
+    return childAt(pos.toPoint());
+}
+
 CaptureOverlay::Target CaptureOverlay::targetAt(const QPointF &pos) const
 {
     using Part = annotation::AnnotationLayer::Part;
@@ -191,7 +196,7 @@ CaptureOverlay::Target CaptureOverlay::targetAt(const QPointF &pos) const
 
 void CaptureOverlay::mousePressEvent(QMouseEvent *event)
 {
-    if (event->button() != Qt::LeftButton)
+    if (event->button() != Qt::LeftButton || isOnPanel(event->position()))
         return;
 
     const QPointF pos = event->position();
@@ -258,6 +263,8 @@ void CaptureOverlay::mouseReleaseEvent(QMouseEvent *event)
 
 void CaptureOverlay::mouseDoubleClickEvent(QMouseEvent *event)
 {
+    if (isOnPanel(event->position()))
+        return;
     // Qt 只把双击的第二次按下作为双击事件发送，不是确认的双击要按普通按下处理，否则快速连点会丢掉一次。
     // 选中标注工具时双击也是在画标注，双击已有的标注是在选中它。
     if (event->button() == Qt::LeftButton && !m_tools->tool() && targetAt(event->position()) == Target::Canvas
