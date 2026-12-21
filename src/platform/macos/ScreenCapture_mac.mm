@@ -110,6 +110,8 @@ void captureDisplays(SCShareableContent *content, Jobs jobs, Done done)
         config.height = size_t(filter.contentRect.size.height * filter.pointPixelScale);
         config.captureResolution = SCCaptureResolutionBest;
         config.showsCursor = NO;
+        // 名称虽然只提单个窗口，但截取整块显示器时系统也会按它处理，默认的 YES 会去掉所有窗口的阴影。
+        config.ignoreShadowsSingleWindow = NO;
 
         CaptureJob *target = &job;
         dispatch_group_enter(group);
