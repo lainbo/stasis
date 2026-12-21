@@ -65,6 +65,7 @@ private:
     QRect decorationBounds() const;
     void paintSelection(QPainter &painter, const QRect &dirty);
     void updateCursor(const QPointF &pos);
+    void showDrawingCursor();
     void updatePanels();
     void updateAnnotations(const QRectF &area);
     void onSelectionUpdated();
@@ -81,6 +82,8 @@ private:
     ToolState *m_tools = nullptr;
     CaptureToolbar *m_toolbar = nullptr;
     PropertyBar *m_propertyBar = nullptr;
+    // 正在显示的准星图片。
+    QImage m_drawingCursor;
     QRect m_decorationBounds;
     // 滚轮或触摸板还不够调整一级粗细的滚动量。
     int m_wheelRemainder = 0;

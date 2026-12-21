@@ -1,8 +1,10 @@
 #include "capture/CaptureOverlay.h"
 
 #include "capture/CaptureToolbar.h"
+#include "capture/DrawingCursor.h"
 #include "capture/PropertyBar.h"
 #include "capture/ToolState.h"
+#include "platform/Windowing.h"
 #include "ui/Colors.h"
 
 #include <QColorSpace>
@@ -12,10 +14,12 @@
 #include <QMouseEvent>
 #include <QPaintEvent>
 #include <QPainter>
+#include <QPixmap>
 #include <QWheelEvent>
 
 #include <algorithm>
 #include <array>
+#include <optional>
 
 namespace stasis {
 
@@ -210,6 +214,7 @@ void CaptureOverlay::mousePressEvent(QMouseEvent *event)
     if (target == Target::Canvas) {
         if (tool) {
             updateAnnotations(m_annotations.begin(createAnnotation(*tool, m_tools->style(), pos), pos));
+            showDrawingCursor();
             return;
         }
         updateAnnotations(m_annotations.deselect());
@@ -226,6 +231,7 @@ void CaptureOverlay::mousePressEvent(QMouseEvent *event)
 
 void CaptureOverlay::mouseMoveEvent(QMouseEvent *event)
 {
+    platform::refreshCursor();
     const QPointF pos = event->position();
     if (m_annotations.isDragging()) {
         updateAnnotations(m_annotations.dragTo(pos, event->modifiers().testFlag(Qt::ShiftModifier)));
@@ -341,17 +347,19 @@ QRect CaptureOverlay::decorationBounds() const
 
 void CaptureOverlay::updateCursor(const QPointF &pos)
 {
+    const Target target = targetAt(pos);
+    // 选了标注工具时，在选区内外都可以开始画。
+    if (target == Target::Canvas && m_tools->tool()) {
+        showDrawingCursor();
+        return;
+    }
     const auto shape = [&] {
-        switch (targetAt(pos)) {
+        switch (target) {
         case Target::AnnotationHandle:
             return Qt::PointingHandCursor;
         case Target::AnnotationBody:
             return Qt::SizeAllCursor;
         case Target::Canvas:
-            // 选了标注工具时，在选区内外都可以开始画。
-            if (m_tools->tool())
-                return Qt::CrossCursor;
-            break;
         case Target::SelectionEdge:
             break;
         }
@@ -359,6 +367,35 @@ void CaptureOverlay::updateCursor(const QPointF &pos)
     }();
     if (cursor().shape() != shape)
         setCursor(shape);
+}
+
+// 把鼠标指针换成准星。只在选中了工具时调用。
+void CaptureOverlay::showDrawingCursor()
+{
+    const annotation::Style &style = m_tools->style();
+    std::optional<QColor> dotColor;
+    // 正在画的线条已经显示了粗细和颜色，圆点会盖住它的末端，这时只显示短线。
+    if (!m_annotations.isDragging()) {
+        dotColor = m_toDisplay.map(style.color);
+        dotColor->setAlphaF(toolSpec(*m_tools->tool()).cursorDotOpacity);
+    }
+
+    const qreal dpr = m_image.devicePixelRatio();
+    const int radius = drawingCursorRadius(style.width);
+    QImage image(QSize(radius, radius) * 2 * dpr, QImage::Format_ARGB32_Premultiplied);
+    image.setDevicePixelRatio(dpr);
+    image.setColorSpace(m_image.colorSpace());
+    image.fill(Qt::transparent);
+    QPainter painter(&image);
+    painter.translate(radius, radius);
+    paintDrawingCursor(painter, style.width, dotColor);
+    painter.end();
+
+    // 鼠标每移动一次都会到这里，图片没变就不用再交给系统。
+    if (cursor().shape() == Qt::BitmapCursor && image == m_drawingCursor)
+        return;
+    m_drawingCursor = image;
+    setCursor(QCursor(QPixmap::fromImage(image), radius, radius));
 }
 
 void CaptureOverlay::updatePanels()
@@ -410,6 +447,8 @@ void CaptureOverlay::onStyleChanged()
 {
     // 工具的样式同时作用于选中的标注。刚画完的标注就是选中的。
     updateAnnotations(m_annotations.setSelectedStyle(m_tools->style()));
+    if (cursor().shape() == Qt::BitmapCursor)
+        showDrawingCursor();
 }
 
 } // namespace stasis

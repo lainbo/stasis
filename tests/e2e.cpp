@@ -18,12 +18,14 @@
 #include <QClipboard>
 #include <QColorSpace>
 #include <QColorTransform>
+#include <QCursor>
 #include <QFileDialog>
 #include <QHash>
 #include <QLineEdit>
 #include <QMenu>
 #include <QMessageBox>
 #include <QMouseEvent>
+#include <QPainter>
 #include <QScreen>
 #include <QSettings>
 #include <QSignalSpy>
@@ -51,6 +53,7 @@ constexpr QRect kSelection(100, 80, 500, 300);
 // 准备好、还没显示的窗口。
 QSet<const QWidget *> preparedWindows;
 bool previousAppRestored = false;
+int cursorRefreshes = 0;
 
 } // namespace
 
@@ -74,6 +77,11 @@ void activateApp()
 void restorePreviousApp()
 {
     previousAppRestored = true;
+}
+
+void refreshCursor()
+{
+    ++cursorRefreshes;
 }
 
 } // namespace stasis::platform
@@ -211,6 +219,8 @@ private slots:
     void colorCanBePickedFromGradient();
     void wheelChangesWidth_data();
     void wheelChangesWidth();
+    void drawingCursorShowsWidthAndColor();
+    void cursorIsKeptWhileMoving();
     void onlyOneScreenHasSelection();
     void copyAndSave();
     void saveCanBeCanceledOrFail();
@@ -230,6 +240,10 @@ private:
     // 像用户那样从工具栏打开工具。工具栏里没有这个工具时返回 false。
     bool openTool(const ToolSpec &spec);
     QImage exported() const { return m_overlay->selectedImage(); }
+    // 用户在 Retina 屏幕上看到的截图窗口，坐标是物理像素。不包括鼠标指针。
+    QImage shown() const;
+    // 同上，加上停在 mouse 的指针。只有画标注时的准星是图片，其他指针由系统画，这里看不到。
+    QImage shownWithCursor(const QPoint &mouse) const;
 
     QTemporaryDir m_settingsDir;
     WindowMonitor m_monitor;
@@ -302,6 +316,22 @@ bool CaptureTest::openTool(const ToolSpec &spec)
         }
     }
     return false;
+}
+
+QImage CaptureTest::shown() const
+{
+    QImage image(kScreenSize * kScale, QImage::Format_ARGB32_Premultiplied);
+    image.setDevicePixelRatio(kScale);
+    m_overlay->render(&image);
+    return image;
+}
+
+QImage CaptureTest::shownWithCursor(const QPoint &mouse) const
+{
+    QImage image = shown();
+    const QCursor cursor = m_overlay->cursor();
+    QPainter(&image).drawPixmap(mouse - cursor.hotSpot(), cursor.pixmap());
+    return image;
 }
 
 void CaptureTest::exportKeepsScreenPixels()
@@ -585,6 +615,19 @@ void CaptureTest::highlighterKeepsTextReadable()
         }
         return {};
     };
+
+    // 还没画的时候，鼠标指针中间的圆点也透出下面的文字。系统移动指针比程序更新图片快，
+    // 所以图片里不能有画面的内容，否则移动时圆点里显示的是旧位置的画面。
+    QTest::mouseMove(m_overlay, {305, 150});
+    const QImage cursorImage = m_overlay->cursor().pixmap().toImage();
+    QTest::mouseMove(m_overlay, {310, 150});
+    QCOMPARE(m_overlay->cursor().pixmap().toImage(), cursorImage);
+    // 圆点的左半边盖在黑色竖条上，右半边盖在灰色竖条上。
+    const QImage screen = shownWithCursor({310, 150});
+    const QColor onBlack = screen.pixelColor(QPoint(306, 150) * kScale);
+    const QColor onGray = screen.pixelColor(QPoint(314, 150) * kScale);
+    QVERIFY2(onGray.red() - onBlack.red() > 40, qPrintable(onBlack.name() + onGray.name()));
+    QVERIFY2(onGray.red() - onGray.blue() > 40, qPrintable(onGray.name()));
 
     drag(m_overlay, {200, 200}, {500, 200});
     const QImage drawn = exported();
@@ -916,6 +959,101 @@ void CaptureTest::wheelChangesWidth()
         QApplication::sendEvent(m_overlay, &event);
         QCOMPARE(slider->value() - before, change);
     }
+}
+
+void CaptureTest::drawingCursorShowsWidthAndColor()
+{
+    const QPoint blank(200, 150);
+    const auto scroll = [&](int steps) {
+        QWheelEvent event(blank, m_overlay->mapToGlobal(blank), {}, {0, steps * QWheelEvent::DefaultDeltasPerStep},
+                          Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+        QApplication::sendEvent(m_overlay, &event);
+    };
+    const auto toDisplay = ui::fromSRgb(QColorSpace::DisplayP3);
+    // 从鼠标所在的点向左右两边数颜色是 color 的像素，得到圆点的直径。圆点可能是半透明的。
+    const auto showsDot = [&](const ToolSpec &spec, int width, const QColor &color) {
+        const QImage screen = shownWithCursor(blank);
+        const QColor below = shown().pixelColor(blank * kScale);
+        const QColor above = toDisplay.map(color);
+        const auto mix = [&](int from, int to) { return qRound(from + (to - from) * spec.cursorDotOpacity); };
+        const QColor expected(mix(below.red(), above.red()), mix(below.green(), above.green()),
+                              mix(below.blue(), above.blue()));
+        const QPoint center = blank * kScale;
+        int count = 0;
+        for (const int step : {-1, 1}) {
+            QPoint pixel = center - QPoint(step < 0 ? 1 : 0, 0);
+            for (; sameColor(screen.pixelColor(pixel), expected); pixel.rx() += step)
+                ++count;
+        }
+        // 圆点边缘有抗锯齿，两边各可能少算一个物理像素。
+        const int missing = width * kScale - count;
+        return missing >= 0 && missing <= 2;
+    };
+
+    const QImage withoutCursor = shown();
+    for (const ToolSpec &spec : toolSpecs()) {
+        const auto &[color, width, variant] = spec.defaultStyle;
+        QVERIFY(openTool(spec));
+        QTest::mouseMove(m_overlay, blank);
+        QVERIFY2(showsDot(spec, width, color), qPrintable(spec.name));
+        // 系统按图片的色彩空间显示指针，要和截图画面一致，否则颜色会有偏差。
+        QCOMPARE(m_overlay->cursor().pixmap().toImage().colorSpace(), QColorSpace(QColorSpace::DisplayP3));
+
+        // 圆点的上下左右各有一条短线。
+        const QImage after = shownWithCursor(blank);
+        const int dotEdge = (width / 2 + 1) * kScale;
+        for (int quarter = 0; quarter < 4; ++quarter) {
+            const QRect right(dotEdge, -3, 12 * kScale, 6);
+            const QRect strip = QTransform().rotate(90 * quarter).mapRect(right).translated(blank * kScale);
+            QVERIFY2(after.copy(strip) != withoutCursor.copy(strip), qPrintable(spec.name));
+        }
+
+        // 鼠标停着不动时滚动滚轮，圆点跟着变。
+        scroll(3);
+        QVERIFY2(showsDot(spec, width + 3, color), qPrintable(spec.name));
+
+        // 在二级菜单里改了样式，鼠标回到截图上时已经是新的。
+        QTest::mouseClick(colorButtons()[1], Qt::LeftButton);
+        propertyBar()->findChild<QSlider *>()->setValue(annotation::kMaxWidth);
+        QTest::mouseMove(m_overlay, blank);
+        const QColor green(0x00, 0xb4, 0x2a);
+        QVERIFY2(showsDot(spec, annotation::kMaxWidth, green), qPrintable(spec.name));
+
+        // 正在画的时候只有四条短线跟着鼠标，中间没有圆点，按住 Shift、线条不经过鼠标时也一样。
+        const QPoint end = blank + QPoint(150, 40);
+        QTest::mousePress(m_overlay, Qt::LeftButton, {}, blank);
+        QTest::mouseMove(m_overlay, end);
+        propertyBar()->findChild<QSlider *>()->setValue(10);
+        const auto showsOnlyLines = [&] {
+            const QImage without = shown();
+            const QImage with = shownWithCursor(end);
+            const QRect dot((end - QPoint(6, 6)) * kScale, QSize(12, 12) * kScale);
+            const QRect above((end - QPoint(2, 16)) * kScale, QSize(4, 8) * kScale);
+            return with.copy(dot) == without.copy(dot) && with.copy(above) != without.copy(above);
+        };
+        QVERIFY2(showsOnlyLines(), qPrintable(spec.name));
+        QTest::keyPress(m_overlay, Qt::Key_Shift);
+        QVERIFY2(showsOnlyLines(), qPrintable(spec.name));
+        QTest::keyRelease(m_overlay, Qt::Key_Shift);
+        QTest::mouseRelease(m_overlay, Qt::LeftButton, {}, end);
+        QTest::keyClick(m_overlay, Qt::Key_Backspace);
+    }
+}
+
+void CaptureTest::cursorIsKeptWhileMoving()
+{
+    // 鼠标移动得很快时系统会把指针换成箭头，形状没变也要重新设置，拖动时也一样。
+    QTest::mouseMove(m_overlay, {150, 120});
+    for (const QPoint &pos : {QPoint(200, 150), QPoint(500, 300)}) {
+        const int before = cursorRefreshes;
+        QTest::mouseMove(m_overlay, pos);
+        QVERIFY(cursorRefreshes > before);
+    }
+    QTest::mousePress(m_overlay, Qt::LeftButton, {}, {200, 150});
+    const int before = cursorRefreshes;
+    QTest::mouseMove(m_overlay, {300, 200});
+    QVERIFY(cursorRefreshes > before);
+    QTest::mouseRelease(m_overlay, Qt::LeftButton, {}, {300, 200});
 }
 
 void CaptureTest::onlyOneScreenHasSelection()

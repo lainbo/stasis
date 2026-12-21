@@ -37,6 +37,11 @@ void preparePopupWindow(QWidget *popup)
     nativeWindow(popup).level = kOverlayLevel + 1;
 }
 
+void refreshCursor()
+{
+    [NSCursor.currentCursor set];
+}
+
 void activateApp()
 {
     NSRunningApplication *frontmost = NSWorkspace.sharedWorkspace.frontmostApplication;

@@ -33,6 +33,8 @@ struct ToolSpec {
     // 下标就是 annotation::Style::variant。只有一种时二级菜单不显示样式按钮。
     QList<ToolVariant> variants;
     annotation::Style defaultStyle;
+    // 鼠标指针中间圆点的不透明度。
+    qreal cursorDotOpacity = 1;
 };
 
 // 所有工具的说明。

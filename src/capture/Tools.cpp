@@ -56,6 +56,8 @@ const QList<ToolSpec> &toolSpecs()
             .settingsKey = QStringLiteral("highlighter"),
             .variants = {{tr("荧光笔"), QStringLiteral(":/icons/highlighter.svg")}},
             .defaultStyle = {ui::kHighlighterColor, kDefaultHighlighterWidth, LineAnnotation::Straight},
+            // 系统指针不能和画面正片叠底，用半透明代替：看得清下面的文字，也认得出颜色。
+            .cursorDotOpacity = 0.5,
         },
     };
     return specs;
