@@ -48,9 +48,11 @@ QRectF AnnotationLayer::press(const QPointF &pos, const QRectF &visibleArea)
         m_handle = *handle;
         return {};
     }
+    // 在选区外只能点中已选中的标注，所以要在取消选中之前找。
+    Annotation *item = itemAt(pos, visibleArea);
     const QRectF before = deselect();
     m_drag = Drag::Body;
-    m_selected = itemAt(pos, visibleArea);
+    m_selected = item;
     return before | paintedArea(*m_selected);
 }
 
