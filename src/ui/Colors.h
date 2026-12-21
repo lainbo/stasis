@@ -12,7 +12,7 @@ class QColorTransform;
 
 namespace stasis::ui {
 
-// 主色，箭头和直线的默认颜色。
+// 主色，除荧光笔外各种标注的默认颜色。
 inline const QColor kPrimaryColor = QColor::fromRgb(0xd84a2e);
 // 荧光笔的默认颜色，和浏览器页内搜索标出结果用的黄色一样。
 inline const QColor kHighlighterColor = QColor::fromRgb(0xffff00);

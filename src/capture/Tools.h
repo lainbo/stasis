@@ -15,12 +15,14 @@ class Annotation;
 }
 
 // 标注工具。
-enum class Tool { Arrow, Line, Highlighter };
+enum class Tool { Arrow, Line, Highlighter, Rectangle, Ellipse, Spotlight };
 
 // 工具的一种样式，在二级菜单里显示成一个按钮。
 struct ToolVariant {
     QString name;
     QString icon;
+    // 有没有粗细可以调。实心的图形和聚光灯没有线条。
+    bool hasWidth = true;
 };
 
 // 一种工具的说明：名称、图标、可选样式和默认样式。
@@ -35,6 +37,10 @@ struct ToolSpec {
     annotation::Style defaultStyle;
     // 鼠标指针中间圆点的不透明度。
     qreal cursorDotOpacity = 1;
+    // 能不能调圆角。
+    bool hasCornerRadius = false;
+    // 有没有颜色可以选。
+    bool hasColor = true;
 };
 
 // 所有工具的说明。

@@ -3,6 +3,7 @@
 #include "annotation/Style.h"
 #include "capture/ToolState.h"
 #include "ui/ColorControl.h"
+#include "ui/NumberField.h"
 #include "ui/Panel.h"
 
 #include <QButtonGroup>
@@ -13,11 +14,32 @@
 #include <QSlider>
 #include <QToolButton>
 
+#include <algorithm>
+
 namespace stasis {
 
 namespace {
 
-constexpr int kWidthSliderLength = 96;
+constexpr int kSliderLength = 96;
+
+QSlider *createSlider(int minimum, int maximum, const QString &toolTip, QWidget *parent)
+{
+    auto *slider = new QSlider(Qt::Horizontal, parent);
+    slider->setRange(minimum, maximum);
+    slider->setFixedWidth(kSliderLength);
+    slider->setFocusPolicy(Qt::NoFocus);
+    slider->setToolTip(toolTip);
+    return slider;
+}
+
+// 滑块右边的数值，宽度按最大值留出。
+QLabel *createValueLabel(int maximum, QWidget *parent)
+{
+    auto *label = new QLabel(parent);
+    label->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    label->setFixedWidth(label->fontMetrics().horizontalAdvance(QString::number(maximum)));
+    return label;
+}
 
 } // namespace
 
@@ -27,21 +49,39 @@ PropertyBar::PropertyBar(ToolState *tools, const QColorTransform &toDisplay, QWi
     , m_variantLayout(new QHBoxLayout)
     , m_variantButtons(new QButtonGroup(this))
     , m_variantSeparator(ui::createPanelSeparator(this))
-    , m_width(new QSlider(Qt::Horizontal, this))
-    , m_widthLabel(new QLabel(this))
+    , m_width(createSlider(annotation::kMinWidth, annotation::kMaxWidth,
+                           tr("粗细。画完后也可以用滚轮或触摸板双指上下滑动调整"), this))
+    , m_widthLabel(createValueLabel(annotation::kMaxWidth, this))
+    , m_cornerRadiusGroup(new QWidget(this))
+    , m_cornerRadius(new ui::NumberField(annotation::kMaxCornerRadius, m_cornerRadiusGroup))
+    , m_colorSeparator(ui::createPanelSeparator(this))
     , m_color(new ui::ColorControl(toDisplay, this))
+    , m_dimmingGroup(new QWidget(this))
+    , m_dimming(createSlider(0, annotation::kMaxDimming,
+                             tr("四周遮罩的深浅，0 是没有遮罩，100 是全黑。也可以用滚轮或触摸板双指上下滑动调整"),
+                             m_dimmingGroup))
+    , m_dimmingLabel(createValueLabel(annotation::kMaxDimming, m_dimmingGroup))
 {
     ui::applyPanelStyle(this);
     setCursor(Qt::ArrowCursor);
 
     m_variantLayout->setSpacing(2);
 
-    m_width->setRange(annotation::kMinWidth, annotation::kMaxWidth);
-    m_width->setFixedWidth(kWidthSliderLength);
-    m_width->setFocusPolicy(Qt::NoFocus);
-    m_width->setToolTip(tr("粗细。画完后也可以用滚轮或触摸板双指上下滑动调整"));
-    m_widthLabel->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-    m_widthLabel->setFixedWidth(m_widthLabel->fontMetrics().horizontalAdvance(QString::number(annotation::kMaxWidth)));
+    auto *radiusLabel = new QLabel(tr("圆角"), m_cornerRadiusGroup);
+    m_cornerRadius->setToolTip(tr("圆角的半径。选中矩形后，也可以拖动四角内侧的圆点调整"));
+    auto *radiusLayout = new QHBoxLayout(m_cornerRadiusGroup);
+    radiusLayout->setContentsMargins(0, 0, 0, 0);
+    radiusLayout->setSpacing(4);
+    radiusLayout->addWidget(ui::createPanelSeparator(m_cornerRadiusGroup));
+    radiusLayout->addWidget(radiusLabel);
+    radiusLayout->addWidget(m_cornerRadius);
+
+    auto *dimmingLayout = new QHBoxLayout(m_dimmingGroup);
+    dimmingLayout->setContentsMargins(0, 0, 0, 0);
+    dimmingLayout->setSpacing(4);
+    dimmingLayout->addWidget(new QLabel(tr("遮罩"), m_dimmingGroup));
+    dimmingLayout->addWidget(m_dimming);
+    dimmingLayout->addWidget(m_dimmingLabel);
 
     auto *layout = new QHBoxLayout(this);
     layout->setContentsMargins(4, 4, 8, 4);
@@ -50,14 +90,20 @@ PropertyBar::PropertyBar(ToolState *tools, const QColorTransform &toDisplay, QWi
     layout->addWidget(m_variantSeparator);
     layout->addWidget(m_width);
     layout->addWidget(m_widthLabel);
-    layout->addWidget(ui::createPanelSeparator(this));
+    layout->addWidget(m_cornerRadiusGroup);
+    layout->addWidget(m_colorSeparator);
     layout->addWidget(m_color);
+    layout->addWidget(m_dimmingGroup);
 
     connect(m_variantButtons, &QButtonGroup::idClicked, m_tools, &ToolState::setVariant);
     connect(m_width, &QSlider::valueChanged, m_tools, &ToolState::setWidth);
+    connect(m_cornerRadius, &ui::NumberField::valueEdited, m_tools, &ToolState::setCornerRadius);
     connect(m_color, &ui::ColorControl::colorChanged, m_tools, &ToolState::setColor);
+    connect(m_dimming, &QSlider::valueChanged, m_tools, &ToolState::setDimming);
     connect(m_tools, &ToolState::toolChanged, this, &PropertyBar::rebuildVariants);
     connect(m_tools, &ToolState::styleChanged, this, &PropertyBar::syncWithStyle);
+    connect(m_tools, &ToolState::dimmingChanged, this, &PropertyBar::syncWithDimming);
+    syncWithDimming();
 }
 
 void PropertyBar::rebuildVariants()
@@ -82,6 +128,13 @@ void PropertyBar::rebuildVariants()
         button->setVisible(hasChoice);
     }
     m_variantSeparator->setVisible(hasChoice);
+    const bool hasWidth = std::ranges::any_of(variants, &ToolVariant::hasWidth);
+    m_width->setVisible(hasWidth);
+    m_widthLabel->setVisible(hasWidth);
+    m_cornerRadiusGroup->setVisible(spec.hasCornerRadius);
+    m_colorSeparator->setVisible(spec.hasColor);
+    m_color->setVisible(spec.hasColor);
+    m_dimmingGroup->setVisible(tool == Tool::Spotlight);
     m_color->setDefaultColor(spec.defaultStyle.color);
     syncWithStyle();
     adjustSize();
@@ -95,7 +148,17 @@ void PropertyBar::syncWithStyle()
     const QSignalBlocker blocker(m_width);
     m_width->setValue(style.width);
     m_widthLabel->setNum(style.width);
+    m_width->setEnabled(m_tools->variant().hasWidth);
+    m_widthLabel->setEnabled(m_tools->variant().hasWidth);
+    m_cornerRadius->setValue(style.cornerRadius);
     m_color->setColor(style.color);
+}
+
+void PropertyBar::syncWithDimming()
+{
+    const QSignalBlocker blocker(m_dimming);
+    m_dimming->setValue(m_tools->dimming());
+    m_dimmingLabel->setNum(m_tools->dimming());
 }
 
 } // namespace stasis

@@ -5,6 +5,7 @@
 #include "platform/ScreenCapture.h"
 
 #include <QColorTransform>
+#include <QCursor>
 #include <QFont>
 #include <QImage>
 #include <QList>
@@ -65,7 +66,10 @@ private:
     QString sizeLabelText() const;
     QRect decorationBounds() const;
     void paintSelection(QPainter &painter, const QRect &dirty);
+    // 画 area 里的遮罩和标注。
+    void paintAnnotations(QPainter &painter, const QRect &area) const;
     void updateCursor(const QPointF &pos);
+    QCursor handleCursor(const annotation::Handle &handle) const;
     void showDrawingCursor();
     void updatePanels();
     void updateAnnotations(const QRectF &area);
@@ -83,8 +87,9 @@ private:
     ToolState *m_tools = nullptr;
     CaptureToolbar *m_toolbar = nullptr;
     PropertyBar *m_propertyBar = nullptr;
-    // 正在显示的准星图片。
-    QImage m_drawingCursor;
+    // 准星和它的图片。
+    QCursor m_drawingCursor;
+    QImage m_drawingCursorImage;
     QRect m_decorationBounds;
     // 滚轮或触摸板还不够调整一级粗细的滚动量。
     int m_wheelRemainder = 0;

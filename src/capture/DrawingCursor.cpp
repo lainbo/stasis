@@ -1,6 +1,10 @@
 #include "capture/DrawingCursor.h"
 
+#include <QImage>
 #include <QLineF>
+#include <QPainterPath>
+#include <QPixmap>
+#include <QPolygonF>
 
 #include <array>
 #include <cmath>
@@ -49,6 +53,45 @@ void paintDrawingCursor(QPainter &painter, int width, const std::optional<QColor
         painter.setPen(QPen(color, lineWidth, Qt::SolidLine, Qt::SquareCap));
         painter.drawLines(lines.data(), int(lines.size()));
     }
+}
+
+QCursor rotateCursor(qreal angle, qreal devicePixelRatio)
+{
+    // 图片的中心到四边的距离，鼠标的位置在图片正中间。
+    constexpr int kRadius = 12;
+    // 按拐角在左上方的样子计算：竖线在 x = kOffset，横线在 y = kOffset，箭头朝右和朝下。
+    constexpr qreal kOffset = -4;
+    constexpr qreal kArrowBase = 4;
+    constexpr qreal kArrowTip = 8.5;
+    constexpr qreal kArrowHalfWidth = 3.25;
+    constexpr qreal kBendRadius = 3.5;
+    const QRectF bend(kOffset, kOffset, kBendRadius * 2, kBendRadius * 2);
+    QPainterPath line(QPointF(kOffset, kArrowBase));
+    line.arcTo(bend, 180, -90);
+    line.lineTo(kArrowBase, kOffset);
+    const QPolygonF rightArrow(
+        {{kArrowTip, kOffset}, {kArrowBase, kOffset - kArrowHalfWidth}, {kArrowBase, kOffset + kArrowHalfWidth}});
+    const QPolygonF downArrow(
+        {{kOffset, kArrowTip}, {kOffset - kArrowHalfWidth, kArrowBase}, {kOffset + kArrowHalfWidth, kArrowBase}});
+
+    QImage image(QSize(kRadius, kRadius) * 2 * devicePixelRatio, QImage::Format_ARGB32_Premultiplied);
+    image.setDevicePixelRatio(devicePixelRatio);
+    image.fill(Qt::transparent);
+    QPainter painter(&image);
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.translate(kRadius, kRadius);
+    painter.rotate(angle + 135);
+    for (const auto &[color, outline] : {std::pair(Qt::white, kOutline * 2), std::pair(Qt::black, 0)}) {
+        painter.setBrush(Qt::NoBrush);
+        painter.setPen(QPen(color, kLineWidth + outline, Qt::SolidLine, Qt::FlatCap));
+        painter.drawPath(line);
+        painter.setBrush(color);
+        painter.setPen(outline > 0 ? QPen(color, outline, Qt::SolidLine, Qt::SquareCap, Qt::RoundJoin) : Qt::NoPen);
+        painter.drawPolygon(rightArrow);
+        painter.drawPolygon(downArrow);
+    }
+    painter.end();
+    return QCursor(QPixmap::fromImage(image), kRadius, kRadius);
 }
 
 } // namespace stasis

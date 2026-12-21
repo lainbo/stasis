@@ -10,9 +10,6 @@ namespace stasis::annotation {
 
 namespace {
 
-// 起点和终点相距不到这么多逻辑像素时，当作误点，不留下标注。
-constexpr qreal kMinLength = 3;
-
 // 从 origin 到 pos 的方向取最近的 45° 的倍数，返回 pos 在这个方向上的垂足。
 QPointF snapTo45Degrees(const QPointF &origin, const QPointF &pos)
 {
@@ -36,7 +33,18 @@ bool TwoPointAnnotation::isEmpty() const
     return QLineF(m_start, m_end).length() < kMinLength;
 }
 
-void TwoPointAnnotation::moveHandle(qsizetype index, const QPointF &pos, bool constrained)
+QList<Handle> TwoPointAnnotation::handles() const
+{
+    return {{.kind = Handle::Kind::Endpoint, .pos = m_start, .index = 0},
+            {.kind = Handle::Kind::Endpoint, .pos = m_end, .index = 1}};
+}
+
+void TwoPointAnnotation::moveHandle(const Handle &handle, const QPointF &, const QPointF &to, bool constrained)
+{
+    moveEndpoint(handle.index, to, constrained);
+}
+
+void TwoPointAnnotation::moveEndpoint(int index, const QPointF &pos, bool constrained)
 {
     QPointF &moved = index == 0 ? m_start : m_end;
     const QPointF &fixed = index == 0 ? m_end : m_start;

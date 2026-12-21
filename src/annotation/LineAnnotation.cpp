@@ -13,9 +13,6 @@ namespace stasis::annotation {
 
 namespace {
 
-// 抗锯齿会在边缘外多画一点，重绘范围再放宽这么多。
-constexpr qreal kAntialiasMargin = 1;
-
 // 渐细箭头在头部的粗细是设定粗细的倍数。线条平均下来变细了，放粗一些和等宽箭头看起来差不多。
 constexpr qreal kTaperedWidthRatio = 1.25;
 

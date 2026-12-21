@@ -1,6 +1,7 @@
 #include "capture/Tools.h"
 
 #include "annotation/LineAnnotation.h"
+#include "annotation/ShapeAnnotation.h"
 #include "ui/Colors.h"
 
 #include <QCoreApplication>
@@ -26,6 +27,8 @@ const QList<ToolSpec> &toolSpecs()
 {
     using annotation::ArrowAnnotation;
     using annotation::LineAnnotation;
+    using annotation::ShapeAnnotation;
+    using annotation::SpotlightAnnotation;
 
     // 第一次调用时才建立，这时已经有 QApplication，界面文字可以翻译。
     static const QList<ToolSpec> specs{
@@ -59,6 +62,39 @@ const QList<ToolSpec> &toolSpecs()
             // 系统指针不能和画面正片叠底，用半透明代替：看得清下面的文字，也认得出颜色。
             .cursorDotOpacity = 0.5,
         },
+        {
+            .tool = Tool::Rectangle,
+            .name = tr("矩形"),
+            .icon = QStringLiteral(":/icons/rectangle.svg"),
+            .settingsKey = QStringLiteral("rectangle"),
+            // 顺序和 ShapeAnnotation::Variant 一致。
+            .variants = {{tr("空心矩形"), QStringLiteral(":/icons/rectangle.svg")},
+                         {tr("实心矩形"), QStringLiteral(":/icons/rectangle-filled.svg"), false}},
+            .defaultStyle = {ui::kPrimaryColor, kDefaultWidth, ShapeAnnotation::Outlined},
+            .hasCornerRadius = true,
+        },
+        {
+            .tool = Tool::Ellipse,
+            .name = tr("圆形"),
+            .icon = QStringLiteral(":/icons/ellipse.svg"),
+            .settingsKey = QStringLiteral("ellipse"),
+            // 顺序和 ShapeAnnotation::Variant 一致。
+            .variants = {{tr("空心圆形"), QStringLiteral(":/icons/ellipse.svg")},
+                         {tr("实心圆形"), QStringLiteral(":/icons/ellipse-filled.svg"), false}},
+            .defaultStyle = {ui::kPrimaryColor, kDefaultWidth, ShapeAnnotation::Outlined},
+        },
+        {
+            .tool = Tool::Spotlight,
+            .name = tr("聚光灯"),
+            .icon = QStringLiteral(":/icons/spotlight.svg"),
+            .settingsKey = QStringLiteral("spotlight"),
+            // 顺序和 SpotlightAnnotation::Variant 一致。
+            .variants = {{tr("矩形聚光灯"), QStringLiteral(":/icons/rectangle.svg"), false},
+                         {tr("圆形聚光灯"), QStringLiteral(":/icons/ellipse.svg"), false}},
+            // 颜色和粗细用不到。
+            .defaultStyle = {ui::kPrimaryColor, kDefaultWidth, SpotlightAnnotation::Rectangle},
+            .hasColor = false,
+        },
     };
     return specs;
 }
@@ -78,6 +114,12 @@ std::unique_ptr<annotation::Annotation> createAnnotation(Tool tool, const annota
         return std::make_unique<annotation::LineAnnotation>(style, start);
     case Tool::Highlighter:
         return std::make_unique<annotation::HighlighterAnnotation>(style, start);
+    case Tool::Rectangle:
+        return std::make_unique<annotation::RectangleAnnotation>(style, start);
+    case Tool::Ellipse:
+        return std::make_unique<annotation::EllipseAnnotation>(style, start);
+    case Tool::Spotlight:
+        return std::make_unique<annotation::SpotlightAnnotation>(style, start);
     }
     Q_UNREACHABLE_RETURN(nullptr);
 }
@@ -91,6 +133,12 @@ Tool toolOf(const annotation::Annotation &annotation)
         return Tool::Highlighter;
     if (dynamic_cast<const annotation::LineAnnotation *>(&annotation))
         return Tool::Line;
+    if (dynamic_cast<const annotation::RectangleAnnotation *>(&annotation))
+        return Tool::Rectangle;
+    if (dynamic_cast<const annotation::EllipseAnnotation *>(&annotation))
+        return Tool::Ellipse;
+    if (dynamic_cast<const annotation::SpotlightAnnotation *>(&annotation))
+        return Tool::Spotlight;
     Q_UNREACHABLE_RETURN({});
 }
 

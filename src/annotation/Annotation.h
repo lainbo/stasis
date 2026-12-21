@@ -4,12 +4,40 @@
 
 #include <QList>
 #include <QPointF>
+#include <QPolygonF>
 #include <QRectF>
 
 class QColorTransform;
 class QPainter;
 
 namespace stasis::annotation {
+
+// 线条的长度、图形的宽或高不到这么多逻辑像素时，当作误点，不留下标注。
+inline constexpr qreal kMinLength = 3;
+// 抗锯齿会在边缘外多画一点，重绘范围再放宽这么多。
+inline constexpr qreal kAntialiasMargin = 1;
+// 按住 Rotate 手柄的范围是一个圆，半径是这么多逻辑像素。
+inline constexpr qreal kRotateRadius = 12;
+
+// 选中的标注上可以拖动的手柄。
+struct Handle {
+    enum class Kind {
+        // 线条的端点。
+        Endpoint,
+        // 改变图形的宽和高。
+        Resize,
+        // 旋转图形。看不见，鼠标移到这里时指针会变。
+        Rotate,
+        // 改变矩形的圆角。
+        CornerRadius,
+    };
+    Kind kind;
+    QPointF pos;
+    // 第几个端点，或者哪个角、哪条边的 Resize 和 Rotate 手柄。
+    int index = 0;
+    // Resize 和 Rotate 手柄从图形中心朝外的方向，从 x 轴正方向顺时针计算的角度。
+    qreal angle = 0;
+};
 
 // 一个标注对象，保存重画它所需的全部数据。坐标是截图窗口的逻辑像素。
 class Annotation {
@@ -28,12 +56,13 @@ public:
     // 太小、看不出来的标注，松开鼠标后丢弃。
     virtual bool isEmpty() const = 0;
 
-    // 选中后可以拖动的端点。
-    virtual QList<QPointF> handles() const = 0;
-    // 把 handles() 里第 index 个端点移到 pos。constrained 和 dragTo() 的一样。
-    virtual void moveHandle(qsizetype index, const QPointF &pos, bool constrained) = 0;
+    // 选中后显示的骨架，是一条折线。
+    virtual QPolygonF skeleton() const = 0;
+    virtual QList<Handle> handles() const = 0;
+    // 把 handles() 里的 handle 从 from 拖到 to。constrained 和 dragTo() 的一样。
+    virtual void moveHandle(const Handle &handle, const QPointF &from, const QPointF &to, bool constrained) = 0;
     virtual void translate(const QPointF &offset) = 0;
-    // pos 是否在画出来的线条上，或者离线条不超过 tolerance。
+    // pos 是否在画出来的内容上，或者离它不超过 tolerance。
     virtual bool contains(const QPointF &pos, qreal tolerance) const = 0;
 
     // 绘制时涉及的范围，用来计算重绘区域。
@@ -58,12 +87,13 @@ public:
     QPointF start() const { return m_start; }
     QPointF end() const { return m_end; }
 
-    void dragTo(const QPointF &pos, bool constrained) override { moveHandle(1, pos, constrained); }
+    void dragTo(const QPointF &pos, bool constrained) override { moveEndpoint(1, pos, constrained); }
     bool isEmpty() const override;
 
+    QPolygonF skeleton() const override { return {m_start, m_end}; }
     // 依次是起点和终点。
-    QList<QPointF> handles() const override { return {m_start, m_end}; }
-    void moveHandle(qsizetype index, const QPointF &pos, bool constrained) override;
+    QList<Handle> handles() const override;
+    void moveHandle(const Handle &handle, const QPointF &from, const QPointF &to, bool constrained) override;
     void translate(const QPointF &offset) override;
 
 protected:
@@ -73,6 +103,8 @@ protected:
     QRectF pointsRect(qreal margin) const;
 
 private:
+    void moveEndpoint(int index, const QPointF &pos, bool constrained);
+
     QPointF m_start;
     QPointF m_end;
 };

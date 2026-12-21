@@ -8,7 +8,6 @@
 #include "ui/Colors.h"
 
 #include <QColorSpace>
-#include <QCursor>
 #include <QFontMetrics>
 #include <QKeyEvent>
 #include <QMouseEvent>
@@ -37,6 +36,10 @@ constexpr int kPanelGap = 8;
 constexpr int kPropertyBarGap = 4;
 // 触摸板每滑动这么多像素，粗细改变 1。
 constexpr int kTouchpadPixelsPerWidth = 10;
+// 滚轮每滚一格，遮罩的深浅改变这么多。
+constexpr int kDimmingPerStep = 5;
+// 样式没有粗细时，准星中间的圆点只用来显示颜色，直径是这么多。
+constexpr int kColorDotSize = 8;
 
 std::array<QPoint, 8> handleCenters(const QRect &rect)
 {
@@ -98,6 +101,7 @@ CaptureOverlay::CaptureOverlay(const platform::ScreenFrame &frame, const QList<Q
     m_propertyBar->hide();
     connect(tools, &ToolState::toolChanged, this, &CaptureOverlay::onToolChanged);
     connect(tools, &ToolState::styleChanged, this, &CaptureOverlay::onStyleChanged);
+    connect(tools, &ToolState::dimmingChanged, this, qOverload<>(&QWidget::update));
 }
 
 void CaptureOverlay::clearSelection()
@@ -120,7 +124,7 @@ QImage CaptureOverlay::selectedImage() const
         // 图片从选区左上角开始，标注的坐标是整个窗口的逻辑像素。
         QPainter painter(&image);
         painter.translate(-QPointF(pixels.topLeft()) / image.devicePixelRatio());
-        m_annotations.paint(painter, m_toDisplay);
+        paintAnnotations(painter, m_selector.rect());
     }
     // 和系统截图一样按缩放比例写入 DPI，Retina 截图在预览等应用里按屏幕上的大小显示。
     const int dotsPerMeter = qRound(m_image.devicePixelRatio() * 72 / 0.0254);
@@ -145,7 +149,7 @@ void CaptureOverlay::paintSelection(QPainter &painter, const QRect &dirty)
         painter.drawImage(bright, m_image, toPixels(bright));
         painter.save();
         painter.setClipRect(bright);
-        m_annotations.paint(painter, m_toDisplay);
+        paintAnnotations(painter, bright);
         painter.restore();
     }
 
@@ -174,6 +178,12 @@ void CaptureOverlay::paintSelection(QPainter &painter, const QRect &dirty)
     m_annotations.paintSkeleton(painter, kAccent);
 }
 
+void CaptureOverlay::paintAnnotations(QPainter &painter, const QRect &area) const
+{
+    m_annotations.paintMask(painter, area, m_tools->dimming());
+    m_annotations.paint(painter, m_toDisplay);
+}
+
 bool CaptureOverlay::isOnPanel(const QPointF &pos) const
 {
     return childAt(pos.toPoint());
@@ -181,23 +191,27 @@ bool CaptureOverlay::isOnPanel(const QPointF &pos) const
 
 CaptureOverlay::Target CaptureOverlay::targetAt(const QPointF &pos) const
 {
-    using Part = annotation::AnnotationLayer::Part;
     using Handle = RegionSelector::Handle;
 
-    const Part part = m_annotations.partAt(pos, m_selector.rect());
-    if (part == Part::Handle)
+    const auto annotationHandle = m_annotations.handleAt(pos);
+    if (annotationHandle && annotationHandle->kind != annotation::Handle::Kind::Rotate)
         return Target::AnnotationHandle;
-    // 标注可以从别处拖动，和选区的边重叠的地方留给选区。
+    // 标注可以从别处拖动或旋转，和选区的边重叠的地方留给选区。
     const Handle handle = m_selector.handleAt(pos.toPoint());
     if (handle != Handle::None && handle != Handle::Move)
         return Target::SelectionEdge;
-    return part == Part::Body ? Target::AnnotationBody : Target::Canvas;
+    if (annotationHandle)
+        return Target::AnnotationHandle;
+    return m_annotations.hasItemAt(pos, m_selector.rect()) ? Target::AnnotationBody : Target::Canvas;
 }
 
 void CaptureOverlay::mousePressEvent(QMouseEvent *event)
 {
     if (event->button() != Qt::LeftButton || isOnPanel(event->position()))
         return;
+    // 二级菜单里的输入框正在输入时，点截图就结束输入，之后的按键回到截图窗口。
+    if (QWidget *input = focusWidget())
+        input->clearFocus();
 
     const QPointF pos = event->position();
     const auto tool = m_tools->tool();
@@ -235,6 +249,11 @@ void CaptureOverlay::mouseMoveEvent(QMouseEvent *event)
     const QPointF pos = event->position();
     if (m_annotations.isDragging()) {
         updateAnnotations(m_annotations.dragTo(pos, event->modifiers().testFlag(Qt::ShiftModifier)));
+        if (const auto handle = m_annotations.rotatingHandle())
+            setCursor(handleCursor(*handle));
+        // 拖动手柄改了圆角时，二级菜单里的数值跟着变。
+        if (m_tools->tool())
+            m_tools->setStyle(m_annotations.selected()->style());
         return;
     }
     if (m_selector.isDragging()) {
@@ -290,7 +309,11 @@ void CaptureOverlay::wheelEvent(QWheelEvent *event)
     m_wheelRemainder += delta;
     const int steps = m_wheelRemainder / unit;
     m_wheelRemainder -= steps * unit;
-    if (steps != 0)
+    if (steps == 0)
+        return;
+    if (m_tools->tool() == Tool::Spotlight)
+        m_tools->setDimming(m_tools->dimming() + steps * kDimmingPerStep);
+    else
         m_tools->setWidth(m_tools->style().width + steps);
 }
 
@@ -355,10 +378,10 @@ void CaptureOverlay::updateCursor(const QPointF &pos)
         showDrawingCursor();
         return;
     }
-    const auto shape = [&] {
+    const QCursor wanted = [&]() -> QCursor {
         switch (target) {
         case Target::AnnotationHandle:
-            return Qt::PointingHandCursor;
+            return handleCursor(*m_annotations.handleAt(pos));
         case Target::AnnotationBody:
             return Qt::SizeAllCursor;
         case Target::Canvas:
@@ -367,8 +390,26 @@ void CaptureOverlay::updateCursor(const QPointF &pos)
         }
         return RegionSelector::cursorFor(m_selector.handleAt(pos.toPoint()));
     }();
-    if (cursor().shape() != shape)
-        setCursor(shape);
+    if (cursor() != wanted)
+        setCursor(wanted);
+}
+
+QCursor CaptureOverlay::handleCursor(const annotation::Handle &handle) const
+{
+    using Kind = annotation::Handle::Kind;
+    switch (handle.kind) {
+    case Kind::Endpoint:
+    case Kind::CornerRadius:
+        return Qt::PointingHandCursor;
+    case Kind::Rotate:
+        return rotateCursor(handle.angle, m_image.devicePixelRatio());
+    case Kind::Resize:
+        break;
+    }
+    // 系统只有四种双箭头，取方向最接近的。从水平开始，每 45° 换一种，相反的方向是同一种。
+    constexpr std::array shapes{Qt::SizeHorCursor, Qt::SizeFDiagCursor, Qt::SizeVerCursor, Qt::SizeBDiagCursor};
+    const int count = int(shapes.size());
+    return shapes[(qRound(handle.angle / 45) % count + count) % count];
 }
 
 // 把鼠标指针换成准星。只在选中了工具时调用。
@@ -377,27 +418,30 @@ void CaptureOverlay::showDrawingCursor()
     const annotation::Style &style = m_tools->style();
     std::optional<QColor> dotColor;
     // 正在画的线条已经显示了粗细和颜色，圆点会盖住它的末端，这时只显示短线。
-    if (!m_annotations.isDragging()) {
+    if (const ToolSpec &spec = toolSpec(*m_tools->tool()); spec.hasColor && !m_annotations.isDragging()) {
         dotColor = m_toDisplay.map(style.color);
-        dotColor->setAlphaF(toolSpec(*m_tools->tool()).cursorDotOpacity);
+        dotColor->setAlphaF(spec.cursorDotOpacity);
     }
 
     const qreal dpr = m_image.devicePixelRatio();
-    const int radius = drawingCursorRadius(style.width);
+    const int width = m_tools->variant().hasWidth ? style.width : kColorDotSize;
+    const int radius = drawingCursorRadius(width);
     QImage image(QSize(radius, radius) * 2 * dpr, QImage::Format_ARGB32_Premultiplied);
     image.setDevicePixelRatio(dpr);
     image.setColorSpace(m_image.colorSpace());
     image.fill(Qt::transparent);
     QPainter painter(&image);
     painter.translate(radius, radius);
-    paintDrawingCursor(painter, style.width, dotColor);
+    paintDrawingCursor(painter, width, dotColor);
     painter.end();
 
-    // 鼠标每移动一次都会到这里，图片没变就不用再交给系统。
-    if (cursor().shape() == Qt::BitmapCursor && image == m_drawingCursor)
-        return;
-    m_drawingCursor = image;
-    setCursor(QCursor(QPixmap::fromImage(image), radius, radius));
+    if (image != m_drawingCursorImage) {
+        m_drawingCursorImage = image;
+        m_drawingCursor = QCursor(QPixmap::fromImage(image), radius, radius);
+    }
+    // 鼠标每移动一次都会到这里，已经是准星就不用再交给系统。
+    if (cursor() != m_drawingCursor)
+        setCursor(m_drawingCursor);
 }
 
 void CaptureOverlay::updatePanels()
@@ -440,6 +484,7 @@ void CaptureOverlay::onToolChanged()
         m_tools->setStyle(selected->style());
     else
         updateAnnotations(m_annotations.deselect());
+    m_annotations.setSpotlightActive(m_tools->tool() == Tool::Spotlight);
     m_wheelRemainder = 0;
     updateCursor(mapFromGlobal(QCursor::pos()));
     updatePanels();
@@ -449,7 +494,7 @@ void CaptureOverlay::onStyleChanged()
 {
     // 工具的样式同时作用于选中的标注。刚画完的标注就是选中的。
     updateAnnotations(m_annotations.setSelectedStyle(m_tools->style()));
-    if (cursor().shape() == Qt::BitmapCursor)
+    if (cursor() == m_drawingCursor)
         showDrawingCursor();
 }
 

@@ -14,6 +14,10 @@ namespace {
 constexpr auto kColorKey = "color";
 constexpr auto kWidthKey = "width";
 constexpr auto kVariantKey = "variant";
+constexpr auto kCornerRadiusKey = "cornerRadius";
+constexpr auto kDimmingKey = "dimming";
+
+constexpr int kDefaultDimming = 35;
 
 QString settingsGroup(const ToolSpec &spec)
 {
@@ -29,10 +33,12 @@ annotation::Style loadStyle(const ToolSpec &spec)
     const QColor color = QColor::fromString(settings.value(kColorKey).toString());
     const int width = settings.value(kWidthKey, defaults.width).toInt();
     const int variant = settings.value(kVariantKey, defaults.variant).toInt();
+    const int cornerRadius = settings.value(kCornerRadiusKey, defaults.cornerRadius).toInt();
     return {
         .color = color.isValid() ? color : defaults.color,
         .width = std::clamp(width, annotation::kMinWidth, annotation::kMaxWidth),
         .variant = variant >= 0 && variant < spec.variants.size() ? variant : defaults.variant,
+        .cornerRadius = std::clamp(cornerRadius, 0, annotation::kMaxCornerRadius),
     };
 }
 
@@ -43,6 +49,13 @@ void saveStyle(const ToolSpec &spec, const annotation::Style &style)
     settings.setValue(kColorKey, style.color.name());
     settings.setValue(kWidthKey, style.width);
     settings.setValue(kVariantKey, style.variant);
+    if (spec.hasCornerRadius)
+        settings.setValue(kCornerRadiusKey, style.cornerRadius);
+}
+
+int clampDimming(int dimming)
+{
+    return std::clamp(dimming, 0, annotation::kMaxDimming);
 }
 
 } // namespace
@@ -50,6 +63,10 @@ void saveStyle(const ToolSpec &spec, const annotation::Style &style)
 ToolState::ToolState(QObject *parent)
     : QObject(parent)
 {
+    QSettings settings;
+    settings.beginGroup(settingsGroup(toolSpec(Tool::Spotlight)));
+    m_dimming = clampDimming(settings.value(kDimmingKey, kDefaultDimming).toInt());
+
     auto *actionGroup = new QActionGroup(this);
     actionGroup->setExclusionPolicy(QActionGroup::ExclusionPolicy::ExclusiveOptional);
     for (const ToolSpec &spec : toolSpecs()) {
@@ -97,8 +114,17 @@ void ToolState::setColor(const QColor &color)
 
 void ToolState::setWidth(int width)
 {
+    if (!variant().hasWidth)
+        return;
     annotation::Style style = this->style();
     style.width = std::clamp(width, annotation::kMinWidth, annotation::kMaxWidth);
+    setStyle(style);
+}
+
+void ToolState::setCornerRadius(int radius)
+{
+    annotation::Style style = this->style();
+    style.cornerRadius = radius;
     setStyle(style);
 }
 
@@ -107,6 +133,15 @@ void ToolState::setVariant(int variant)
     annotation::Style style = this->style();
     style.variant = variant;
     setStyle(style);
+}
+
+void ToolState::setDimming(int dimming)
+{
+    m_dimming = clampDimming(dimming);
+    QSettings settings;
+    settings.beginGroup(settingsGroup(toolSpec(Tool::Spotlight)));
+    settings.setValue(kDimmingKey, m_dimming);
+    emit dimmingChanged();
 }
 
 } // namespace stasis

@@ -14,18 +14,22 @@ namespace stasis::annotation {
 // 修改标注的函数返回需要重绘的范围。
 class AnnotationLayer {
 public:
-    // 标注上可以拖动的部位：选中标注的端点，或者标注本身。
-    enum class Part { None, Handle, Body };
+    // pos 处可以拖动的手柄。只有选中的标注有手柄。
+    std::optional<Handle> handleAt(const QPointF &pos) const;
+    // pos 处有没有标注。标注只显示在 visibleArea 里，在它外面只能点中已选中的标注，因为骨架在外面也显示。
+    bool hasItemAt(const QPointF &pos, const QRectF &visibleArea) const { return itemAt(pos, visibleArea); }
 
-    // pos 处的部位。标注只显示在 visibleArea 里，在它外面只能点中已选中的标注，因为骨架在外面也显示。
-    Part partAt(const QPointF &pos, const QRectF &visibleArea) const;
+    // 是不是正在用聚光灯工具。用的时候，亮的地方都能拖动聚光灯。
+    void setSpotlightActive(bool active) { m_spotlightActive = active; }
 
     // 正在画新标注或拖动已有的标注。dragTo()、setConstrained() 和 finish() 只在这时调用。
     bool isDragging() const { return m_drag != Drag::None; }
+    // 正在拖动的 Rotate 手柄，位置和方向是转过之后的。没有在旋转时返回空。
+    std::optional<Handle> rotatingHandle() const;
 
     // 从 pos 开始画 annotation，画完后它成为选中的标注。
     QRectF begin(std::unique_ptr<Annotation> annotation, const QPointF &pos);
-    // 选中 pos 处的标注并开始拖动。只在 partAt() 不是 None 时调用。
+    // 开始拖动 pos 处的手柄；没有手柄时选中这里的标注并开始拖动。只在两者有其一时调用。
     QRectF press(const QPointF &pos, const QRectF &visibleArea);
     // constrained 表示按住了 Shift，见 Annotation::dragTo()。
     QRectF dragTo(const QPointF &pos, bool constrained);
@@ -42,22 +46,28 @@ public:
     QRectF removeSelected();
     void clear();
 
+    // 在 area 里画遮罩，聚光灯的范围除外。没有聚光灯时什么也不画。
+    // dimming 是遮罩的深浅，见 kMaxDimming。遮罩只压暗截图，要在 paint() 之前画。
+    void paintMask(QPainter &painter, const QRectF &area, int dimming) const;
     // toTarget 把 sRGB 颜色换算到 painter 目标的色彩空间。
     void paint(QPainter &painter, const QColorTransform &toTarget) const;
-    // 画选中标注的骨架和端点。正在画新标注时不显示。
+    // 画选中标注的骨架和手柄。正在画新标注时不显示。
     void paintSkeleton(QPainter &painter, const QColor &color) const;
 
 private:
     enum class Drag { None, Draw, Handle, Body };
 
-    std::optional<qsizetype> handleAt(const QPointF &pos) const;
     Annotation *itemAt(const QPointF &pos, const QRectF &visibleArea) const;
+    // 有没有聚光灯。有的时候显示遮罩。
+    bool hasMask() const;
 
+    // 按从下到上的顺序排列。聚光灯都排在其他标注前面。
     std::vector<std::unique_ptr<Annotation>> m_items;
+    bool m_spotlightActive = false;
     Annotation *m_selected = nullptr;
     Drag m_drag = Drag::None;
-    // 正在拖动的端点，以及按下时它相对鼠标的位置。
-    qsizetype m_handle = 0;
+    // 正在拖动的手柄，以及按下时它相对鼠标的位置。
+    Handle m_handle{};
     QPointF m_handleOffset;
     QPointF m_lastPos;
 };

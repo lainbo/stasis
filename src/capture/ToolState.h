@@ -29,21 +29,30 @@ public:
 
     // 下面这些只在选中了工具时调用，读写的是当前工具的样式。
     const annotation::Style &style() const { return m_styles.at(*m_tool); }
+    const ToolVariant &variant() const { return toolSpec(*m_tool).variants[style().variant]; }
     void setStyle(const annotation::Style &style);
     void setColor(const QColor &color);
-    // 超出粗细范围时取最近的边界值。
+    // 超出粗细范围时取最近的边界值。当前样式没有粗细时什么也不做。
     void setWidth(int width);
+    void setCornerRadius(int radius);
     void setVariant(int variant);
+
+    // 聚光灯四周遮罩的深浅，见 annotation::kMaxDimming。所有聚光灯共用一层遮罩，所以不放在标注的样式里。
+    int dimming() const { return m_dimming; }
+    // 超出范围时取最近的边界值。
+    void setDimming(int dimming);
 
 signals:
     void toolChanged();
     // 当前工具的样式变了。
     void styleChanged();
+    void dimmingChanged();
 
 private:
     std::optional<Tool> m_tool;
     std::map<Tool, annotation::Style> m_styles;
     std::map<Tool, QAction *> m_actions;
+    int m_dimming = 0;
 };
 
 } // namespace stasis
