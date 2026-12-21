@@ -8,6 +8,7 @@
 #include <QColorSpace>
 #include <QCursor>
 #include <QFontMetrics>
+#include <QKeyEvent>
 #include <QMouseEvent>
 #include <QPaintEvent>
 #include <QPainter>
@@ -208,7 +209,7 @@ void CaptureOverlay::mousePressEvent(QMouseEvent *event)
     }
     if (target == Target::Canvas) {
         if (tool) {
-            updateAnnotations(m_annotations.begin(createAnnotation(*tool, m_tools->style(), pos)));
+            updateAnnotations(m_annotations.begin(createAnnotation(*tool, m_tools->style(), pos), pos));
             return;
         }
         updateAnnotations(m_annotations.deselect());
@@ -227,7 +228,7 @@ void CaptureOverlay::mouseMoveEvent(QMouseEvent *event)
 {
     const QPointF pos = event->position();
     if (m_annotations.isDragging()) {
-        updateAnnotations(m_annotations.dragTo(pos));
+        updateAnnotations(m_annotations.dragTo(pos, event->modifiers().testFlag(Qt::ShiftModifier)));
         return;
     }
     if (m_selector.isDragging()) {
@@ -283,6 +284,22 @@ void CaptureOverlay::wheelEvent(QWheelEvent *event)
     m_wheelRemainder -= steps * unit;
     if (steps != 0)
         m_tools->setWidth(m_tools->style().width + steps);
+}
+
+void CaptureOverlay::keyPressEvent(QKeyEvent *event)
+{
+    if (event->key() == Qt::Key_Shift && m_annotations.isDragging())
+        updateAnnotations(m_annotations.setConstrained(true));
+    else
+        QWidget::keyPressEvent(event);
+}
+
+void CaptureOverlay::keyReleaseEvent(QKeyEvent *event)
+{
+    if (event->key() == Qt::Key_Shift && m_annotations.isDragging())
+        updateAnnotations(m_annotations.setConstrained(false));
+    else
+        QWidget::keyReleaseEvent(event);
 }
 
 QRect CaptureOverlay::toPixels(const QRect &rect) const

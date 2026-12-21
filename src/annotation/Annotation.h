@@ -23,15 +23,15 @@ public:
     const Style &style() const { return m_style; }
     void setStyle(const Style &style) { m_style = style; }
 
-    // 画这个标注时鼠标拖到了 pos。
-    virtual void dragTo(const QPointF &pos) = 0;
+    // 画这个标注时鼠标拖到了 pos。constrained 表示按住了 Shift，怎样约束由每种标注决定。
+    virtual void dragTo(const QPointF &pos, bool constrained) = 0;
     // 太小、看不出来的标注，松开鼠标后丢弃。
     virtual bool isEmpty() const = 0;
 
     // 选中后可以拖动的端点。
     virtual QList<QPointF> handles() const = 0;
-    // 把 handles() 里第 index 个端点移到 pos。
-    virtual void moveHandle(qsizetype index, const QPointF &pos) = 0;
+    // 把 handles() 里第 index 个端点移到 pos。constrained 和 dragTo() 的一样。
+    virtual void moveHandle(qsizetype index, const QPointF &pos, bool constrained) = 0;
     virtual void translate(const QPointF &offset) = 0;
     // pos 是否在画出来的线条上，或者离线条不超过 tolerance。
     virtual bool contains(const QPointF &pos, qreal tolerance) const = 0;
@@ -45,7 +45,7 @@ private:
     Style m_style;
 };
 
-// 由起点和终点决定的标注，比如直线和箭头。
+// 由起点和终点决定的标注，比如直线和箭头。按住 Shift 时，方向锁定为 45° 的倍数。
 class TwoPointAnnotation : public Annotation {
 public:
     TwoPointAnnotation(const Style &style, const QPointF &start)
@@ -58,12 +58,12 @@ public:
     QPointF start() const { return m_start; }
     QPointF end() const { return m_end; }
 
-    void dragTo(const QPointF &pos) override { m_end = pos; }
+    void dragTo(const QPointF &pos, bool constrained) override { moveHandle(1, pos, constrained); }
     bool isEmpty() const override;
 
     // 依次是起点和终点。
     QList<QPointF> handles() const override { return {m_start, m_end}; }
-    void moveHandle(qsizetype index, const QPointF &pos) override { (index == 0 ? m_start : m_end) = pos; }
+    void moveHandle(qsizetype index, const QPointF &pos, bool constrained) override;
     void translate(const QPointF &offset) override;
 
 protected:

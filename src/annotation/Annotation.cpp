@@ -3,6 +3,8 @@
 #include <QLineF>
 
 #include <algorithm>
+#include <cmath>
+#include <numbers>
 
 namespace stasis::annotation {
 
@@ -11,11 +13,34 @@ namespace {
 // 起点和终点相距不到这么多逻辑像素时，当作误点，不留下标注。
 constexpr qreal kMinLength = 3;
 
+// 从 origin 到 pos 的方向取最近的 45° 的倍数，返回 pos 在这个方向上的垂足。
+QPointF snapTo45Degrees(const QPointF &origin, const QPointF &pos)
+{
+    // 和水平或垂直方向的夹角小于 22.5° 时取水平或垂直，否则取对角线。
+    constexpr qreal kTan22_5 = std::numbers::sqrt2 - 1;
+    const QPointF offset = pos - origin;
+    const qreal dx = std::abs(offset.x());
+    const qreal dy = std::abs(offset.y());
+    if (dy < dx * kTan22_5)
+        return {pos.x(), origin.y()};
+    if (dx < dy * kTan22_5)
+        return {origin.x(), pos.y()};
+    const qreal side = (dx + dy) / 2;
+    return origin + QPointF(std::copysign(side, offset.x()), std::copysign(side, offset.y()));
+}
+
 } // namespace
 
 bool TwoPointAnnotation::isEmpty() const
 {
     return QLineF(m_start, m_end).length() < kMinLength;
+}
+
+void TwoPointAnnotation::moveHandle(qsizetype index, const QPointF &pos, bool constrained)
+{
+    QPointF &moved = index == 0 ? m_start : m_end;
+    const QPointF &fixed = index == 0 ? m_end : m_start;
+    moved = constrained ? snapTo45Degrees(fixed, pos) : pos;
 }
 
 void TwoPointAnnotation::translate(const QPointF &offset)

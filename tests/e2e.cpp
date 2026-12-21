@@ -123,12 +123,13 @@ platform::ScreenFrame gradientFrame()
     return makeFrame({}, [](int x, int y) { return qRgb(x % 256, y % 256, (x / 256) * 16 + y / 256); });
 }
 
-void drag(QWidget *widget, const QPoint &from, const QPoint &to)
+void drag(QWidget *widget, const QPoint &from, const QPoint &to, Qt::KeyboardModifiers modifiers = {})
 {
-    QTest::mousePress(widget, Qt::LeftButton, {}, from);
-    QTest::mouseMove(widget, (from + to) / 2);
-    QTest::mouseMove(widget, to);
-    QTest::mouseRelease(widget, Qt::LeftButton, {}, to);
+    QTest::mousePress(widget, Qt::LeftButton, modifiers, from);
+    // QTest::mouseMove() 不能带修饰键。
+    for (const QPoint &pos : {(from + to) / 2, to})
+        QTest::mouseEvent(QTest::MouseMove, widget, Qt::NoButton, modifiers, pos);
+    QTest::mouseRelease(widget, Qt::LeftButton, modifiers, to);
 }
 
 // 和用户双击时一样发送完整的事件，QTest::mouseDClick() 只发送其中一个。
@@ -193,6 +194,10 @@ private slots:
     void selectedAnnotationCanBeChanged();
     void annotationOutsideSelectionCanBeMoved();
     void endpointsCanMeet();
+    void shiftLocksDirection_data() { everyVariantCanBeDrawnAndEdited_data(); }
+    void shiftLocksDirection();
+    void shiftCanChangeWhileDragging_data() { everyVariantCanBeDrawnAndEdited_data(); }
+    void shiftCanChangeWhileDragging();
     void clickDrawsNothing();
     void savedStylesStayReadable();
     void panelsKeepShortcutsWorking();
@@ -541,6 +546,78 @@ void CaptureTest::endpointsCanMeet()
     // 两个端点重合后仍然是选中的标注，可以再拉开。
     drag(m_overlay, {200, 200}, {300, 250});
     QVERIFY(exported() != blank);
+}
+
+void CaptureTest::shiftLocksDirection()
+{
+    QFETCH(int, tool);
+    QFETCH(int, variant);
+    QVERIFY(openTool(toolSpecs()[tool]));
+    variantButtons()[variant]->click();
+
+    struct Direction {
+        const char *name;
+        QPoint pos;
+        QPoint expected;
+    };
+    // 都从 start 开始拖到 pos，终点是 pos 在最近的方向上的垂足。
+    const QPoint start(350, 230);
+    const QList<Direction> directions{
+        {"向右", {450, 250}, {450, 230}}, {"向左", {250, 210}, {250, 230}}, {"向上", {370, 130}, {350, 130}},
+        {"向下", {330, 330}, {350, 330}}, {"右下", {450, 290}, {430, 310}}, {"左下", {290, 330}, {270, 310}},
+        {"左上", {250, 170}, {270, 150}}, {"右上", {410, 130}, {430, 150}},
+    };
+    for (const auto &[name, pos, expected] : directions) {
+        drag(m_overlay, start, expected);
+        const QImage straight = exported();
+        QTest::keyClick(m_overlay, Qt::Key_Backspace);
+
+        // 画的时候按住 Shift。
+        drag(m_overlay, start, pos, Qt::ShiftModifier);
+        QVERIFY2(exported() == straight, name);
+        // 画完后按住 Shift 拖端点，方向以另一个端点为准。按在离端点中心 3 像素的地方也一样。
+        drag(m_overlay, expected, start + QPoint(40, 60));
+        QVERIFY2(exported() != straight, name);
+        const QPoint grab(3, 0);
+        drag(m_overlay, start + QPoint(40, 60) + grab, pos + grab, Qt::ShiftModifier);
+        QVERIFY2(exported() == straight, name);
+        // 拖起点时以终点为准。
+        drag(m_overlay, start, start + QPoint(40, 60));
+        drag(m_overlay, start + QPoint(40, 60), expected + start - pos, Qt::ShiftModifier);
+        QVERIFY2(exported() == straight, name);
+        QTest::keyClick(m_overlay, Qt::Key_Backspace);
+    }
+}
+
+void CaptureTest::shiftCanChangeWhileDragging()
+{
+    QFETCH(int, tool);
+    QFETCH(int, variant);
+    const QPoint start(200, 200);
+    const QPoint pos(400, 230);
+    QVERIFY(openTool(toolSpecs()[tool]));
+    variantButtons()[variant]->click();
+    drag(m_overlay, start, pos);
+    const QImage free = exported();
+    QTest::keyClick(m_overlay, Qt::Key_Backspace);
+    drag(m_overlay, start, {pos.x(), start.y()});
+    const QImage straight = exported();
+    QTest::keyClick(m_overlay, Qt::Key_Backspace);
+
+    // 鼠标停着不动，按下和松开 Shift 立刻生效。
+    QTest::mousePress(m_overlay, Qt::LeftButton, {}, start);
+    QTest::mouseMove(m_overlay, pos);
+    QTest::keyPress(m_overlay, Qt::Key_Shift);
+    QCOMPARE(exported(), straight);
+    QTest::keyRelease(m_overlay, Qt::Key_Shift);
+    QCOMPARE(exported(), free);
+    QTest::keyPress(m_overlay, Qt::Key_Shift);
+    QTest::mouseRelease(m_overlay, Qt::LeftButton, Qt::ShiftModifier, pos);
+    // 松开鼠标后画完了，再松开 Shift 不影响它。
+    QTest::keyRelease(m_overlay, Qt::Key_Shift);
+    QCOMPARE(exported(), straight);
+    QTest::keyClick(m_overlay, Qt::Key_Shift);
+    QCOMPARE(exported(), straight);
 }
 
 void CaptureTest::clickDrawsNothing()

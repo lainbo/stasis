@@ -20,14 +20,17 @@ public:
     // pos 处的部位。标注只显示在 visibleArea 里，在它外面只能点中已选中的标注，因为骨架在外面也显示。
     Part partAt(const QPointF &pos, const QRectF &visibleArea) const;
 
-    // 正在画新标注或拖动已有的标注。dragTo() 和 finish() 只在这时调用。
+    // 正在画新标注或拖动已有的标注。dragTo()、setConstrained() 和 finish() 只在这时调用。
     bool isDragging() const { return m_drag != Drag::None; }
 
-    // 开始画 annotation，画完后它成为选中的标注。
-    QRectF begin(std::unique_ptr<Annotation> annotation);
+    // 从 pos 开始画 annotation，画完后它成为选中的标注。
+    QRectF begin(std::unique_ptr<Annotation> annotation, const QPointF &pos);
     // 选中 pos 处的标注并开始拖动。只在 partAt() 不是 None 时调用。
     QRectF press(const QPointF &pos, const QRectF &visibleArea);
-    QRectF dragTo(const QPointF &pos);
+    // constrained 表示按住了 Shift，见 Annotation::dragTo()。
+    QRectF dragTo(const QPointF &pos, bool constrained);
+    // 拖动时鼠标没动，只是按下或松开了 Shift。
+    QRectF setConstrained(bool constrained) { return dragTo(m_lastPos, constrained); }
     // 松开鼠标。新画的标注太小时直接丢弃。
     QRectF finish();
 
@@ -53,8 +56,9 @@ private:
     std::vector<std::unique_ptr<Annotation>> m_items;
     Annotation *m_selected = nullptr;
     Drag m_drag = Drag::None;
-    // 正在拖动的端点。
+    // 正在拖动的端点，以及按下时它相对鼠标的位置。
     qsizetype m_handle = 0;
+    QPointF m_handleOffset;
     QPointF m_lastPos;
 };
 

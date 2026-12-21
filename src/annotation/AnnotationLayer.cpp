@@ -32,11 +32,12 @@ AnnotationLayer::Part AnnotationLayer::partAt(const QPointF &pos, const QRectF &
     return itemAt(pos, visibleArea) ? Part::Body : Part::None;
 }
 
-QRectF AnnotationLayer::begin(std::unique_ptr<Annotation> annotation)
+QRectF AnnotationLayer::begin(std::unique_ptr<Annotation> annotation, const QPointF &pos)
 {
     const QRectF before = deselect();
     m_selected = m_items.emplace_back(std::move(annotation)).get();
     m_drag = Drag::Draw;
+    m_lastPos = pos;
     return before | paintedArea(*m_selected);
 }
 
@@ -46,6 +47,7 @@ QRectF AnnotationLayer::press(const QPointF &pos, const QRectF &visibleArea)
     if (const auto handle = handleAt(pos)) {
         m_drag = Drag::Handle;
         m_handle = *handle;
+        m_handleOffset = m_selected->handles()[m_handle] - pos;
         return {};
     }
     // 在选区外只能点中已选中的标注，所以要在取消选中之前找。
@@ -56,17 +58,16 @@ QRectF AnnotationLayer::press(const QPointF &pos, const QRectF &visibleArea)
     return before | paintedArea(*m_selected);
 }
 
-QRectF AnnotationLayer::dragTo(const QPointF &pos)
+QRectF AnnotationLayer::dragTo(const QPointF &pos, bool constrained)
 {
     const QRectF before = paintedArea(*m_selected);
-    const QPointF offset = pos - m_lastPos;
-    m_lastPos = pos;
     if (m_drag == Drag::Draw)
-        m_selected->dragTo(pos);
+        m_selected->dragTo(pos, constrained);
     else if (m_drag == Drag::Handle)
-        m_selected->moveHandle(m_handle, m_selected->handles()[m_handle] + offset);
+        m_selected->moveHandle(m_handle, pos + m_handleOffset, constrained);
     else
-        m_selected->translate(offset);
+        m_selected->translate(pos - m_lastPos);
+    m_lastPos = pos;
     return before | paintedArea(*m_selected);
 }
 

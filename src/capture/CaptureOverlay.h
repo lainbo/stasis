@@ -51,6 +51,8 @@ protected:
     void mouseReleaseEvent(QMouseEvent *event) override;
     void mouseDoubleClickEvent(QMouseEvent *event) override;
     void wheelEvent(QWheelEvent *event) override;
+    void keyPressEvent(QKeyEvent *event) override;
+    void keyReleaseEvent(QKeyEvent *event) override;
 
 private:
     // 按下鼠标时操作的对象。Canvas 是其余的地方：选了标注工具就画新标注，否则移动选区或重新框选。
