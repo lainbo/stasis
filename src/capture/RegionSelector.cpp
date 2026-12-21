@@ -92,7 +92,7 @@ Qt::CursorShape RegionSelector::cursorFor(Handle handle)
     case Handle::Right:
         return Qt::SizeHorCursor;
     }
-    return Qt::CrossCursor;
+    Q_UNREACHABLE_RETURN(Qt::CrossCursor);
 }
 
 void RegionSelector::press(const QPoint &pos)
@@ -117,8 +117,6 @@ void RegionSelector::move(const QPoint &pos)
                        QSize(std::abs(p.x() - m_pressPos.x()), std::abs(p.y() - m_pressPos.y())));
         return;
     }
-    if (m_drag != Drag::Adjust)
-        return;
 
     const QPoint delta = pos - m_pressPos;
     if (m_handle == Handle::Move) {

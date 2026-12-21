@@ -1,0 +1,857 @@
+// 用自己生成的截图画面打开真实的截图界面，发送鼠标和键盘事件，检查导出的图片和界面状态。
+// 在 Qt 的离屏模式下运行，不显示窗口，也不接触系统剪贴板和用户设置。
+// 不覆盖 src/app 和 src/platform：截屏、权限、全局快捷键、真实的窗口层级要运行 Stasis.app 检查。
+
+#include "annotation/Style.h"
+#include "capture/CaptureOverlay.h"
+#include "capture/CaptureSession.h"
+#include "capture/CaptureToolbar.h"
+#include "capture/PropertyBar.h"
+#include "capture/Tools.h"
+#include "platform/Windowing.h"
+#include "ui/Colors.h"
+
+#include <QAbstractButton>
+#include <QAction>
+#include <QApplication>
+#include <QClipboard>
+#include <QColorSpace>
+#include <QColorTransform>
+#include <QFileDialog>
+#include <QHash>
+#include <QLineEdit>
+#include <QMenu>
+#include <QMessageBox>
+#include <QMouseEvent>
+#include <QScreen>
+#include <QSettings>
+#include <QSignalSpy>
+#include <QSlider>
+#include <QTemporaryDir>
+#include <QTest>
+#include <QTimer>
+#include <QToolButton>
+#include <QWheelEvent>
+
+#include <algorithm>
+#include <functional>
+#include <memory>
+#include <utility>
+
+using namespace stasis;
+
+namespace {
+
+constexpr int kScale = 2;
+constexpr QSize kScreenSize(800, 600);
+constexpr QRect kSelection(100, 80, 500, 300);
+
+// 准备好、还没显示的窗口。
+QSet<const QWidget *> preparedWindows;
+bool previousAppRestored = false;
+
+} // namespace
+
+// 测试用的平台实现，只记录调用。
+namespace stasis::platform {
+
+void prepareOverlayWindow(QWidget *window)
+{
+    preparedWindows.insert(window);
+}
+
+void preparePopupWindow(QWidget *popup)
+{
+    preparedWindows.insert(popup);
+}
+
+void activateApp()
+{
+}
+
+void restorePreviousApp()
+{
+    previousAppRestored = true;
+}
+
+} // namespace stasis::platform
+
+namespace {
+
+// 记录两件事：没有先设置层级就显示的窗口，以及截图窗口重绘过的范围。
+class WindowMonitor : public QObject {
+public:
+    QStringList unprepared;
+    QRegion painted;
+
+    bool eventFilter(QObject *object, QEvent *event) override
+    {
+        auto *widget = qobject_cast<QWidget *>(object);
+        if (!widget)
+            return false;
+        const bool overlay = qobject_cast<CaptureOverlay *>(widget);
+        if (event->type() == QEvent::Paint && overlay)
+            painted |= static_cast<QPaintEvent *>(event)->region();
+        if (event->type() == QEvent::Show && (overlay || widget->windowType() == Qt::Popup)
+            && !preparedWindows.remove(widget))
+            unprepared.append(widget->metaObject()->className());
+        return false;
+    }
+};
+
+// 和 Retina 屏幕的截图一样：物理像素、2 倍缩放、Display P3。
+platform::ScreenFrame makeFrame(const QPoint &origin, const std::function<QRgb(int x, int y)> &pixel)
+{
+    QImage image(kScreenSize * kScale, QImage::Format_ARGB32_Premultiplied);
+    for (int y = 0; y < image.height(); ++y) {
+        for (int x = 0; x < image.width(); ++x)
+            image.setPixel(x, y, pixel(x, y));
+    }
+    image.setDevicePixelRatio(kScale);
+    image.setColorSpace(QColorSpace::DisplayP3);
+    return {QRect(origin, kScreenSize), image};
+}
+
+platform::ScreenFrame plainFrame(const QPoint &origin = {})
+{
+    return makeFrame(origin, [](int, int) { return qRgb(128, 128, 128); });
+}
+
+// 每个像素的颜色都不同，位置差一个像素也能查出来。
+platform::ScreenFrame gradientFrame()
+{
+    return makeFrame({}, [](int x, int y) { return qRgb(x % 256, y % 256, (x / 256) * 16 + y / 256); });
+}
+
+void drag(QWidget *widget, const QPoint &from, const QPoint &to)
+{
+    QTest::mousePress(widget, Qt::LeftButton, {}, from);
+    QTest::mouseMove(widget, (from + to) / 2);
+    QTest::mouseMove(widget, to);
+    QTest::mouseRelease(widget, Qt::LeftButton, {}, to);
+}
+
+// 和用户双击时一样发送完整的事件，QTest::mouseDClick() 只发送其中一个。
+void doubleClick(QWidget *widget, const QPoint &pos)
+{
+    QTest::mouseClick(widget, Qt::LeftButton, {}, pos);
+    QTest::mouseDClick(widget, Qt::LeftButton, {}, pos);
+    QTest::mouseRelease(widget, Qt::LeftButton, {}, pos);
+}
+
+// 两张同样大小的图片里不同的像素。
+QList<QPoint> changedPixels(const QImage &before, const QImage &after)
+{
+    QList<QPoint> pixels;
+    for (int y = 0; y < after.height(); ++y) {
+        for (int x = 0; x < after.width(); ++x) {
+            if (before.pixel(x, y) != after.pixel(x, y))
+                pixels.append({x, y});
+        }
+    }
+    return pixels;
+}
+
+// pixels 里最多的颜色，换算回 sRGB。边缘有抗锯齿，单个像素的颜色不准。
+QColor mainColor(const QImage &image, const QList<QPoint> &pixels)
+{
+    QHash<QRgb, int> counts;
+    for (const QPoint &pixel : pixels)
+        ++counts[image.pixel(pixel)];
+    const auto most = std::ranges::max_element(counts);
+    const auto toSRgb = image.colorSpace().transformationToColorSpace(QColorSpace::SRgb);
+    return toSRgb.map(QColor::fromRgb(most.key()));
+}
+
+bool sameColor(const QColor &a, const QColor &b)
+{
+    return std::abs(a.red() - b.red()) <= 2 && std::abs(a.green() - b.green()) <= 2
+        && std::abs(a.blue() - b.blue()) <= 2;
+}
+
+} // namespace
+
+class CaptureTest : public QObject {
+    Q_OBJECT
+
+private slots:
+    void initTestCase();
+    void init();
+    void cleanup();
+
+    void exportKeepsScreenPixels();
+    void selectionCanBeAdjusted_data();
+    void selectionCanBeAdjusted();
+    void selectionStaysOnScreen();
+    void toolbarStaysVisible_data();
+    void toolbarStaysVisible();
+    void otherMouseButtons();
+    void doubleClickCopies();
+    void everyVariantCanBeDrawnAndEdited_data();
+    void everyVariantCanBeDrawnAndEdited();
+    void selectedAnnotationCanBeChanged_data() { everyVariantCanBeDrawnAndEdited_data(); }
+    void selectedAnnotationCanBeChanged();
+    void annotationOutsideSelectionCanBeMoved();
+    void endpointsCanMeet();
+    void clickDrawsNothing();
+    void savedStylesStayReadable();
+    void panelsKeepShortcutsWorking();
+    void panelsFitAfterSwitchingTools();
+    void typedColorIsExported();
+    void colorCanBePickedFromGradient();
+    void wheelChangesWidth_data();
+    void wheelChangesWidth();
+    void onlyOneScreenHasSelection();
+    void copyAndSave();
+    void saveCanBeCanceledOrFail();
+
+private:
+    void open(const QList<platform::ScreenFrame> &frames);
+    // 打开一块纯色屏幕，框选 kSelection。
+    void openWithSelection();
+    CaptureToolbar *toolbar() const { return m_overlay->findChild<CaptureToolbar *>(); }
+    PropertyBar *propertyBar() const { return m_overlay->findChild<PropertyBar *>(); }
+    QList<QToolButton *> variantButtons() const { return propertyBar()->findChildren<QToolButton *>(); }
+    // 二级菜单最右边的按钮，点它打开选色面板。
+    QAbstractButton *customColorButton() const;
+    QWidget *openColorPicker() const;
+    // 打开保存对话框，按 finish 的方式结束它。
+    void saveWith(const std::function<void(QFileDialog *)> &finish);
+    // 像用户那样从工具栏打开工具。工具栏里没有这个工具时返回 false。
+    bool openTool(const ToolSpec &spec);
+    QImage exported() const { return m_overlay->selectedImage(); }
+
+    QTemporaryDir m_settingsDir;
+    WindowMonitor m_monitor;
+    std::unique_ptr<CaptureSession> m_session;
+    // 第一块屏幕的截图窗口。
+    CaptureOverlay *m_overlay = nullptr;
+};
+
+void CaptureTest::initTestCase()
+{
+    QSettings::setDefaultFormat(QSettings::IniFormat);
+    QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, m_settingsDir.path());
+    qApp->installEventFilter(&m_monitor);
+}
+
+void CaptureTest::init()
+{
+    QSettings().clear();
+    previousAppRestored = false;
+    openWithSelection();
+}
+
+void CaptureTest::cleanup()
+{
+    m_session.reset();
+    const QStringList unprepared = std::exchange(m_monitor.unprepared, {});
+    QVERIFY2(unprepared.isEmpty(),
+             qPrintable("显示之前没有用 platform::prepare…Window() 设置层级：" + unprepared.join(", ")));
+}
+
+void CaptureTest::open(const QList<platform::ScreenFrame> &frames)
+{
+    m_session = std::make_unique<CaptureSession>(frames);
+    m_session->start();
+    for (QWidget *window : QApplication::topLevelWidgets()) {
+        if (auto *overlay = qobject_cast<CaptureOverlay *>(window);
+            overlay && overlay->geometry() == frames.first().geometry)
+            m_overlay = overlay;
+    }
+    QVERIFY(QTest::qWaitForWindowExposed(m_overlay));
+}
+
+void CaptureTest::openWithSelection()
+{
+    open({plainFrame()});
+    drag(m_overlay, kSelection.topLeft(), kSelection.topLeft() + QPoint(kSelection.width(), kSelection.height()));
+}
+
+bool CaptureTest::openTool(const ToolSpec &spec)
+{
+    for (QToolButton *button : toolbar()->findChildren<QToolButton *>()) {
+        if (button->defaultAction()->text() == spec.name) {
+            if (!button->isChecked())
+                QTest::mouseClick(button, Qt::LeftButton, {}, QPoint(10, button->height() / 2));
+            return button->isChecked();
+        }
+        if (!button->menu())
+            continue;
+        for (QAction *item : button->menu()->actions()) {
+            if (item->text() != spec.name)
+                continue;
+            QTest::mouseClick(button, Qt::LeftButton, {}, QPoint(button->width() - 5, button->height() / 2));
+            if (!QTest::qWaitFor([&] { return button->menu()->isVisible(); }))
+                return false;
+            button->menu()->setActiveAction(item);
+            QTest::keyClick(button->menu(), Qt::Key_Return);
+            // 离屏模式关闭菜单后不会把激活状态还给截图窗口，真实系统会。
+            m_overlay->activateWindow();
+            return button->defaultAction()->text() == spec.name && button->isChecked();
+        }
+    }
+    return false;
+}
+
+void CaptureTest::exportKeepsScreenPixels()
+{
+    const auto frame = gradientFrame();
+    open({frame});
+    drag(m_overlay, {101, 83}, {334, 260});
+
+    const QImage image = exported();
+    QCOMPARE(image.size(), QSize(233, 177) * kScale);
+    QCOMPARE(image.devicePixelRatio(), kScale);
+    QCOMPARE(image.colorSpace(), QColorSpace(QColorSpace::DisplayP3));
+    // 2 倍屏是 144 DPI。
+    QCOMPARE(qRound(image.dotsPerMeterX() * 0.0254), 144);
+    const QImage source = frame.image.copy(QRect(QPoint(101, 83) * kScale, image.size()));
+    QVERIFY(changedPixels(source, image).isEmpty());
+}
+
+void CaptureTest::selectionCanBeAdjusted_data()
+{
+    QTest::addColumn<QPoint>("from");
+    QTest::addColumn<QRect>("expected");
+    QTest::addColumn<Qt::CursorShape>("cursor");
+    const int left = kSelection.x();
+    const int top = kSelection.y();
+    const int right = left + kSelection.width();
+    const int bottom = top + kSelection.height();
+    const QPoint center = kSelection.center();
+    // 每一项都拖动 (30, 20)。
+    QTest::newRow("左上角") << QPoint(left, top) << kSelection.adjusted(30, 20, 0, 0) << Qt::SizeFDiagCursor;
+    QTest::newRow("右上角") << QPoint(right, top) << kSelection.adjusted(0, 20, 30, 0) << Qt::SizeBDiagCursor;
+    QTest::newRow("左下角") << QPoint(left, bottom) << kSelection.adjusted(30, 0, 0, 20) << Qt::SizeBDiagCursor;
+    QTest::newRow("右下角") << QPoint(right, bottom) << kSelection.adjusted(0, 0, 30, 20) << Qt::SizeFDiagCursor;
+    QTest::newRow("左边") << QPoint(left, center.y()) << kSelection.adjusted(30, 0, 0, 0) << Qt::SizeHorCursor;
+    QTest::newRow("右边") << QPoint(right, center.y()) << kSelection.adjusted(0, 0, 30, 0) << Qt::SizeHorCursor;
+    QTest::newRow("上边") << QPoint(center.x(), top) << kSelection.adjusted(0, 20, 0, 0) << Qt::SizeVerCursor;
+    QTest::newRow("下边") << QPoint(center.x(), bottom) << kSelection.adjusted(0, 0, 0, 20) << Qt::SizeVerCursor;
+    QTest::newRow("内部") << center << kSelection.translated(30, 20) << Qt::SizeAllCursor;
+}
+
+void CaptureTest::selectionCanBeAdjusted()
+{
+    QFETCH(QPoint, from);
+    QFETCH(QRect, expected);
+    QFETCH(Qt::CursorShape, cursor);
+    const auto frame = gradientFrame();
+    open({frame});
+    drag(m_overlay, kSelection.topLeft(), kSelection.topLeft() + QPoint(kSelection.width(), kSelection.height()));
+
+    QTest::mouseMove(m_overlay, from);
+    QCOMPARE(m_overlay->cursor().shape(), cursor);
+    drag(m_overlay, from, from + QPoint(30, 20));
+    const QImage source = frame.image.copy(QRect(expected.topLeft() * kScale, expected.size() * kScale));
+    QCOMPARE(exported().size(), source.size());
+    QVERIFY(changedPixels(source, exported()).isEmpty());
+}
+
+void CaptureTest::selectionStaysOnScreen()
+{
+    // 整个选区移到屏幕外时停在边上，大小不变。
+    drag(m_overlay, kSelection.center(), kSelection.center() + QPoint(2000, 2000));
+    QCOMPARE(exported().size(), kSelection.size() * kScale);
+    // 右边拖到和左边重合时选区不消失。
+    const QPoint corner(kScreenSize.width() - kSelection.width(), kScreenSize.height() - kSelection.height());
+    const int middle = corner.y() + kSelection.height() / 2;
+    drag(m_overlay, {corner.x(), middle}, {kScreenSize.width(), middle});
+    QVERIFY(m_overlay->hasSelection());
+}
+
+void CaptureTest::toolbarStaysVisible_data()
+{
+    QTest::addColumn<QRect>("selection");
+    QTest::addColumn<bool>("inside");
+    QTest::newRow("下方放得下") << QRect(100, 80, 500, 300) << false;
+    QTest::newRow("只有上方放得下") << QRect(100, 200, 500, 395) << false;
+    QTest::newRow("上下都放不下") << QRect(1, 0, 799, 600) << true;
+}
+
+void CaptureTest::toolbarStaysVisible()
+{
+    QFETCH(QRect, selection);
+    QFETCH(bool, inside);
+    open({plainFrame()});
+    drag(m_overlay, selection.topLeft(), selection.topLeft() + QPoint(selection.width(), selection.height()));
+    QVERIFY(openTool(toolSpecs().first()));
+    for (const QWidget *panel : QList<QWidget *>{toolbar(), propertyBar()}) {
+        QVERIFY(panel->isVisible());
+        QVERIFY(m_overlay->rect().contains(panel->geometry()));
+        QCOMPARE(panel->geometry().intersects(selection), inside);
+    }
+    // 选区贴着屏幕上边时，尺寸标签显示在选区里面。
+    const QImage screen = m_overlay->grab().toImage();
+    const QRect labelInside(selection.topLeft() + QPoint(8, 8), QSize(20, 8));
+    const QImage plain(labelInside.size(), screen.format());
+    QImage expected = plain;
+    expected.fill(screen.pixelColor(selection.x() + 200, selection.y() + 100));
+    QCOMPARE(!changedPixels(expected, screen.copy(labelInside)).isEmpty(), inside);
+}
+
+void CaptureTest::otherMouseButtons()
+{
+    QVERIFY(openTool(toolSpecs().first()));
+    const QPoint point = kSelection.center();
+    QTest::mouseClick(m_overlay, Qt::MiddleButton, {}, point);
+    QVERIFY(m_overlay->hasSelection());
+
+    // 右键先清除选区并收起工具，再点一次退出截图。
+    QTest::mouseClick(m_overlay, Qt::RightButton, {}, point);
+    QVERIFY(!m_overlay->hasSelection());
+    QVERIFY(!toolbar()->isVisible());
+    for (const auto *button : toolbar()->findChildren<QToolButton *>())
+        QVERIFY(!button->isChecked());
+    QSignalSpy finished(m_session.get(), &CaptureSession::finished);
+    QTest::mouseClick(m_overlay, Qt::RightButton, {}, point);
+    QCOMPARE(finished.count(), 1);
+}
+
+void CaptureTest::doubleClickCopies()
+{
+    QSignalSpy finished(m_session.get(), &CaptureSession::finished);
+    const QPoint point = kSelection.center();
+    // 选了工具时双击是在画标注。
+    QVERIFY(openTool(toolSpecs().first()));
+    doubleClick(m_overlay, point);
+    QCOMPARE(finished.count(), 0);
+    QTest::mouseClick(toolbar()->findChild<QToolButton *>(), Qt::LeftButton, {}, {10, 10});
+    QVERIFY(!propertyBar()->isVisible());
+
+    const QImage image = exported();
+    doubleClick(m_overlay, point);
+    QCOMPARE(finished.count(), 1);
+    QCOMPARE(QGuiApplication::clipboard()->image(), image);
+}
+
+void CaptureTest::everyVariantCanBeDrawnAndEdited_data()
+{
+    QTest::addColumn<int>("tool");
+    QTest::addColumn<int>("variant");
+    for (int tool = 0; tool < toolSpecs().size(); ++tool) {
+        for (int variant = 0; variant < toolSpecs()[tool].variants.size(); ++variant)
+            QTest::addRow("%s-%d", qPrintable(toolSpecs()[tool].settingsKey), variant) << tool << variant;
+    }
+}
+
+// 每种工具的每种样式都要满足的要求。新工具加进 toolSpecs() 后自动检查。
+void CaptureTest::everyVariantCanBeDrawnAndEdited()
+{
+    QFETCH(int, tool);
+    QFETCH(int, variant);
+    const ToolSpec &spec = toolSpecs()[tool];
+    const QImage blank = exported();
+    QVERIFY2(openTool(spec), "工具栏里打不开这个工具");
+    QCOMPARE(variantButtons().size(), spec.variants.size());
+    variantButtons()[variant]->click();
+    propertyBar()->findChild<QSlider *>()->setValue(annotation::kMaxWidth);
+
+    // 画的过程中，变化的像素都要在重绘范围里，否则屏幕上会留下残影。
+    // 用最粗的线条，接近水平，漏算粗细或起伏时超出得最明显。
+    const QImage screenBefore = m_overlay->grab().toImage();
+    QCoreApplication::processEvents();
+    m_monitor.painted = {};
+    drag(m_overlay, {200, 200}, {420, 210});
+    QTRY_VERIFY(!m_monitor.painted.isEmpty());
+    QCoreApplication::processEvents();
+    const QRegion painted = m_monitor.painted;
+    const QImage screenAfter = m_overlay->grab().toImage();
+    for (const QPoint &pixel : changedPixels(screenBefore, screenAfter))
+        QVERIFY2(painted.contains(pixel), "bounds() 没有包住画出来的全部内容");
+
+    // 颜色换算到显示器的色彩空间后，看起来和设定值一样。
+    const QImage drawn = exported();
+    const QList<QPoint> pixels = changedPixels(blank, drawn);
+    QVERIFY(!pixels.isEmpty());
+    const QColor color = mainColor(drawn, pixels);
+    QVERIFY2(sameColor(color, ui::kPrimaryColor), qPrintable("导出的颜色是 " + color.name()));
+
+    // 换成别的工具会取消选中，导出的图片不变：选中时显示的骨架不会被导出。
+    const ToolSpec &other = toolSpecs()[(tool + 1) % toolSpecs().size()];
+    QVERIFY(openTool(other));
+    QCOMPARE(exported(), drawn);
+
+    // 点画出来的地方能选中，工具和样式换成它的。
+    const QPoint middle = QPoint(310, 205);
+    const auto toMiddle = [&](const QPoint &pixel) {
+        return (kSelection.topLeft() + pixel / kScale - middle).manhattanLength();
+    };
+    const QPoint grab = kSelection.topLeft() + *std::ranges::min_element(pixels, {}, toMiddle) / kScale;
+    const QPoint offset(24, 16);
+    drag(m_overlay, grab, grab + offset);
+    QVERIFY(openTool(spec));
+    QVERIFY(variantButtons()[variant]->isChecked());
+    QCOMPARE(propertyBar()->findChild<QSlider *>()->value(), annotation::kMaxWidth);
+
+    // 拖动后整体平移，形状不变。
+    const QRect visible(QPoint(), drawn.size() - QSize(offset.x(), offset.y()) * kScale);
+    QCOMPARE(exported().copy(visible.translated(offset * kScale)), drawn.copy(visible));
+
+    QTest::keyClick(m_overlay, Qt::Key_Backspace);
+    QCOMPARE(exported(), blank);
+}
+
+void CaptureTest::selectedAnnotationCanBeChanged()
+{
+    QFETCH(int, tool);
+    QFETCH(int, variant);
+    const ToolSpec &spec = toolSpecs()[tool];
+    QVERIFY(openTool(spec));
+    auto *slider = propertyBar()->findChild<QSlider *>();
+    variantButtons()[variant]->click();
+    slider->setValue(9);
+    drag(m_overlay, {200, 150}, {420, 260});
+    const QImage expected = exported();
+    QTest::keyClick(m_overlay, Qt::Key_Backspace);
+
+    // 先画成别的样子，再改成 expected：拖两个端点，改粗细和样式。
+    variantButtons()[(variant + 1) % spec.variants.size()]->click();
+    slider->setValue(3);
+    drag(m_overlay, {150, 180}, {300, 200});
+    QVERIFY(exported() != expected);
+    QTest::mouseMove(m_overlay, {300, 200});
+    QCOMPARE(m_overlay->cursor().shape(), Qt::PointingHandCursor);
+    drag(m_overlay, {300, 200}, {420, 260});
+    drag(m_overlay, {150, 180}, {200, 150});
+    variantButtons()[variant]->click();
+    slider->setValue(9);
+    QCOMPARE(exported(), expected);
+}
+
+void CaptureTest::annotationOutsideSelectionCanBeMoved()
+{
+    QVERIFY(openTool(toolSpecs().first()));
+    const QImage blank = exported();
+    // 从选区里画到选区外。选区外只显示骨架，拖骨架也能移动整个标注。
+    const QPoint outside(kSelection.x() + kSelection.width() + 60, 200);
+    drag(m_overlay, {300, 200}, outside + QPoint(60, 0));
+    QVERIFY(exported() != blank);
+    drag(m_overlay, outside, outside + QPoint(0, 300));
+    QCOMPARE(exported(), blank);
+}
+
+void CaptureTest::endpointsCanMeet()
+{
+    QVERIFY(openTool(toolSpecs().first()));
+    const QImage blank = exported();
+    drag(m_overlay, {200, 200}, {400, 200});
+    drag(m_overlay, {400, 200}, {200, 200});
+    // 两个端点重合后仍然是选中的标注，可以再拉开。
+    drag(m_overlay, {200, 200}, {300, 250});
+    QVERIFY(exported() != blank);
+}
+
+void CaptureTest::clickDrawsNothing()
+{
+    const QImage blank = exported();
+    for (const ToolSpec &spec : toolSpecs()) {
+        QVERIFY(openTool(spec));
+        QTest::mousePress(m_overlay, Qt::LeftButton, {}, kSelection.center());
+        m_overlay->grab();
+        QTest::mouseRelease(m_overlay, Qt::LeftButton, {}, kSelection.center());
+        QCOMPARE(exported(), blank);
+    }
+}
+
+void CaptureTest::savedStylesStayReadable()
+{
+    // 用户的设置文件里存着工具名和样式序号。已有的行不能改名、删除或调换顺序，新样式只能加在后面。
+    const QList<std::pair<QString, QStringList>> published{
+        {"arrow", {":/icons/arrow.svg", ":/icons/arrow-tapered.svg"}},
+        {"line", {":/icons/line.svg", ":/icons/line-wavy.svg"}},
+    };
+    QCOMPARE(toolSpecs().size(), published.size());
+    for (const auto &[key, icons] : published) {
+        const auto spec = std::ranges::find(toolSpecs(), key, &ToolSpec::settingsKey);
+        QVERIFY2(spec != toolSpecs().end(), qPrintable(key));
+        QStringList actual;
+        for (const ToolVariant &variant : spec->variants)
+            actual.append(variant.icon);
+        QCOMPARE(actual, icons);
+    }
+
+    QSettings settings;
+    settings.setValue("annotation/line/color", "#00b42a");
+    settings.setValue("annotation/line/width", 9);
+    settings.setValue("annotation/line/variant", 1);
+    settings.sync();
+    openWithSelection();
+    QVERIFY(openTool(toolSpec(Tool::Line)));
+    QVERIFY(variantButtons()[1]->isChecked());
+    QCOMPARE(propertyBar()->findChild<QSlider *>()->value(), 9);
+    const QImage blank = exported();
+    drag(m_overlay, {200, 150}, {420, 260});
+    QVERIFY(sameColor(mainColor(exported(), changedPixels(blank, exported())), QColor(0x00, 0xb4, 0x2a)));
+
+    // 设置里的样式序号不存在时用默认样式。
+    settings.setValue("annotation/line/variant", 9);
+    settings.sync();
+    openWithSelection();
+    QVERIFY(openTool(toolSpec(Tool::Line)));
+    QVERIFY(variantButtons()[0]->isChecked());
+}
+
+void CaptureTest::panelsKeepShortcutsWorking()
+{
+    for (const ToolSpec &spec : toolSpecs()) {
+        QVERIFY(openTool(spec));
+        for (QWidget *panel : QList<QWidget *>{toolbar(), propertyBar()}) {
+            for (const auto *button : panel->findChildren<QToolButton *>()) {
+                const QImage icon = button->icon().pixmap(20).toImage();
+                QVERIFY2(!icon.isNull() && icon != QPixmap(icon.size()).toImage(), qPrintable(button->toolTip()));
+            }
+        }
+        for (auto *button : propertyBar()->findChildren<QAbstractButton *>()) {
+            QTest::mouseClick(button, Qt::LeftButton);
+            if (QWidget *popup = QApplication::activePopupWidget())
+                popup->close();
+        }
+        // 面板里的控件拿走键盘焦点后，Esc、回车、delete 就到不了截图窗口。
+        for (const auto *widget : m_overlay->findChildren<QWidget *>()) {
+            if (widget->window() == m_overlay)
+                QVERIFY2(widget->focusPolicy() == Qt::NoFocus, widget->metaObject()->className());
+        }
+    }
+    QSignalSpy finished(m_session.get(), &CaptureSession::finished);
+    QTest::keyClick(m_overlay, Qt::Key_Escape);
+    QCOMPARE(finished.count(), 1);
+    QVERIFY(previousAppRestored);
+}
+
+void CaptureTest::panelsFitAfterSwitchingTools()
+{
+    // 每种工具画一个粗细不同的标注，上下排开。
+    const auto start = [](int i) { return QPoint(200, 120 + i * 30); };
+    for (int i = 0; i < toolSpecs().size(); ++i) {
+        QVERIFY(openTool(toolSpecs()[i]));
+        propertyBar()->findChild<QSlider *>()->setValue(5 + i);
+        drag(m_overlay, start(i), start(i) + QPoint(200, 0));
+    }
+    // 点选另一种标注时，二级菜单一直开着，原地换成另一种工具的按钮。
+    for (int i = 0; i < toolSpecs().size(); ++i) {
+        QTest::mouseClick(m_overlay, Qt::LeftButton, {}, start(i) + QPoint(100, 0));
+        // 没有主动显示的按钮在这之后才显示，菜单的尺寸要已经算上它们。
+        QCoreApplication::processEvents();
+        QCOMPARE(propertyBar()->findChild<QSlider *>()->value(), 5 + i);
+        QVERIFY(propertyBar()->isVisible());
+        QCOMPARE(propertyBar()->size(), propertyBar()->sizeHint());
+        QCOMPARE(propertyBar()->geometry().right(), toolbar()->geometry().right());
+        QVERIFY(m_overlay->rect().contains(propertyBar()->geometry()));
+        QVERIFY(!propertyBar()->geometry().intersects(toolbar()->geometry()));
+    }
+}
+
+void CaptureTest::typedColorIsExported()
+{
+    QVERIFY(openTool(toolSpecs().first()));
+    const QImage blank = exported();
+    QWidget *picker = openColorPicker();
+    QVERIFY(picker);
+    auto *input = picker->findChild<QLineEdit *>();
+    // 认不出的内容不改颜色，面板留着让用户改。
+    input->setText("300, 0, 0");
+    QTest::keyClick(input, Qt::Key_Return);
+    QVERIFY(picker->isVisible());
+    QVERIFY(input->property("invalid").toBool());
+    QTest::keyClick(input, Qt::Key_End);
+    QTest::keyClicks(input, "0");
+    QVERIFY(!input->property("invalid").toBool());
+    input->setText("#00b42a");
+    QTest::keyClick(input, Qt::Key_Return);
+    QVERIFY(!picker->isVisible());
+    openColorPicker();
+    QCOMPARE(input->text(), "#00b42a");
+    input->setText("rgb(22, 93, 200)");
+    QTest::keyClick(input, Qt::Key_Return);
+    QVERIFY(!picker->isVisible());
+
+    drag(m_overlay, {200, 150}, {420, 260});
+    const QColor color = mainColor(exported(), changedPixels(blank, exported()));
+    QVERIFY2(sameColor(color, QColor(22, 93, 200)), qPrintable("导出的颜色是 " + color.name()));
+}
+
+void CaptureTest::colorCanBePickedFromGradient()
+{
+    // 截图窗口的底边贴着屏幕底边，面板要弹到按钮上方。
+    const int screenHeight = QGuiApplication::primaryScreen()->geometry().height();
+    open({plainFrame({0, screenHeight - kScreenSize.height()})});
+    drag(m_overlay, {100, 200}, {600, 500});
+    QVERIFY(openTool(toolSpecs().first()));
+    QWidget *picker = openColorPicker();
+    QVERIFY(picker);
+    QVERIFY(QGuiApplication::primaryScreen()->geometry().contains(picker->geometry()));
+
+    // 渐变区域从上到下依次是饱和度和明度、色相。
+    auto *input = picker->findChild<QLineEdit *>();
+    QList<QWidget *> gradients = input->parentWidget()->findChildren<QWidget *>(Qt::FindDirectChildrenOnly);
+    gradients.removeOne(input);
+    QCOMPARE(gradients.size(), 2);
+    QWidget *field = gradients[0];
+    QWidget *hueBar = gradients[1];
+    const auto toDisplay = ui::fromSRgb(QColorSpace::DisplayP3);
+
+    // 拖到右上角是最鲜艳的颜色，色相条正中是青色。
+    QTest::mousePress(field, Qt::LeftButton, {}, field->rect().center());
+    QTest::mouseMove(field, field->rect().topRight());
+    QMouseEvent move(QEvent::MouseMove, field->rect().topRight(), field->mapToGlobal(field->rect().topRight()),
+                     Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+    QApplication::sendEvent(field, &move);
+    QTest::mouseRelease(field, Qt::LeftButton, {}, field->rect().topRight());
+    QTest::mouseClick(hueBar, Qt::LeftButton, {}, {hueBar->width() / 2, hueBar->height() / 2});
+    const QColor picked(input->text());
+    QVERIFY2(sameColor(picked, QColor(0, 255, 255)), qPrintable(picked.name()));
+    // 灰色没有色相，色相条留在原处，再拖到最鲜艳时还是青色。
+    input->setText("#808080");
+    QTest::keyClick(input, Qt::Key_Return);
+    openColorPicker();
+    QTest::mouseClick(field, Qt::LeftButton, {}, field->rect().topRight());
+    QCOMPARE(input->text(), picked.name());
+
+    // 面板上看到的颜色和选中的一样。
+    const QImage shown = hueBar->grab().toImage();
+    QVERIFY(sameColor(shown.pixelColor(shown.rect().center()), toDisplay.map(picked)));
+    const QImage shades = field->grab().toImage();
+    const QColor half = QColor::fromHsvF(0.5f, 0.5f, 0.5f);
+    QVERIFY(sameColor(shades.pixelColor(shades.rect().center()), toDisplay.map(half)));
+    picker->close();
+
+    // 不在常用色里的颜色显示在最右边的按钮中间，按钮在鼠标下面时有底色。
+    auto *custom = customColorButton();
+    const QImage normal = custom->grab().toImage();
+    QVERIFY(sameColor(normal.pixelColor(normal.rect().center()), toDisplay.map(picked)));
+    custom->setAttribute(Qt::WA_UnderMouse);
+    QVERIFY(custom->grab().toImage().pixelColor(2, 12) != normal.pixelColor(2, 12));
+}
+
+QAbstractButton *CaptureTest::customColorButton() const
+{
+    const auto position = [](const QAbstractButton *button) { return button->mapToGlobal(QPoint()).x(); };
+    const QList<QAbstractButton *> buttons = propertyBar()->findChildren<QAbstractButton *>();
+    return *std::ranges::max_element(buttons, {}, position);
+}
+
+QWidget *CaptureTest::openColorPicker() const
+{
+    QTest::mouseClick(customColorButton(), Qt::LeftButton);
+    return QApplication::activePopupWidget();
+}
+
+void CaptureTest::wheelChangesWidth_data()
+{
+    QTest::addColumn<int>("pixels");
+    QTest::addColumn<int>("angle");
+    QTest::addColumn<Qt::ScrollPhase>("phase");
+    QTest::addColumn<bool>("inverted");
+    QTest::addColumn<int>("change");
+    QTest::newRow("鼠标滚轮一格") << 0 << 120 << Qt::NoScrollPhase << false << 1;
+    QTest::newRow("鼠标滚轮，自然滚动") << 0 << -120 << Qt::NoScrollPhase << true << 1;
+    QTest::newRow("触摸板") << -30 << -240 << Qt::ScrollUpdate << false << -3;
+    QTest::newRow("触摸板，自然滚动") << -30 << -240 << Qt::ScrollUpdate << true << 3;
+    QTest::newRow("触摸板惯性") << 30 << 240 << Qt::ScrollMomentum << false << 0;
+}
+
+void CaptureTest::wheelChangesWidth()
+{
+    QFETCH(int, pixels);
+    QFETCH(int, angle);
+    QFETCH(Qt::ScrollPhase, phase);
+    QFETCH(bool, inverted);
+    QFETCH(int, change);
+    QVERIFY(openTool(toolSpecs().first()));
+    const auto *slider = propertyBar()->findChild<QSlider *>();
+    const int before = slider->value();
+    const QPointF pos = kSelection.center();
+    QWheelEvent event(pos, m_overlay->mapToGlobal(pos), {0, pixels}, {0, angle}, Qt::NoButton, Qt::NoModifier, phase,
+                      inverted);
+    QApplication::sendEvent(m_overlay, &event);
+    QCOMPARE(slider->value() - before, change);
+}
+
+void CaptureTest::onlyOneScreenHasSelection()
+{
+    open({plainFrame(), plainFrame({kScreenSize.width(), 0})});
+    CaptureOverlay *second = nullptr;
+    for (QWidget *window : QApplication::topLevelWidgets()) {
+        if (auto *overlay = qobject_cast<CaptureOverlay *>(window); overlay && overlay != m_overlay)
+            second = overlay;
+    }
+    QVERIFY(second);
+    drag(m_overlay, {100, 80}, {400, 300});
+    QVERIFY(m_overlay->hasSelection());
+    drag(second, {100, 80}, {400, 300});
+    QVERIFY(second->hasSelection());
+    QVERIFY(!m_overlay->hasSelection());
+}
+
+void CaptureTest::copyAndSave()
+{
+    const QImage image = exported();
+    QSignalSpy copied(m_session.get(), &CaptureSession::finished);
+    QTest::keyClick(m_overlay, Qt::Key_Return);
+    QCOMPARE(copied.count(), 1);
+    QCOMPARE(QGuiApplication::clipboard()->image(), image);
+
+    openWithSelection();
+    QTemporaryDir directory;
+    const QString path = directory.filePath("截图.png");
+    bool overlayHidden = false;
+    saveWith([&](QFileDialog *dialog) {
+        overlayHidden = !m_overlay->isVisible();
+        dialog->selectFile(path);
+        QMetaObject::invokeMethod(dialog, "accept");
+    });
+    QVERIFY(overlayHidden);
+    QImage saved = QImage(path).convertToFormat(image.format());
+    saved.setDevicePixelRatio(kScale);
+    QCOMPARE(saved, image);
+    QCOMPARE(saved.colorSpace(), image.colorSpace());
+    QCOMPARE(saved.dotsPerMeterX(), image.dotsPerMeterX());
+}
+
+void CaptureTest::saveCanBeCanceledOrFail()
+{
+    QTemporaryDir directory;
+    QSignalSpy canceled(m_session.get(), &CaptureSession::finished);
+    saveWith([](QFileDialog *dialog) { dialog->reject(); });
+    QCOMPARE(canceled.count(), 1);
+    QVERIFY(!QSettings().contains("output/lastSaveDirectory"));
+
+    openWithSelection();
+    QSignalSpy failed(m_session.get(), &CaptureSession::finished);
+    QFile::setPermissions(directory.path(), QFile::ReadOwner | QFile::ExeOwner);
+    QString warning;
+    saveWith([&](QFileDialog *dialog) {
+        dialog->selectFile(directory.filePath("截图.png"));
+        // 对话框关闭后写文件失败，弹出警告。
+        QTimer::singleShot(100, this, [&] {
+            auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
+            warning = box->text();
+            box->close();
+        });
+        QMetaObject::invokeMethod(dialog, "accept");
+    });
+    QFile::setPermissions(directory.path(), QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+    QCOMPARE(warning, "无法保存截图");
+    QCOMPARE(failed.count(), 1);
+}
+
+void CaptureTest::saveWith(const std::function<void(QFileDialog *)> &finish)
+{
+    // 保存对话框会一直等到用户操作，所以先安排好怎样结束它。
+    QTimer::singleShot(0, this, [&] { finish(qobject_cast<QFileDialog *>(QApplication::activeModalWidget())); });
+    QTest::keySequence(m_overlay, QKeySequence::Save);
+}
+
+int main(int argc, char **argv)
+{
+    qputenv("QT_QPA_PLATFORM", "offscreen");
+    QApplication app(argc, argv);
+    QCoreApplication::setOrganizationName("StasisE2E");
+    QCoreApplication::setApplicationName("StasisE2E");
+    CaptureTest test;
+    return QTest::qExec(&test, argc, argv);
+}
+
+#include "e2e.moc"

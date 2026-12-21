@@ -2,7 +2,7 @@
 
 Stasis 是一个常驻菜单栏的截图工具，用 C++ 和 Qt 6 编写。目前只有 macOS 版本，只支持 Apple 芯片的 Mac。
 
-当前版本（0.1.0）提供区域截图，可以在截图上画箭头和直线，截好的图片可以复制到剪贴板或保存为 PNG 文件。整体需求和后续功能见 [需求与技术方案.md](需求与技术方案.md)，代码结构见 [docs/architecture.md](docs/architecture.md)。
+当前版本（0.1.0）提供区域截图，可以在截图上画箭头和直线，截好的图片可以复制到剪贴板或保存为 PNG 文件。整体需求和后续功能见 [需求与技术方案.md](需求与技术方案.md)。
 
 ## 使用
 
@@ -26,6 +26,14 @@ Stasis 是一个常驻菜单栏的截图工具，用 C++ 和 Qt 6 编写。目�
 
 复制或保存后截图界面自动关闭，前台交还给截图前正在使用的程序，可以直接粘贴。保存对话框默认打开上次保存的文件夹（第一次是桌面），文件名形如 `截图 2026-12-21 09.30.15.png`。
 
+### 已知限制
+
+- 选区只能在一块屏幕内，不能跨屏框选。
+- 没有撤销。
+- 截图快捷键固定为 `⌃⌥A`，按 ANSI 键盘上的按键位置注册。
+- 只能保存为 PNG。
+- 在保存对话框里点“取消”，这次截图直接结束，不回到选区。
+
 ## 构建
 
 需要：
@@ -46,15 +54,13 @@ brew bundle
 ./scripts/create-local-signing-identity.sh
 ```
 
-配置并构建：
+构建并运行全部检查：
 
 ```bash
-cmake --preset debug
+cmake --workflow --preset debug
 ```
 
-```bash
-cmake --build --preset debug
-```
+检查包括代码约定（`scripts/lint.py`）、截图界面的端到端测试（`tests/e2e.cpp`），以及测试有没有运行到全部界面代码（`tests/coverage.py`）。测试在后台运行，不占用屏幕，也不改动剪贴板和已保存的设置。
 
 运行：
 
@@ -62,7 +68,15 @@ cmake --build --preset debug
 open build/debug/Stasis.app
 ```
 
-发布用的构建把 `debug` 换成 `release`，产物在 `build/release/Stasis.app`。
+发布用的构建不运行检查，产物在 `build/release/Stasis.app`：
+
+```bash
+cmake --preset release
+```
+
+```bash
+cmake --build --preset release
+```
 
 ### 签名证书和录屏权限
 

@@ -7,8 +7,8 @@ namespace stasis::annotation {
 // 直线。
 class LineAnnotation : public TwoPointAnnotation {
 public:
-    // Style::variant 的取值。
-    enum Variant { Straight, Wavy };
+    // Style::variant 的取值。用户设置里存的就是这些数字，已有的不能改。
+    enum Variant { Straight = 0, Wavy = 1 };
 
     using TwoPointAnnotation::TwoPointAnnotation;
 
@@ -24,8 +24,8 @@ private:
 // 箭头：线条加一个后缘带缺口的三角形头部，头部大小随粗细变化。
 class ArrowAnnotation : public TwoPointAnnotation {
 public:
-    // Style::variant 的取值。Tapered 的线条从起点的一个尖逐渐变粗。
-    enum Variant { Uniform, Tapered };
+    // Style::variant 的取值，用户设置里存的就是这些数字，已有的不能改。Tapered 的线条从起点的一个尖逐渐变粗。
+    enum Variant { Uniform = 0, Tapered = 1 };
 
     using TwoPointAnnotation::TwoPointAnnotation;
 

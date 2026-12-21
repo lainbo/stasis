@@ -1,6 +1,7 @@
 #include "platform/ScreenCapture.h"
 
 #include <QColorSpace>
+#include <QCoreApplication>
 #include <QDesktopServices>
 #include <QScreen>
 #include <QUrl>
@@ -27,6 +28,11 @@ struct CaptureJob {
 
 using Jobs = std::shared_ptr<std::vector<CaptureJob>>;
 using Done = std::function<void(ScreenCaptureResult)>;
+
+QString tr(const char *text)
+{
+    return QCoreApplication::translate("stasis::platform", text);
+}
 
 // 把截图转换到显示器自己的色彩空间。Qt 绘制窗口时按显示器的色彩空间解释像素，
 // 这样冻结画面和真实屏幕完全一致，导出的图片也带着同样的色彩配置。
@@ -63,7 +69,7 @@ void finish(const Jobs &jobs, const Done &done)
             QImage image = toQImage(job.image, job.colorSpace, job.geometry);
             CGImageRelease(job.image);
             if (image.isNull())
-                job.error = QStringLiteral("无法转换截图的像素格式");
+                job.error = tr("无法转换截图的像素格式");
             else
                 result.frames.append({job.geometry, std::move(image)});
         }
@@ -92,7 +98,7 @@ void captureDisplays(SCShareableContent *content, Jobs jobs, Done done)
                 display = candidate;
         }
         if (!display) {
-            job.error = QStringLiteral("找不到要截取的显示器");
+            job.error = tr("找不到要截取的显示器");
             continue;
         }
 
@@ -107,16 +113,17 @@ void captureDisplays(SCShareableContent *content, Jobs jobs, Done done)
 
         CaptureJob *target = &job;
         dispatch_group_enter(group);
-        [SCScreenshotManager captureImageWithFilter:filter
-                                      configuration:config
-                                  completionHandler:^(CGImageRef image, NSError *error) {
-                                      if (image)
-                                          target->image = CGImageRetain(image);
-                                      else
-                                          target->error = QStringLiteral("截取显示器画面失败：%1")
-                                                              .arg(QString::fromNSString(error.localizedDescription));
-                                      dispatch_group_leave(group);
-                                  }];
+        [SCScreenshotManager
+            captureImageWithFilter:filter
+                     configuration:config
+                 completionHandler:^(CGImageRef image, NSError *error) {
+                     if (image)
+                         target->image = CGImageRetain(image);
+                     else
+                         target->error =
+                             tr("截取显示器画面失败：%1").arg(QString::fromNSString(error.localizedDescription));
+                     dispatch_group_leave(group);
+                 }];
     }
 
     // block 只复制按值捕获的 C++ 对象，所以 jobs 和 done 按值传进这个函数，
@@ -160,7 +167,7 @@ void captureScreens(const QList<QScreen *> &screens, std::function<void(ScreenCa
                                          return;
                                      }
                                      dispatch_async(dispatch_get_main_queue(), ^{
-                                         done({.error = QStringLiteral("无法读取可截取的显示器：%1")
+                                         done({.error = tr("无法读取可截取的显示器：%1")
                                                             .arg(QString::fromNSString(error.localizedDescription))});
                                      });
                                  }];

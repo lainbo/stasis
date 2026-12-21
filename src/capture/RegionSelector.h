@@ -35,6 +35,7 @@ public:
 
     // 点在已有选区的边、角或内部时调整这个选区，否则开始拖一个新选区。
     void press(const QPoint &pos);
+    // 只在 isDragging() 时调用。
     void move(const QPoint &pos);
     void release();
     void clear();

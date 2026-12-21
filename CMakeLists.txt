@@ -37,82 +37,37 @@ message(STATUS "代码签名身份：${STASIS_CODESIGN_IDENTITY}")
 
 find_package(Qt6 6.5 REQUIRED COMPONENTS Widgets)
 qt_standard_project_setup()
+add_compile_options(-Wall -Wextra)
+include_directories(src)
 
-qt_add_executable(Stasis MACOSX_BUNDLE
+# 源文件和图标按目录收集，新增的文件会自动加入构建。
+# annotation 只链接 Qt6::Gui，引用界面控件时编译会失败。
+file(GLOB annotation_sources CONFIGURE_DEPENDS src/annotation/*.cpp src/annotation/*.h)
+qt_add_library(StasisAnnotation STATIC ${annotation_sources})
+target_link_libraries(StasisAnnotation PUBLIC Qt6::Gui)
+
+# 截图界面。只用到 platform 的接口，Stasis 和端到端测试各自提供实现。
+file(GLOB core_sources CONFIGURE_DEPENDS
+    src/capture/*.cpp src/capture/*.h
+    src/output/*.cpp src/output/*.h
+    src/ui/*.cpp src/ui/*.h
+)
+qt_add_library(StasisCore STATIC ${core_sources})
+target_link_libraries(StasisCore PUBLIC StasisAnnotation Qt6::Widgets)
+
+file(GLOB icons CONFIGURE_DEPENDS RELATIVE "${CMAKE_SOURCE_DIR}" resources/icons/*.svg)
+qt_add_resources(StasisCore resources PREFIX / BASE resources FILES ${icons})
+
+file(GLOB app_sources CONFIGURE_DEPENDS
     src/main.cpp
-
-    src/annotation/Annotation.cpp
-    src/annotation/Annotation.h
-    src/annotation/AnnotationLayer.cpp
-    src/annotation/AnnotationLayer.h
-    src/annotation/LineAnnotation.cpp
-    src/annotation/LineAnnotation.h
-    src/annotation/Style.h
-
-    src/app/Application.cpp
-    src/app/Application.h
-
-    src/capture/CaptureOverlay.cpp
-    src/capture/CaptureOverlay.h
-    src/capture/CaptureSession.cpp
-    src/capture/CaptureSession.h
-    src/capture/CaptureToolbar.cpp
-    src/capture/CaptureToolbar.h
-    src/capture/PropertyBar.cpp
-    src/capture/PropertyBar.h
-    src/capture/RegionSelector.cpp
-    src/capture/RegionSelector.h
-    src/capture/ToolState.cpp
-    src/capture/ToolState.h
-    src/capture/Tools.cpp
-    src/capture/Tools.h
-
-    src/output/ImageOutput.cpp
-    src/output/ImageOutput.h
-
-    src/platform/GlobalHotkey.h
-    src/platform/ScreenCapture.h
-    src/platform/Windowing.h
-
-    src/ui/Alerts.cpp
-    src/ui/Alerts.h
-    src/ui/ColorControl.cpp
-    src/ui/ColorControl.h
-    src/ui/ColorPicker.cpp
-    src/ui/ColorPicker.h
-    src/ui/Colors.cpp
-    src/ui/Colors.h
-    src/ui/Panel.cpp
-    src/ui/Panel.h
+    src/app/*.cpp src/app/*.h
+    src/platform/*.h
+    src/platform/macos/*.mm
 )
-
-target_sources(Stasis PRIVATE
-    src/platform/macos/GlobalHotkey_mac.mm
-    src/platform/macos/ScreenCapture_mac.mm
-    src/platform/macos/Windowing_mac.mm
-)
-
-qt_add_resources(Stasis resources
-    PREFIX /
-    BASE resources
-    FILES
-        resources/icons/arrow-tapered.svg
-        resources/icons/arrow.svg
-        resources/icons/close.svg
-        resources/icons/copy.svg
-        resources/icons/line-wavy.svg
-        resources/icons/line.svg
-        resources/icons/save.svg
-        resources/icons/tray.svg
-)
-
-target_include_directories(Stasis PRIVATE src)
-target_compile_options(Stasis PRIVATE
-    -Wall -Wextra
-    $<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>
-)
+qt_add_executable(Stasis MACOSX_BUNDLE ${app_sources})
+target_compile_options(Stasis PRIVATE $<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>)
 target_link_libraries(Stasis PRIVATE
-    Qt6::Widgets
+    StasisCore
     "-framework AppKit"
     "-framework Carbon"
     "-framework CoreGraphics"
@@ -134,3 +89,14 @@ add_custom_command(TARGET Stasis POST_BUILD
             --identifier "${STASIS_BUNDLE_ID}" "$<TARGET_BUNDLE_DIR:Stasis>"
     VERBATIM
 )
+
+# debug 预设打开。用 cmake --workflow --preset debug 一次完成构建和全部检查。
+if(BUILD_TESTING)
+    enable_testing()
+    # 记录界面代码运行到了哪里，由 tests/coverage.py 检查。只有测试需要记录，Stasis.app 的记录丢弃。
+    set(coverage_options -fprofile-instr-generate=/dev/null -fcoverage-mapping)
+    target_compile_options(StasisAnnotation PRIVATE ${coverage_options})
+    target_compile_options(StasisCore PRIVATE ${coverage_options})
+    target_link_options(StasisCore INTERFACE -fprofile-instr-generate)
+    add_subdirectory(tests)
+endif()

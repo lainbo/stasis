@@ -1,0 +1,145 @@
+#!/usr/bin/env python3
+"""检查编译器和端到端测试管不到的项目约定。由 ctest 运行，也可以直接执行。"""
+
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+
+# 每个目录可以引用哪些目录的头文件，引用自己目录的不用写。
+LAYERS = {
+    "annotation": set(),
+    "platform": set(),
+    "ui": {"platform"},
+    "output": {"ui", "platform"},
+    "capture": {"annotation", "output", "ui", "platform"},
+    "app": {"capture", "annotation", "output", "ui", "platform"},
+}
+# app 和 capture 直接用 stasis，其他目录用自己的名字。
+PLAIN_NAMESPACE = {"app", "capture"}
+
+# 允许存在的文档和字节数上限。AGENTS.md 每次会话都会整份读进上下文，上限贴近现有大小，要加内容就得先删。
+DOCS = {"AGENTS.md": 2300, "README.md": None, "需求与技术方案.md": None}
+DOC_SUFFIXES = {".md", ".mdc", ".mdx", ".txt", ".rst", ".adoc"}
+
+HAN = re.compile(r"[\u4e00-\u9fff]")
+# 依次匹配注释、原始字符串、普通字符串，三者互不混淆。
+TOKEN = re.compile(r'(?P<comment>//[^\n]*|/\*.*?\*/)|R"\((?P<raw>.*?)\)"|"(?P<text>(?:\\.|[^"\\\n])*)"', re.S)
+TRANSLATED = re.compile(r'(?:\btr\(|\btranslate\(\s*"[^"]*",)\s*(?:"(?:\\.|[^"\\\n])*"\s*)*$')
+
+errors = []
+
+
+def report(path, text, offset, message):
+    line = text.count("\n", 0, offset) + 1
+    errors.append(f"{path}:{line}: {message}")
+
+
+def project_files():
+    output = subprocess.check_output(
+        ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"], cwd=ROOT, text=True
+    )
+    return [Path(name) for name in output.split("\0") if name and (ROOT / name).exists()]
+
+
+def check_format(sources):
+    result = subprocess.run(
+        ["xcrun", "clang-format", "--dry-run", "-Werror", *map(str, sources)], cwd=ROOT, capture_output=True, text=True
+    )
+    if result.returncode:
+        found = sorted(set(re.findall(r"^(\S+?:\d+):\d+: error", result.stderr, re.M)))
+        errors.extend(f"{place}: 格式不符合 .clang-format，运行 xcrun clang-format -i <文件>" for place in found)
+        if not found:
+            errors.append(result.stderr.strip())
+
+
+def check_includes(path, text, layer):
+    # 只有 src/platform/<系统>/ 下的文件可以使用系统 API。
+    system_code = layer == "platform" and len(path.parts) == 4
+    for match in re.finditer(r'^#\s*(?:include|import)\s*([<"])([^>"]+)[>"]', text, re.M):
+        style, name = match.groups()
+        if style == "<":
+            if not system_code and not re.fullmatch(r"Q\w+|[a-z_]+", name):
+                report(path, text, match.start(), f"<{name}> 是系统头文件，只能在 src/platform/<系统>/ 里使用")
+            continue
+        if not (ROOT / "src" / name).exists():
+            report(path, text, match.start(), f'"{name}" 要写成从 src 开始的路径')
+            continue
+        target = name.split("/")[0]
+        if layer and target != layer and target not in LAYERS[layer]:
+            report(path, text, match.start(), f"{layer} 不能依赖 {target}，允许的依赖见 scripts/lint.py 的 LAYERS")
+
+
+def check_source(path, preset_colors):
+    text = (ROOT / path).read_text()
+    layer = path.parts[1] if len(path.parts) > 2 else None
+    if layer and layer not in LAYERS:
+        errors.append(f"{path}: 新目录 src/{layer} 要先在 scripts/lint.py 的 LAYERS 里写明依赖")
+        return
+
+    check_includes(path, text, layer)
+    if path.suffix == ".h" and not text.startswith("#pragma once\n"):
+        report(path, text, 0, "头文件要以 #pragma once 开头")
+    if layer:
+        namespace = "stasis" if layer in PLAIN_NAMESPACE else f"stasis::{layer}"
+        if not re.search(rf"^namespace {namespace} \{{$", text, re.M):
+            report(path, text, 0, f"这个目录的代码要放在 namespace {namespace} 里")
+
+    for match in TOKEN.finditer(text):
+        literal = match["text"]
+        if literal is None:
+            continue
+        if HAN.search(literal) and not TRANSLATED.search(text, 0, match.start()):
+            report(path, text, match.start(), "界面文字要包在 tr() 里")
+        icon = literal.removeprefix(":/")
+        if icon != literal and not (ROOT / "resources" / icon).exists():
+            report(path, text, match.start(), f"找不到图标 resources/{icon}，界面上会显示为空白")
+
+    code = TOKEN.sub(lambda match: " " * len(match[0]) if match["comment"] else match[0], text)
+    if path != Path("src/ui/Colors.h"):
+        for match in re.finditer(r'(?:\b0x|"#)([0-9a-fA-F]{6})\b', code):
+            if match[1].lower() in preset_colors:
+                report(path, text, match.start(), "主色和常用色引用 ui/Colors.h 里的常量")
+    # 弹出窗口默认和截图窗口同一层级，可能被截图窗口盖住。
+    if layer in {"capture", "ui"} and "preparePopupWindow(" not in code:
+        for match in re.finditer(r"\bnew (?:QMenu|QComboBox)\b|\bQt::Popup\b", code):
+            report(path, text, match.start(), "弹出窗口每次显示之前要调用 platform::preparePopupWindow()")
+
+
+def check_docs(files):
+    for path in files:
+        if path.name == "CMakeLists.txt" or path.suffix.lower() not in DOC_SUFFIXES and path.name != ".cursorrules":
+            continue
+        name = str(path)
+        if name not in DOCS:
+            errors.append(f"{name}: 不新增文档。规则写成检查，原因写在代码注释里")
+            continue
+        text = (ROOT / path).read_text()
+        size = len(text.encode())
+        if DOCS[name] and size > DOCS[name]:
+            errors.append(f"{name}: {size} 字节，超过上限 {DOCS[name]}。把能检查的内容改成检查，再删掉文字，不要提高上限")
+        for match in re.finditer(r"\]\((?!https?:)([^)#]+)[^)]*\)", text):
+            if not (ROOT / match[1]).exists():
+                report(path, text, match.start(), f"链接的文件 {match[1]} 不存在")
+
+
+def main():
+    files = project_files()
+    sources = [path for path in files if path.suffix in {".cpp", ".h", ".mm"}]
+    colors = (ROOT / "src/ui/Colors.h").read_text()
+    preset_colors = {value.lower() for value in re.findall(r"fromRgb\(0x([0-9a-fA-F]{6})\)", colors)}
+
+    check_format(sources)
+    for path in sources:
+        if path.parts[0] == "src":
+            check_source(path, preset_colors)
+    check_docs(files)
+
+    print("\n".join(errors) or "没有发现问题")
+    return bool(errors)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
