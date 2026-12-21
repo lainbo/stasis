@@ -21,6 +21,14 @@ private:
     qreal halfThickness() const;
 };
 
+// 荧光笔：颜色和下面的画面相乘的直线，浅色背景被染色，深色文字保持清晰。
+class HighlighterAnnotation : public LineAnnotation {
+public:
+    using LineAnnotation::LineAnnotation;
+
+    void paint(QPainter &painter, const QColorTransform &toTarget) const override;
+};
+
 // 箭头：线条加一个后缘带缺口的三角形头部，头部大小随粗细变化。
 class ArrowAnnotation : public TwoPointAnnotation {
 public:

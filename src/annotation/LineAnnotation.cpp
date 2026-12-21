@@ -96,6 +96,13 @@ void LineAnnotation::paint(QPainter &painter, const QColorTransform &toTarget) c
         painter.drawLine(line);
 }
 
+void HighlighterAnnotation::paint(QPainter &painter, const QColorTransform &toTarget) const
+{
+    painter.setCompositionMode(QPainter::CompositionMode_Multiply);
+    LineAnnotation::paint(painter, toTarget);
+    painter.setCompositionMode(QPainter::CompositionMode_SourceOver);
+}
+
 bool ArrowAnnotation::contains(const QPointF &pos, qreal tolerance) const
 {
     if (distanceToLine(pos) <= style().width / 2.0 + tolerance)

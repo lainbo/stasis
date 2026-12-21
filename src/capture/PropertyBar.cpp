@@ -26,6 +26,7 @@ PropertyBar::PropertyBar(ToolState *tools, const QColorTransform &toDisplay, QWi
     , m_tools(tools)
     , m_variantLayout(new QHBoxLayout)
     , m_variantButtons(new QButtonGroup(this))
+    , m_variantSeparator(ui::createPanelSeparator(this))
     , m_width(new QSlider(Qt::Horizontal, this))
     , m_widthLabel(new QLabel(this))
     , m_color(new ui::ColorControl(toDisplay, this))
@@ -46,7 +47,7 @@ PropertyBar::PropertyBar(ToolState *tools, const QColorTransform &toDisplay, QWi
     layout->setContentsMargins(4, 4, 8, 4);
     layout->setSpacing(4);
     layout->addLayout(m_variantLayout);
-    layout->addWidget(ui::createPanelSeparator(this));
+    layout->addWidget(m_variantSeparator);
     layout->addWidget(m_width);
     layout->addWidget(m_widthLabel);
     layout->addWidget(ui::createPanelSeparator(this));
@@ -67,7 +68,9 @@ void PropertyBar::rebuildVariants()
 
     // 每种工具的样式选项不同，换工具时重建样式按钮。
     qDeleteAll(m_variantButtons->buttons());
-    const QList<ToolVariant> &variants = toolSpec(*tool).variants;
+    const ToolSpec &spec = toolSpec(*tool);
+    const QList<ToolVariant> &variants = spec.variants;
+    const bool hasChoice = variants.size() > 1;
     for (qsizetype i = 0; i < variants.size(); ++i) {
         QToolButton *button = ui::createPanelButton(this);
         button->setIcon(QIcon(variants[i].icon));
@@ -76,8 +79,10 @@ void PropertyBar::rebuildVariants()
         m_variantButtons->addButton(button, int(i));
         m_variantLayout->addWidget(button);
         // 菜单正显示时，新加的按钮默认要等到事件循环才显示，下面算尺寸时会漏掉它们。
-        button->show();
+        button->setVisible(hasChoice);
     }
+    m_variantSeparator->setVisible(hasChoice);
+    m_color->setDefaultColor(spec.defaultStyle.color);
     syncWithStyle();
     adjustSize();
 }

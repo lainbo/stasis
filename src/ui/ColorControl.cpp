@@ -32,6 +32,7 @@ public:
         setAttribute(Qt::WA_Hover);
     }
 
+    QColor color() const { return m_color; }
     void setColor(const QColor &color)
     {
         m_color = color;
@@ -96,10 +97,11 @@ ColorControl::ColorControl(const QColorTransform &toDisplay, QWidget *parent)
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(2);
 
-    for (const QColor &preset : kPresetColors) {
+    // 第一个留给默认颜色，由 setDefaultColor() 设置。
+    for (const QColor &preset : QList<QColor>{QColor()} + kPresetColors) {
         auto *swatch = new Swatch(toDisplay, preset, false, this);
         swatch->setToolTip(preset.name());
-        connect(swatch, &QAbstractButton::clicked, this, [this, preset] { choose(preset); });
+        connect(swatch, &QAbstractButton::clicked, this, [this, swatch] { choose(swatch->color()); });
         layout->addWidget(swatch);
         m_presets.append(swatch);
     }
@@ -113,14 +115,23 @@ ColorControl::ColorControl(const QColorTransform &toDisplay, QWidget *parent)
     connect(m_picker, &ColorPicker::colorPicked, this, &ColorControl::choose);
 }
 
+void ColorControl::setDefaultColor(const QColor &color)
+{
+    m_presets.first()->setColor(color);
+    m_presets.first()->setToolTip(color.name());
+}
+
 void ColorControl::setColor(const QColor &color)
 {
     m_color = color;
-    const qsizetype preset = kPresetColors.indexOf(color);
-    for (qsizetype i = 0; i < m_presets.size(); ++i)
-        m_presets[i]->setSelected(i == preset);
-    m_custom->setSelected(preset < 0);
-    m_custom->setColor(preset < 0 ? color : QColor());
+    bool listed = false;
+    for (Swatch *preset : m_presets) {
+        const bool selected = preset->color() == color;
+        preset->setSelected(selected);
+        listed |= selected;
+    }
+    m_custom->setSelected(!listed);
+    m_custom->setColor(listed ? QColor() : color);
 }
 
 void ColorControl::choose(const QColor &color)

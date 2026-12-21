@@ -15,7 +15,7 @@ class Annotation;
 }
 
 // 标注工具。
-enum class Tool { Arrow, Line };
+enum class Tool { Arrow, Line, Highlighter };
 
 // 工具的一种样式，在二级菜单里显示成一个按钮。
 struct ToolVariant {
@@ -30,7 +30,7 @@ struct ToolSpec {
     QString icon;
     // 在 QSettings 里保存这个工具的样式时用的名字，不随界面文字变化。
     QString settingsKey;
-    // 下标就是 annotation::Style::variant。
+    // 下标就是 annotation::Style::variant。只有一种时二级菜单不显示样式按钮。
     QList<ToolVariant> variants;
     annotation::Style defaultStyle;
 };

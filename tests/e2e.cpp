@@ -9,6 +9,7 @@
 #include "capture/PropertyBar.h"
 #include "capture/Tools.h"
 #include "platform/Windowing.h"
+#include "ui/ColorControl.h"
 #include "ui/Colors.h"
 
 #include <QAbstractButton>
@@ -34,6 +35,7 @@
 #include <QWheelEvent>
 
 #include <algorithm>
+#include <array>
 #include <functional>
 #include <memory>
 #include <utility>
@@ -112,9 +114,10 @@ platform::ScreenFrame makeFrame(const QPoint &origin, const std::function<QRgb(i
     return {QRect(origin, kScreenSize), image};
 }
 
+// 白色画面。正片叠底的标注画在白色上，显示的就是它设定的颜色。
 platform::ScreenFrame plainFrame(const QPoint &origin = {})
 {
-    return makeFrame(origin, [](int, int) { return qRgb(128, 128, 128); });
+    return makeFrame(origin, [](int, int) { return qRgb(255, 255, 255); });
 }
 
 // 每个像素的颜色都不同，位置差一个像素也能查出来。
@@ -194,6 +197,7 @@ private slots:
     void selectedAnnotationCanBeChanged();
     void annotationOutsideSelectionCanBeMoved();
     void endpointsCanMeet();
+    void highlighterKeepsTextReadable();
     void shiftLocksDirection_data() { everyVariantCanBeDrawnAndEdited_data(); }
     void shiftLocksDirection();
     void shiftCanChangeWhileDragging_data() { everyVariantCanBeDrawnAndEdited_data(); }
@@ -202,6 +206,7 @@ private slots:
     void savedStylesStayReadable();
     void panelsKeepShortcutsWorking();
     void panelsFitAfterSwitchingTools();
+    void defaultColorCanBeChosenAgain();
     void typedColorIsExported();
     void colorCanBePickedFromGradient();
     void wheelChangesWidth_data();
@@ -217,8 +222,8 @@ private:
     CaptureToolbar *toolbar() const { return m_overlay->findChild<CaptureToolbar *>(); }
     PropertyBar *propertyBar() const { return m_overlay->findChild<PropertyBar *>(); }
     QList<QToolButton *> variantButtons() const { return propertyBar()->findChildren<QToolButton *>(); }
-    // 二级菜单最右边的按钮，点它打开选色面板。
-    QAbstractButton *customColorButton() const;
+    // 二级菜单里的颜色按钮，从左到右。最后一个打开选色面板。
+    QList<QAbstractButton *> colorButtons() const;
     QWidget *openColorPicker() const;
     // 打开保存对话框，按 finish 的方式结束它。
     void saveWith(const std::function<void(QFileDialog *)> &finish);
@@ -450,6 +455,8 @@ void CaptureTest::everyVariantCanBeDrawnAndEdited()
     const QImage blank = exported();
     QVERIFY2(openTool(spec), "工具栏里打不开这个工具");
     QCOMPARE(variantButtons().size(), spec.variants.size());
+    // 只有一种样式时没有可选的，不显示按钮。
+    QCOMPARE(variantButtons()[variant]->isVisible(), spec.variants.size() > 1);
     variantButtons()[variant]->click();
     propertyBar()->findChild<QSlider *>()->setValue(annotation::kMaxWidth);
 
@@ -471,7 +478,7 @@ void CaptureTest::everyVariantCanBeDrawnAndEdited()
     const QList<QPoint> pixels = changedPixels(blank, drawn);
     QVERIFY(!pixels.isEmpty());
     const QColor color = mainColor(drawn, pixels);
-    QVERIFY2(sameColor(color, ui::kPrimaryColor), qPrintable("导出的颜色是 " + color.name()));
+    QVERIFY2(sameColor(color, spec.defaultStyle.color), qPrintable("导出的颜色是 " + color.name()));
 
     // 换成别的工具会取消选中，导出的图片不变：选中时显示的骨架不会被导出。
     const ToolSpec &other = toolSpecs()[(tool + 1) % toolSpecs().size()];
@@ -546,6 +553,50 @@ void CaptureTest::endpointsCanMeet()
     // 两个端点重合后仍然是选中的标注，可以再拉开。
     drag(m_overlay, {200, 200}, {300, 250});
     QVERIFY(exported() != blank);
+}
+
+void CaptureTest::highlighterKeepsTextReadable()
+{
+    // 黑、灰、白三种竖条轮流出现，黑色和灰色相当于文字。
+    const auto frame = makeFrame({}, [](int x, int) {
+        const int gray = std::array{0, 128, 255}[x / 20 % 3];
+        return qRgb(gray, gray, gray);
+    });
+    open({frame});
+    drag(m_overlay, kSelection.topLeft(), kSelection.topLeft() + QPoint(kSelection.width(), kSelection.height()));
+    const QImage blank = exported();
+    const ToolSpec &spec = toolSpec(Tool::Highlighter);
+    QVERIFY(openTool(spec));
+    // 浏览器页内搜索标出结果用的黄色。
+    QCOMPARE(spec.defaultStyle.color, QColor(255, 255, 0));
+    const int width = propertyBar()->findChild<QSlider *>()->value();
+
+    // 截图里每个像素的颜色和荧光笔的颜色相乘：黑色不变，白色变成荧光笔的颜色。
+    const QColor color = ui::fromSRgb(QColorSpace::DisplayP3).map(spec.defaultStyle.color);
+    const auto wrongPixel = [&](const QImage &before, const QImage &after, const QRect &area) -> QString {
+        for (int y = area.top() * kScale; y < (area.bottom() + 1) * kScale; ++y) {
+            for (int x = area.left() * kScale; x < (area.right() + 1) * kScale; ++x) {
+                const int gray = before.pixelColor(x, y).red();
+                const QColor expected(color.red() * gray / 255, color.green() * gray / 255, color.blue() * gray / 255);
+                const QColor actual = after.pixelColor(x, y);
+                if (!sameColor(actual, expected))
+                    return expected.name() + " 画成了 " + actual.name();
+            }
+        }
+        return {};
+    };
+
+    drag(m_overlay, {200, 200}, {500, 200});
+    const QImage drawn = exported();
+    const QRect stroke(QPoint(200, 200 - width / 2) - kSelection.topLeft(), QSize(300, width));
+    const QString wrongStroke = wrongPixel(blank, drawn, stroke);
+    QVERIFY2(wrongStroke.isEmpty(), qPrintable(wrongStroke));
+
+    // 在荧光笔上再画直线，直线仍然用设定的颜色盖住下面的内容。
+    const ToolSpec &line = toolSpec(Tool::Line);
+    QVERIFY(openTool(line));
+    drag(m_overlay, {350, 120}, {350, 280});
+    QVERIFY(sameColor(mainColor(exported(), changedPixels(drawn, exported())), line.defaultStyle.color));
 }
 
 void CaptureTest::shiftLocksDirection()
@@ -638,6 +689,7 @@ void CaptureTest::savedStylesStayReadable()
     const QList<std::pair<QString, QStringList>> published{
         {"arrow", {":/icons/arrow.svg", ":/icons/arrow-tapered.svg"}},
         {"line", {":/icons/line.svg", ":/icons/line-wavy.svg"}},
+        {"highlighter", {":/icons/highlighter.svg"}},
     };
     QCOMPARE(toolSpecs().size(), published.size());
     for (const auto &[key, icons] : published) {
@@ -720,6 +772,23 @@ void CaptureTest::panelsFitAfterSwitchingTools()
     }
 }
 
+void CaptureTest::defaultColorCanBeChosenAgain()
+{
+    const QImage blank = exported();
+    for (const ToolSpec &spec : toolSpecs()) {
+        QVERIFY(openTool(spec));
+        for (const auto &[button, expected] :
+             {std::pair(1, QColor(0x00, 0xb4, 0x2a)), std::pair(0, spec.defaultStyle.color)}) {
+            QTest::mouseClick(colorButtons()[button], Qt::LeftButton);
+            QCOMPARE(colorButtons()[button]->toolTip(), expected.name());
+            drag(m_overlay, {200, 150}, {420, 260});
+            const QColor color = mainColor(exported(), changedPixels(blank, exported()));
+            QVERIFY2(sameColor(color, expected), qPrintable("导出的颜色是 " + color.name()));
+            QTest::keyClick(m_overlay, Qt::Key_Backspace);
+        }
+    }
+}
+
 void CaptureTest::typedColorIsExported()
 {
     QVERIFY(openTool(toolSpecs().first()));
@@ -795,23 +864,24 @@ void CaptureTest::colorCanBePickedFromGradient()
     picker->close();
 
     // 不在常用色里的颜色显示在最右边的按钮中间，按钮在鼠标下面时有底色。
-    auto *custom = customColorButton();
+    auto *custom = colorButtons().last();
     const QImage normal = custom->grab().toImage();
     QVERIFY(sameColor(normal.pixelColor(normal.rect().center()), toDisplay.map(picked)));
     custom->setAttribute(Qt::WA_UnderMouse);
     QVERIFY(custom->grab().toImage().pixelColor(2, 12) != normal.pixelColor(2, 12));
 }
 
-QAbstractButton *CaptureTest::customColorButton() const
+QList<QAbstractButton *> CaptureTest::colorButtons() const
 {
-    const auto position = [](const QAbstractButton *button) { return button->mapToGlobal(QPoint()).x(); };
-    const QList<QAbstractButton *> buttons = propertyBar()->findChildren<QAbstractButton *>();
-    return *std::ranges::max_element(buttons, {}, position);
+    QList<QAbstractButton *> buttons =
+        propertyBar()->findChild<ui::ColorControl *>()->findChildren<QAbstractButton *>();
+    std::ranges::sort(buttons, {}, &QWidget::x);
+    return buttons;
 }
 
 QWidget *CaptureTest::openColorPicker() const
 {
-    QTest::mouseClick(customColorButton(), Qt::LeftButton);
+    QTest::mouseClick(colorButtons().last(), Qt::LeftButton);
     return QApplication::activePopupWidget();
 }
 
@@ -836,14 +906,16 @@ void CaptureTest::wheelChangesWidth()
     QFETCH(Qt::ScrollPhase, phase);
     QFETCH(bool, inverted);
     QFETCH(int, change);
-    QVERIFY(openTool(toolSpecs().first()));
-    const auto *slider = propertyBar()->findChild<QSlider *>();
-    const int before = slider->value();
     const QPointF pos = kSelection.center();
-    QWheelEvent event(pos, m_overlay->mapToGlobal(pos), {0, pixels}, {0, angle}, Qt::NoButton, Qt::NoModifier, phase,
-                      inverted);
-    QApplication::sendEvent(m_overlay, &event);
-    QCOMPARE(slider->value() - before, change);
+    for (const ToolSpec &spec : toolSpecs()) {
+        QVERIFY(openTool(spec));
+        const auto *slider = propertyBar()->findChild<QSlider *>();
+        const int before = slider->value();
+        QWheelEvent event(pos, m_overlay->mapToGlobal(pos), {0, pixels}, {0, angle}, Qt::NoButton, Qt::NoModifier,
+                          phase, inverted);
+        QApplication::sendEvent(m_overlay, &event);
+        QCOMPARE(slider->value() - before, change);
+    }
 }
 
 void CaptureTest::onlyOneScreenHasSelection()

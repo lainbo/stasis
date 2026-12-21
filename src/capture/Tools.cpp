@@ -12,6 +12,8 @@ namespace stasis {
 namespace {
 
 constexpr int kDefaultWidth = 4;
+// 能盖住一行正文大小的文字。
+constexpr int kDefaultHighlighterWidth = 16;
 
 QString tr(const char *text)
 {
@@ -47,6 +49,14 @@ const QList<ToolSpec> &toolSpecs()
                          {tr("波浪线"), QStringLiteral(":/icons/line-wavy.svg")}},
             .defaultStyle = {ui::kPrimaryColor, kDefaultWidth, LineAnnotation::Straight},
         },
+        {
+            .tool = Tool::Highlighter,
+            .name = tr("荧光笔"),
+            .icon = QStringLiteral(":/icons/highlighter.svg"),
+            .settingsKey = QStringLiteral("highlighter"),
+            .variants = {{tr("荧光笔"), QStringLiteral(":/icons/highlighter.svg")}},
+            .defaultStyle = {ui::kHighlighterColor, kDefaultHighlighterWidth, LineAnnotation::Straight},
+        },
     };
     return specs;
 }
@@ -64,6 +74,8 @@ std::unique_ptr<annotation::Annotation> createAnnotation(Tool tool, const annota
         return std::make_unique<annotation::ArrowAnnotation>(style, start);
     case Tool::Line:
         return std::make_unique<annotation::LineAnnotation>(style, start);
+    case Tool::Highlighter:
+        return std::make_unique<annotation::HighlighterAnnotation>(style, start);
     }
     Q_UNREACHABLE_RETURN(nullptr);
 }
@@ -72,6 +84,9 @@ Tool toolOf(const annotation::Annotation &annotation)
 {
     if (dynamic_cast<const annotation::ArrowAnnotation *>(&annotation))
         return Tool::Arrow;
+    // 荧光笔也是一种直线，要先于直线判断。
+    if (dynamic_cast<const annotation::HighlighterAnnotation *>(&annotation))
+        return Tool::Highlighter;
     if (dynamic_cast<const annotation::LineAnnotation *>(&annotation))
         return Tool::Line;
     Q_UNREACHABLE_RETURN({});

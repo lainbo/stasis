@@ -32,6 +32,7 @@ private:
     ToolState *m_tools = nullptr;
     QHBoxLayout *m_variantLayout = nullptr;
     QButtonGroup *m_variantButtons = nullptr;
+    QWidget *m_variantSeparator = nullptr;
     QSlider *m_width = nullptr;
     QLabel *m_widthLabel = nullptr;
     ui::ColorControl *m_color = nullptr;
