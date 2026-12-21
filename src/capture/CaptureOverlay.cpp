@@ -80,7 +80,9 @@ CaptureOverlay::CaptureOverlay(const platform::ScreenFrame &frame, const QList<Q
     setAttribute(Qt::WA_OpaquePaintEvent);
     setMouseTracking(true);
     setCursor(Qt::CrossCursor);
-    setGeometry(frame.geometry);
+    // 固定尺寸，否则在屏幕边缘按下鼠标时，macOS 会缩放这个窗口。
+    setFixedSize(frame.geometry.size());
+    move(frame.geometry.topLeft());
     for (const QList<QAction *> &item : toolbarItems)
         addActions(item);
 

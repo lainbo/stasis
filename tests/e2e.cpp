@@ -35,6 +35,7 @@
 #include <QTimer>
 #include <QToolButton>
 #include <QWheelEvent>
+#include <QWindow>
 
 #include <algorithm>
 #include <array>
@@ -195,6 +196,7 @@ private slots:
     void selectionCanBeAdjusted_data();
     void selectionCanBeAdjusted();
     void selectionStaysOnScreen();
+    void windowCannotBeResized();
     void toolbarStaysVisible_data();
     void toolbarStaysVisible();
     void otherMouseButtons();
@@ -399,6 +401,14 @@ void CaptureTest::selectionStaysOnScreen()
     const int middle = corner.y() + kSelection.height() / 2;
     drag(m_overlay, {corner.x(), middle}, {kScreenSize.width(), middle});
     QVERIFY(m_overlay->hasSelection());
+}
+
+void CaptureTest::windowCannotBeResized()
+{
+    // 系统按这两个尺寸判断窗口能不能缩放。能缩放时，从屏幕边缘按下鼠标是在缩放截图窗口，不会框选。
+    const QWindow *window = m_overlay->windowHandle();
+    QCOMPARE(window->minimumSize(), kScreenSize);
+    QCOMPARE(window->maximumSize(), kScreenSize);
 }
 
 void CaptureTest::toolbarStaysVisible_data()
