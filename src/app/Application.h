@@ -17,6 +17,9 @@ class Application : public QObject {
     Q_OBJECT
 
 public:
+    // 事件循环以这个值结束时，要重新启动 Stasis。
+    static constexpr int kRestartExitCode = 1;
+
     explicit Application(QObject *parent = nullptr);
     ~Application() override;
 

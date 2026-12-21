@@ -34,6 +34,7 @@ Application::Application(QObject *parent)
     captureAction->setShortcut(m_hotkey->shortcut());
     captureAction->setShortcutContext(Qt::WidgetShortcut);
     m_menu.addSeparator();
+    m_menu.addAction(tr("重启 Stasis"), qApp, [] { QApplication::exit(kRestartExitCode); });
     m_menu.addAction(tr("退出 Stasis"), qApp, &QApplication::quit);
 
     QIcon trayIcon(QStringLiteral(":/icons/tray.svg"));
