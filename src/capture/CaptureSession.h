@@ -13,9 +13,10 @@ class QAction;
 namespace stasis {
 
 class CaptureOverlay;
+class ToolState;
 
 // 一次截图：每块显示器一个覆盖窗口，同一时间只有一块屏幕上有选区。
-// 选区确定后复制或保存，然后结束。
+// 选区确定后可以画标注，然后复制或保存，结束截图。
 class CaptureSession : public QObject {
     Q_OBJECT
 
@@ -37,6 +38,7 @@ private:
     void saveSelection();
     void finish();
 
+    ToolState *m_tools = nullptr;
     QAction *m_cancelAction = nullptr;
     QAction *m_saveAction = nullptr;
     QAction *m_copyAction = nullptr;

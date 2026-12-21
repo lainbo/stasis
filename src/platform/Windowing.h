@@ -8,6 +8,10 @@ namespace stasis::platform {
 // 要在窗口显示之前调用。
 void prepareOverlayWindow(QWidget *window);
 
+// 让菜单、选色面板这类弹出窗口始终显示在覆盖窗口上层。
+// Qt 可能在每次弹出时重建原生窗口，所以每次显示之前都要调用。
+void preparePopupWindow(QWidget *popup);
+
 // 把本程序切到前台，让覆盖窗口接收键盘输入，并记下之前在前台的程序。
 void activateApp();
 

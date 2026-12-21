@@ -7,15 +7,13 @@ class QAction;
 
 namespace stasis {
 
-// 选区旁边的工具栏，每个 QAction 显示成一个按钮。以后的标注工具也作为 QAction 加进来。
+// 选区旁边的工具栏。items 的每一项显示成一个按钮：只有一个动作时是普通按钮；
+// 有多个动作时是带下拉菜单的工具按钮，按钮显示最近从菜单里选的工具。空的一项显示成分隔线。
 class CaptureToolbar : public QWidget {
     Q_OBJECT
 
 public:
-    CaptureToolbar(const QList<QAction *> &actions, QWidget *parent);
-
-    // 优先放在选区下方并与右边对齐；下方放不下就放到上方，上下都放不下就放进选区里。
-    void placeNear(const QRect &selection);
+    CaptureToolbar(const QList<QList<QAction *>> &items, QWidget *parent);
 };
 
 } // namespace stasis

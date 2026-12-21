@@ -8,21 +8,34 @@ namespace stasis::platform {
 
 namespace {
 
+constexpr NSWindowLevel kOverlayLevel = NSScreenSaverWindowLevel;
+
 NSRunningApplication *previousApp = nil;
+
+// winId() 会立即创建原生窗口。Qt 只在创建窗口和修改窗口标志时设置层级，所以之后改的值会保留。
+NSWindow *nativeWindow(QWidget *window)
+{
+    return ((__bridge NSView *)reinterpret_cast<void *>(window->winId())).window;
+}
 
 } // namespace
 
 void prepareOverlayWindow(QWidget *window)
 {
-    // winId() 会立即创建原生窗口。Qt 只在创建窗口和修改窗口标志时设置层级，所以之后改的值会保留。
-    NSView *view = (__bridge NSView *)reinterpret_cast<void *>(window->winId());
-    NSWindow *nsWindow = view.window;
-    nsWindow.level = NSScreenSaverWindowLevel;
+    NSWindow *nsWindow = nativeWindow(window);
+    nsWindow.level = kOverlayLevel;
     nsWindow.collectionBehavior = NSWindowCollectionBehaviorCanJoinAllSpaces
                                 | NSWindowCollectionBehaviorFullScreenAuxiliary
                                 | NSWindowCollectionBehaviorStationary
                                 | NSWindowCollectionBehaviorIgnoresCycle;
     nsWindow.animationBehavior = NSWindowAnimationBehaviorNone;
+}
+
+void preparePopupWindow(QWidget *popup)
+{
+    // Qt 给弹出窗口的层级和覆盖窗口相同。同层级的窗口被点击时，系统可能把它提到最前面，
+    // 覆盖窗口就会盖住还开着的弹出窗口，远程控制软件发出的点击就会这样。
+    nativeWindow(popup).level = kOverlayLevel + 1;
 }
 
 void activateApp()

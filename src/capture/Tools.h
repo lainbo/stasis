@@ -1,0 +1,46 @@
+#pragma once
+
+#include "annotation/Style.h"
+
+#include <QList>
+#include <QPointF>
+#include <QString>
+
+#include <memory>
+
+namespace stasis {
+
+namespace annotation {
+class Annotation;
+}
+
+// 标注工具。
+enum class Tool { Arrow, Line };
+
+// 工具的一种样式，在二级菜单里显示成一个按钮。
+struct ToolVariant {
+    QString name;
+    QString icon;
+};
+
+// 一种工具的说明：名称、图标、可选样式和默认样式。
+struct ToolSpec {
+    Tool tool;
+    QString name;
+    QString icon;
+    // 在 QSettings 里保存这个工具的样式时用的名字，不随界面文字变化。
+    QString settingsKey;
+    // 下标就是 annotation::Style::variant。
+    QList<ToolVariant> variants;
+    annotation::Style defaultStyle;
+};
+
+// 所有工具的说明。
+const QList<ToolSpec> &toolSpecs();
+const ToolSpec &toolSpec(Tool tool);
+
+// 用 tool 和 style 从 start 开始画一个新标注。
+std::unique_ptr<annotation::Annotation> createAnnotation(Tool tool, const annotation::Style &style,
+                                                         const QPointF &start);
+
+} // namespace stasis

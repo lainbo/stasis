@@ -1,8 +1,10 @@
 #pragma once
 
+#include "annotation/AnnotationLayer.h"
 #include "capture/RegionSelector.h"
 #include "platform/ScreenCapture.h"
 
+#include <QColorTransform>
 #include <QFont>
 #include <QImage>
 #include <QList>
@@ -13,19 +15,23 @@ class QAction;
 namespace stasis {
 
 class CaptureToolbar;
+class PropertyBar;
+class ToolState;
 
-// 盖在一块显示器上的截图窗口：显示定格的画面，处理这块屏幕上的选区。
+// 盖在一块显示器上的截图窗口：显示定格的画面，处理这块屏幕上的选区和标注。
 class CaptureOverlay : public QWidget {
     Q_OBJECT
 
 public:
-    // actions 显示在选区旁的工具栏里，它们的快捷键在这个窗口里始终可用。
-    CaptureOverlay(const platform::ScreenFrame &frame, const QList<QAction *> &actions);
+    // toolbarItems 显示在选区旁的工具栏里（格式见 CaptureToolbar），这些动作的快捷键在这个窗口里始终可用。
+    // tools 是所有截图窗口共用的标注工具状态。
+    CaptureOverlay(const platform::ScreenFrame &frame, const QList<QList<QAction *>> &toolbarItems, ToolState *tools);
 
     bool hasSelection() const { return m_selector.hasSelection(); }
+    // 清除选区和上面的标注。
     void clearSelection();
 
-    // 选区内的原始像素，带有显示器的色彩空间，DPI 按屏幕缩放比例设置。
+    // 选区内的原始像素加上标注，带有显示器的色彩空间，DPI 按屏幕缩放比例设置。
     QImage selectedImage() const;
 
 signals:
@@ -42,6 +48,7 @@ protected:
     void mouseMoveEvent(QMouseEvent *event) override;
     void mouseReleaseEvent(QMouseEvent *event) override;
     void mouseDoubleClickEvent(QMouseEvent *event) override;
+    void wheelEvent(QWheelEvent *event) override;
 
 private:
     QRect toPixels(const QRect &rect) const;
@@ -49,14 +56,26 @@ private:
     QString sizeLabelText() const;
     QRect decorationBounds() const;
     void paintSelection(QPainter &painter, const QRect &dirty);
+    void updateCursor(const QPoint &pos);
+    void updatePanels();
+    void updateAnnotations(const QRectF &area);
     void onSelectionUpdated();
+    void onToolChanged();
+    void onStyleChanged();
 
     QImage m_image;
     QImage m_dimmed;
     QFont m_labelFont;
+    // 把 sRGB 颜色换算到这块显示器的色彩空间，也就是截图画面的色彩空间。
+    QColorTransform m_toDisplay;
     RegionSelector m_selector;
+    annotation::AnnotationLayer m_annotations;
+    ToolState *m_tools = nullptr;
     CaptureToolbar *m_toolbar = nullptr;
+    PropertyBar *m_propertyBar = nullptr;
     QRect m_decorationBounds;
+    // 滚轮或触摸板还不够调整一级粗细的滚动量。
+    int m_wheelRemainder = 0;
 };
 
 } // namespace stasis

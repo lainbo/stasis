@@ -41,6 +41,14 @@ qt_standard_project_setup()
 qt_add_executable(Stasis MACOSX_BUNDLE
     src/main.cpp
 
+    src/annotation/Annotation.cpp
+    src/annotation/Annotation.h
+    src/annotation/AnnotationLayer.cpp
+    src/annotation/AnnotationLayer.h
+    src/annotation/LineAnnotation.cpp
+    src/annotation/LineAnnotation.h
+    src/annotation/Style.h
+
     src/app/Application.cpp
     src/app/Application.h
 
@@ -50,8 +58,14 @@ qt_add_executable(Stasis MACOSX_BUNDLE
     src/capture/CaptureSession.h
     src/capture/CaptureToolbar.cpp
     src/capture/CaptureToolbar.h
+    src/capture/PropertyBar.cpp
+    src/capture/PropertyBar.h
     src/capture/RegionSelector.cpp
     src/capture/RegionSelector.h
+    src/capture/ToolState.cpp
+    src/capture/ToolState.h
+    src/capture/Tools.cpp
+    src/capture/Tools.h
 
     src/output/ImageOutput.cpp
     src/output/ImageOutput.h
@@ -62,6 +76,14 @@ qt_add_executable(Stasis MACOSX_BUNDLE
 
     src/ui/Alerts.cpp
     src/ui/Alerts.h
+    src/ui/ColorControl.cpp
+    src/ui/ColorControl.h
+    src/ui/ColorPicker.cpp
+    src/ui/ColorPicker.h
+    src/ui/Colors.cpp
+    src/ui/Colors.h
+    src/ui/Panel.cpp
+    src/ui/Panel.h
 )
 
 target_sources(Stasis PRIVATE
@@ -74,8 +96,12 @@ qt_add_resources(Stasis resources
     PREFIX /
     BASE resources
     FILES
+        resources/icons/arrow-tapered.svg
+        resources/icons/arrow.svg
         resources/icons/close.svg
         resources/icons/copy.svg
+        resources/icons/line-wavy.svg
+        resources/icons/line.svg
         resources/icons/save.svg
         resources/icons/tray.svg
 )

@@ -1,0 +1,37 @@
+#pragma once
+
+#include <QBrush>
+#include <QColor>
+#include <QList>
+#include <QStringView>
+
+#include <optional>
+
+class QColorSpace;
+class QColorTransform;
+
+namespace stasis::ui {
+
+// 主色，标注的默认颜色。
+inline const QColor kPrimaryColor = QColor::fromRgb(0xd84a2e);
+
+// 选颜色时列出的常用色，第一个是主色。
+inline const QList<QColor> kPresetColors{
+    kPrimaryColor,
+    QColor::fromRgb(0x00b42a),
+    QColor::fromRgb(0xff7d00),
+    QColor::fromRgb(0x165eff),
+};
+
+// 解析用户输入的颜色，不区分大小写，前后空格不限：
+// HEX 写成 #d84a2e、d84a2e 或缩写 #d4a；RGB 写成 rgb(216, 74, 46)、216, 74, 46 或 216 74 46。
+std::optional<QColor> parseColor(QStringView text);
+
+// 色相渐变的色标：从红色开始，经过黄、绿、青、蓝、品红，回到红色。
+QGradientStops hueGradientStops();
+
+// 程序里的颜色值都按 sRGB 理解，和网页、设计稿里的 HEX 一致。截图画面和界面按显示器的色彩空间显示，
+// 画颜色之前用这个转换换算到 target，否则在广色域屏幕上颜色会比设定值鲜艳。
+QColorTransform fromSRgb(const QColorSpace &target);
+
+} // namespace stasis::ui

@@ -1,73 +1,55 @@
 #include "capture/CaptureToolbar.h"
 
+#include "platform/Windowing.h"
+#include "ui/Panel.h"
+
 #include <QAction>
 #include <QHBoxLayout>
+#include <QMenu>
 #include <QToolButton>
-
-#include <algorithm>
 
 namespace stasis {
 
 namespace {
 
-constexpr int kGap = 8;
-
-constexpr auto kStyleSheet = R"(
-#captureToolbar {
-    background: #f5f5f7;
-    border: 1px solid rgba(0, 0, 0, 0.18);
-    border-radius: 8px;
+void addToolMenu(QToolButton *button, const QList<QAction *> &tools)
+{
+    auto *menu = new QMenu(button);
+    QObject::connect(menu, &QMenu::aboutToShow, menu, [menu] { platform::preparePopupWindow(menu); });
+    for (QAction *tool : tools) {
+        // 从菜单里选的工具总是打开，不像点按钮那样切换开关。
+        QObject::connect(menu->addAction(tool->icon(), tool->text()), &QAction::triggered, button, [button, tool] {
+            button->setDefaultAction(tool);
+            tool->setChecked(true);
+        });
+    }
+    button->setMenu(menu);
+    button->setPopupMode(QToolButton::MenuButtonPopup);
 }
-QToolButton {
-    border: none;
-    border-radius: 6px;
-    padding: 4px;
-}
-QToolButton:hover {
-    background: rgba(0, 0, 0, 0.08);
-}
-QToolButton:pressed {
-    background: rgba(0, 0, 0, 0.16);
-}
-)";
 
 } // namespace
 
-CaptureToolbar::CaptureToolbar(const QList<QAction *> &actions, QWidget *parent)
+CaptureToolbar::CaptureToolbar(const QList<QList<QAction *>> &items, QWidget *parent)
     : QWidget(parent)
 {
-    setObjectName(QStringLiteral("captureToolbar"));
-    setAttribute(Qt::WA_StyledBackground);
-    setStyleSheet(QString::fromUtf8(kStyleSheet));
+    ui::applyPanelStyle(this);
     setCursor(Qt::ArrowCursor);
 
     auto *layout = new QHBoxLayout(this);
     layout->setContentsMargins(4, 4, 4, 4);
     layout->setSpacing(2);
-    for (QAction *action : actions) {
-        auto *button = new QToolButton(this);
-        button->setDefaultAction(action);
-        button->setIconSize(QSize(20, 20));
-        button->setFocusPolicy(Qt::NoFocus);
+    for (const QList<QAction *> &item : items) {
+        if (item.isEmpty()) {
+            layout->addWidget(ui::createPanelSeparator(this));
+            continue;
+        }
+        QToolButton *button = ui::createPanelButton(this);
+        button->setDefaultAction(item.first());
+        if (item.size() > 1)
+            addToolMenu(button, item);
         layout->addWidget(button);
     }
     adjustSize();
-}
-
-void CaptureToolbar::placeNear(const QRect &selection)
-{
-    const QRect area = parentWidget()->rect();
-    const int selectionRight = selection.x() + selection.width();
-    const int selectionBottom = selection.y() + selection.height();
-
-    const int x = std::clamp(selectionRight - width(), kGap, area.width() - kGap - width());
-    int y = selectionBottom + kGap;
-    if (y + height() > area.height()) {
-        y = selection.y() - kGap - height();
-        if (y < 0)
-            y = selectionBottom - kGap - height();
-    }
-    move(x, y);
 }
 
 } // namespace stasis

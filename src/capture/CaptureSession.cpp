@@ -1,6 +1,7 @@
 #include "capture/CaptureSession.h"
 
 #include "capture/CaptureOverlay.h"
+#include "capture/ToolState.h"
 #include "output/ImageOutput.h"
 #include "platform/Windowing.h"
 
@@ -14,6 +15,7 @@ namespace stasis {
 
 CaptureSession::CaptureSession(const QList<platform::ScreenFrame> &frames, QObject *parent)
     : QObject(parent)
+    , m_tools(new ToolState(this))
 {
     m_cancelAction = createAction(QStringLiteral(":/icons/close.svg"), tr("退出截图"), {Qt::Key_Escape});
     m_saveAction = createAction(QStringLiteral(":/icons/save.svg"), tr("保存"), {QKeySequence::Save});
@@ -23,9 +25,15 @@ CaptureSession::CaptureSession(const QList<platform::ScreenFrame> &frames, QObje
     connect(m_saveAction, &QAction::triggered, this, &CaptureSession::saveSelection);
     connect(m_copyAction, &QAction::triggered, this, &CaptureSession::copySelection);
 
-    const QList<QAction *> actions{m_cancelAction, m_saveAction, m_copyAction};
+    const QList<QList<QAction *>> toolbarItems{
+        {m_tools->action(Tool::Arrow), m_tools->action(Tool::Line)},
+        {},
+        {m_cancelAction},
+        {m_saveAction},
+        {m_copyAction},
+    };
     for (const platform::ScreenFrame &frame : frames) {
-        auto &overlay = m_overlays.emplace_back(std::make_unique<CaptureOverlay>(frame, actions));
+        auto &overlay = m_overlays.emplace_back(std::make_unique<CaptureOverlay>(frame, toolbarItems, m_tools));
         CaptureOverlay *current = overlay.get();
         connect(current, &CaptureOverlay::selectionStarted, this, [this, current] {
             for (const auto &other : m_overlays) {
@@ -79,6 +87,9 @@ void CaptureSession::updateActions()
     const bool hasSelection = selectedOverlay() != nullptr;
     m_saveAction->setEnabled(hasSelection);
     m_copyAction->setEnabled(hasSelection);
+    // 标注画在选区上，选区没了就收起标注工具。
+    if (!hasSelection)
+        m_tools->setTool(std::nullopt);
 }
 
 void CaptureSession::copySelection()
