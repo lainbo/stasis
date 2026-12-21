@@ -76,6 +76,8 @@ void PropertyBar::rebuildVariants()
         button->setCheckable(true);
         m_variantButtons->addButton(button, int(i));
         m_variantLayout->addWidget(button);
+        // 菜单正显示时，新加的按钮默认要等到事件循环才显示，下面算尺寸时会漏掉它们。
+        button->show();
     }
     syncWithStyle();
     adjustSize();
