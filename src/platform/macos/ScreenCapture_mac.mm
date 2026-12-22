@@ -94,9 +94,10 @@ QImage toQImage(CGImageRef cgImage, NSColorSpace *colorSpace, const QRect &geome
     return image;
 }
 
-void finish(const Jobs &jobs, const Done &done)
+void finish(const Jobs &jobs, const QList<ScreenWindow> &windows, const Done &done)
 {
     ScreenCaptureResult result;
+    result.windows = windows;
     for (CaptureJob &job : *jobs) {
         if (job.image) {
             QImage image = toQImage(job.image, job.colorSpace, job.geometry);
@@ -142,6 +143,7 @@ SCContentFilter *displayFilter(SCShareableContent *content, CGDirectDisplayID di
 
 void captureDisplays(SCShareableContent *content, Jobs jobs, Done done)
 {
+    const QList<ScreenWindow> windows = visibleWindows();
     dispatch_group_t group = dispatch_group_create();
     for (CaptureJob &job : *jobs) {
         SCContentFilter *filter = displayFilter(content, job.displayId);
@@ -175,7 +177,7 @@ void captureDisplays(SCShareableContent *content, Jobs jobs, Done done)
 
     // block 只复制按值捕获的 C++ 对象，所以 jobs 和 done 按值传进这个函数，
     // 由 block 各自持有一份，所有截图回调结束前不会被释放。
-    dispatch_group_notify(group, dispatch_get_main_queue(), ^{ finish(jobs, done); });
+    dispatch_group_notify(group, dispatch_get_main_queue(), ^{ finish(jobs, windows, done); });
 }
 
 class DisplayStream : public ScreenStream {

@@ -74,6 +74,7 @@ target_compile_options(Stasis PRIVATE $<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>)
 target_link_libraries(Stasis PRIVATE
     StasisCore
     "-framework AppKit"
+    "-framework ApplicationServices"
     "-framework Carbon"
     "-framework CoreGraphics"
     "-framework CoreMedia"

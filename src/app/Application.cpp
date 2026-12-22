@@ -3,6 +3,7 @@
 #include "capture/CaptureSession.h"
 #include "platform/GlobalHotkey.h"
 #include "platform/ScreenCapture.h"
+#include "platform/WindowDetection.h"
 #include "platform/Windowing.h"
 #include "ui/Alerts.h"
 
@@ -33,6 +34,11 @@ Application::Application(QObject *parent)
     // 只用来在菜单里显示全局快捷键，按键由 GlobalHotkey 处理。
     captureAction->setShortcut(m_hotkey->shortcut());
     captureAction->setShortcutContext(Qt::WidgetShortcut);
+    // 已经有权限时不显示。
+    QAction *elementAccessAction =
+        m_menu.addAction(tr("允许识别窗口里的元素…"), qApp, [] { platform::requestElementAccess(); });
+    connect(&m_menu, &QMenu::aboutToShow, elementAccessAction,
+            [elementAccessAction] { elementAccessAction->setVisible(!platform::hasElementAccess()); });
     m_menu.addSeparator();
     m_menu.addAction(tr("重启 Stasis"), qApp, [] { QApplication::exit(kRestartExitCode); });
     m_menu.addAction(tr("退出 Stasis"), qApp, &QApplication::quit);
@@ -69,7 +75,7 @@ void Application::startCapture()
             showWarning(tr("截图失败"), result.error);
             return;
         }
-        m_session = new CaptureSession(result.frames, this);
+        m_session = new CaptureSession(result.frames, result.windows, this);
         connect(m_session, &CaptureSession::finished, this, [this] {
             m_session->deleteLater();
             m_session = nullptr;

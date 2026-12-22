@@ -11,6 +11,8 @@
 #include <QFont>
 #include <QImage>
 #include <QList>
+#include <QRegion>
+#include <QString>
 #include <QWidget>
 
 #include <memory>
@@ -27,6 +29,7 @@ class TextEditor;
 class CaptureToolbar;
 class PropertyBar;
 class ScrollPreview;
+class TargetPicker;
 class ToolState;
 
 // 盖在一块显示器上的截图窗口：显示定格的画面，处理这块屏幕上的选区和标注。
@@ -36,8 +39,9 @@ class CaptureOverlay : public QWidget {
 
 public:
     // toolbarItems 显示在选区旁的工具栏里（格式见 CaptureToolbar），这些动作的快捷键在这个窗口里始终可用。
-    // tools 是所有截图窗口共用的标注工具状态。
-    CaptureOverlay(const platform::ScreenFrame &frame, const QList<QList<QAction *>> &toolbarItems, ToolState *tools);
+    // tools 是所有截图窗口共用的标注工具状态，picker 是共用的智能窗口识别。
+    CaptureOverlay(const platform::ScreenFrame &frame, const QList<QList<QAction *>> &toolbarItems, ToolState *tools,
+                   TargetPicker *picker);
     ~CaptureOverlay() override;
 
     bool hasSelection() const { return m_selector.hasSelection(); }
@@ -106,12 +110,21 @@ private:
     bool isOnPanel(const QPointF &pos) const;
     Target targetAt(const QPointF &pos) const;
     QRect toPixels(const QRect &rect) const;
-    QRect sizeLabelRect(const QString &text) const;
+    // 全局坐标的 rect 在这块屏幕上的部分，换算到窗口里的坐标。
+    QRect onScreen(const QRect &rect) const;
+    // framed 是标签说明的选区或预览框。
+    QRect sizeLabelRect(const QRect &framed, const QString &text) const;
     QString sizeLabelText() const;
     QRect decorationBounds() const;
+    // 预览框移动或者换了范围。
+    void onPreviewChanged();
     void paintSelection(QPainter &painter, const QRect &dirty);
+    void paintPreview(QPainter &painter, const QRect &dirty);
+    void paintSizeLabel(QPainter &painter, const QRect &framed, const QString &text) const;
     // 画 area 里的遮罩和标注。坐标从截图画面的左上角算起。
     void paintAnnotations(QPainter &painter, const QRect &area) const;
+    // 滚轮或触摸板这次滚了几格，向上是正数。触摸板每滑动 touchpadPixels 像素算一格，不够一格的留到下次。
+    int wheelSteps(const QWheelEvent *event, int touchpadPixels);
     // windowPos 是鼠标在窗口里的位置。
     void updateCursor(const QPointF &windowPos);
     QCursor handleCursor(const annotation::Handle &handle) const;
@@ -138,6 +151,7 @@ private:
     // 编辑文字的输入框。它用着标注里的文档，所以要先于 m_annotations 销毁。
     std::unique_ptr<ui::TextEditor> m_editor;
     ToolState *m_tools = nullptr;
+    TargetPicker *m_picker = nullptr;
     CaptureToolbar *m_toolbar = nullptr;
     PropertyBar *m_propertyBar = nullptr;
     // 长截图的缩略图，普通截图时隐藏。
@@ -146,13 +160,18 @@ private:
     QCursor m_drawingCursor;
     QImage m_drawingCursorImage;
     QRect m_decorationBounds;
+    // 智能窗口识别的预览框，没有时为空。
+    QRect m_previewFrame;
+    QString m_previewLabel;
+    // 预览框的边框和尺寸标签占用的范围。
+    QRegion m_previewDecoration;
     // 按下鼠标的位置。
     QPointF m_pressPos;
     // 按下的是选中的文字或者正在画文字的框，松开时开始编辑。
     bool m_editOnRelease = false;
     // 按下之前已经有选中的标注，这时点一下只是取消选中，不放置文字。
     bool m_clickDeselects = false;
-    // 滚轮或触摸板还不够调整一级粗细的滚动量。
+    // 滚轮或触摸板还不够一格的滚动量。
     int m_wheelRemainder = 0;
 };
 

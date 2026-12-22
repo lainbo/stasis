@@ -1,5 +1,7 @@
 #pragma once
 
+#include "platform/WindowDetection.h"
+
 #include <QImage>
 #include <QList>
 #include <QRect>
@@ -22,6 +24,8 @@ struct ScreenFrame {
 
 struct ScreenCaptureResult {
     QList<ScreenFrame> frames;
+    // 截图那一刻屏幕上的窗口，从最上层往下排，不包括本程序的窗口、程序坞和桌面。
+    QList<ScreenWindow> windows;
     // 截图失败时的原因，成功时为空。
     QString error;
 };

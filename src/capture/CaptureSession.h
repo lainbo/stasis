@@ -14,6 +14,7 @@ namespace stasis {
 
 class CaptureOverlay;
 class ScrollCapture;
+class TargetPicker;
 class ToolState;
 
 // 一次截图：每块显示器一个覆盖窗口，同一时间只有一块屏幕上有选区。
@@ -22,7 +23,9 @@ class CaptureSession : public QObject {
     Q_OBJECT
 
 public:
-    explicit CaptureSession(const QList<platform::ScreenFrame> &frames, QObject *parent = nullptr);
+    // windows 见 platform::ScreenCaptureResult。
+    CaptureSession(const QList<platform::ScreenFrame> &frames, const QList<platform::ScreenWindow> &windows,
+                   QObject *parent = nullptr);
     ~CaptureSession() override;
 
     void start();
@@ -45,6 +48,7 @@ private:
     void finish();
 
     ToolState *m_tools = nullptr;
+    TargetPicker *m_picker = nullptr;
     QAction *m_cancelAction = nullptr;
     QAction *m_saveAction = nullptr;
     QAction *m_copyAction = nullptr;

@@ -7,6 +7,7 @@
 #include "capture/PropertyBar.h"
 #include "capture/ScrollPreview.h"
 #include "capture/ScrollStitcher.h"
+#include "capture/TargetPicker.h"
 #include "capture/ToolState.h"
 #include "platform/Windowing.h"
 #include "ui/Colors.h"
@@ -38,6 +39,10 @@ constexpr QSize kLabelPadding(6, 3);
 constexpr int kPropertyBarGap = 4;
 // 触摸板每滑动这么多像素，粗细改变 1。
 constexpr int kTouchpadPixelsPerWidth = 10;
+// 触摸板每滑动这么多像素，预览的范围扩大或缩小一层。
+constexpr int kTouchpadPixelsPerLevel = 30;
+// 预览框的粗细。
+constexpr int kPreviewBorder = 2;
 // 滚轮每滚一格，遮罩的深浅改变这么多。
 constexpr int kDimmingPerStep = 5;
 // 鼠标滚轮每滚一格，长图翻过这么多逻辑像素。
@@ -60,7 +65,7 @@ std::array<QPoint, 8> handleCenters(const QRect &rect)
 } // namespace
 
 CaptureOverlay::CaptureOverlay(const platform::ScreenFrame &frame, const QList<QList<QAction *>> &toolbarItems,
-                               ToolState *tools)
+                               ToolState *tools, TargetPicker *picker)
     : QWidget(nullptr, Qt::Window | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint | Qt::NoDropShadowWindowHint)
     , m_image(frame.image)
     , m_dimmed(frame.image.copy())
@@ -68,6 +73,7 @@ CaptureOverlay::CaptureOverlay(const platform::ScreenFrame &frame, const QList<Q
     , m_selector(QRect(QPoint(0, 0), frame.geometry.size()))
     , m_textures(frame.image)
     , m_tools(tools)
+    , m_picker(picker)
 {
     setAttribute(Qt::WA_OpaquePaintEvent);
     setMouseTracking(true);
@@ -108,6 +114,7 @@ CaptureOverlay::CaptureOverlay(const platform::ScreenFrame &frame, const QList<Q
         updatePanels();
     });
     connect(tools, &ToolState::dimmingChanged, this, qOverload<>(&QWidget::update));
+    connect(picker, &TargetPicker::previewChanged, this, &CaptureOverlay::onPreviewChanged);
 }
 
 CaptureOverlay::~CaptureOverlay() = default;
@@ -231,6 +238,8 @@ void CaptureOverlay::paintEvent(QPaintEvent *event)
     painter.drawImage(dirty, m_dimmed, toPixels(dirty));
     if (hasSelection())
         paintSelection(painter, dirty);
+    else if (!m_previewFrame.isEmpty())
+        paintPreview(painter, dirty);
 }
 
 void CaptureOverlay::paintSelection(QPainter &painter, const QRect &dirty)
@@ -260,8 +269,29 @@ void CaptureOverlay::paintSelection(QPainter &painter, const QRect &dirty)
         }
     }
 
-    const QString text = sizeLabelText();
-    const QRect labelRect = sizeLabelRect(text);
+    paintSizeLabel(painter, selection, sizeLabelText());
+
+    // 骨架在选区外也显示，标注的端点落在选区外时仍然可以拖动。
+    painter.translate(imageOffset());
+    m_annotations.paintSkeleton(painter, kAccent);
+}
+
+void CaptureOverlay::paintPreview(QPainter &painter, const QRect &dirty)
+{
+    if (const QRect bright = m_previewFrame & dirty; !bright.isEmpty())
+        painter.drawImage(bright, m_image, toPixels(bright));
+    // 边框画在内侧，窗口铺满屏幕时也看得到。
+    QPen pen(kAccent, kPreviewBorder);
+    pen.setJoinStyle(Qt::MiterJoin);
+    painter.setPen(pen);
+    constexpr qreal inset = kPreviewBorder / 2.0;
+    painter.drawRect(QRectF(m_previewFrame).adjusted(inset, inset, -inset, -inset));
+    paintSizeLabel(painter, m_previewFrame, m_previewLabel);
+}
+
+void CaptureOverlay::paintSizeLabel(QPainter &painter, const QRect &framed, const QString &text) const
+{
+    const QRect labelRect = sizeLabelRect(framed, text);
     painter.setRenderHint(QPainter::Antialiasing);
     painter.setPen(Qt::NoPen);
     painter.setBrush(kLabelBackground);
@@ -269,10 +299,6 @@ void CaptureOverlay::paintSelection(QPainter &painter, const QRect &dirty)
     painter.setPen(Qt::white);
     painter.setFont(m_labelFont);
     painter.drawText(labelRect, Qt::AlignCenter, text);
-
-    // 骨架在选区外也显示，标注的端点落在选区外时仍然可以拖动。
-    painter.translate(imageOffset());
-    m_annotations.paintSkeleton(painter, kAccent);
 }
 
 void CaptureOverlay::paintAnnotations(QPainter &painter, const QRect &area) const
@@ -351,6 +377,11 @@ void CaptureOverlay::mousePressEvent(QMouseEvent *event)
             return;
     }
 
+    // 远程控制软件发出的点击可能没有先移动鼠标。
+    if (!hasSelection())
+        m_picker->pointAt(event->globalPosition().toPoint());
+    // 松开时选中的就是按下时看到的范围。
+    m_picker->freeze();
     m_selector.press(pos.toPoint());
     if (!hasSelection()) {
         // 开始框选新的区域，原来选区上的标注一起作废。
@@ -380,10 +411,18 @@ void CaptureOverlay::mouseMoveEvent(QMouseEvent *event)
         return;
     }
     if (m_selector.isDragging()) {
+        // 点选预览的范围时，手抖了几个像素不算拖动。
+        if (!m_picker->target().isEmpty()) {
+            if ((pos - m_pressPos).manhattanLength() < QApplication::startDragDistance())
+                return;
+            m_picker->clear();
+        }
         m_selector.move(pos.toPoint());
         onSelectionUpdated();
         return;
     }
+    if (!hasSelection())
+        m_picker->pointAt(event->globalPosition().toPoint());
     updateCursor(event->position());
 }
 
@@ -405,9 +444,13 @@ void CaptureOverlay::mouseReleaseEvent(QMouseEvent *event)
     }
     if (!m_selector.isDragging())
         return;
+    if (const QRect preview = onScreen(m_picker->target()); !preview.isEmpty())
+        m_selector.setRect(preview);
     m_selector.release();
     updateCursor(event->position());
     onSelectionUpdated();
+    if (!hasSelection())
+        m_picker->pointAt(event->globalPosition().toPoint());
 }
 
 void CaptureOverlay::mouseDoubleClickEvent(QMouseEvent *event)
@@ -430,20 +473,13 @@ void CaptureOverlay::wheelEvent(QWheelEvent *event)
         scrollLongImage(event);
         return;
     }
-    // 惯性滚动是手指离开触摸板后系统补发的，不算用户的调整。
-    if (!m_tools->tool() || event->phase() == Qt::ScrollMomentum)
+    if (!m_picker->target().isEmpty()) {
+        m_picker->changeLevel(wheelSteps(event, kTouchpadPixelsPerLevel));
         return;
-
-    // 触摸板的滑动带有滚动阶段，按滑动的像素计算；鼠标滚轮每格固定是 120。
-    const bool touchpad = event->phase() != Qt::NoScrollPhase;
-    int delta = touchpad ? event->pixelDelta().y() : event->angleDelta().y();
-    // 打开“自然滚动”时系统把方向反了过来，这里还原成手指和滚轮的实际方向：向上变粗，向下变细。
-    if (event->inverted())
-        delta = -delta;
-    const int unit = touchpad ? kTouchpadPixelsPerWidth : QWheelEvent::DefaultDeltasPerStep;
-    m_wheelRemainder += delta;
-    const int steps = m_wheelRemainder / unit;
-    m_wheelRemainder -= steps * unit;
+    }
+    if (!m_tools->tool())
+        return;
+    const int steps = wheelSteps(event, kTouchpadPixelsPerWidth);
     if (steps == 0)
         return;
     if (m_tools->tool() == Tool::Spotlight)
@@ -456,10 +492,30 @@ void CaptureOverlay::wheelEvent(QWheelEvent *event)
     m_propertyBar->focusSlider();
 }
 
+int CaptureOverlay::wheelSteps(const QWheelEvent *event, int touchpadPixels)
+{
+    // 惯性滚动是手指离开触摸板后系统补发的，不算用户的调整。
+    if (event->phase() == Qt::ScrollMomentum)
+        return 0;
+    // 触摸板的滑动带有滚动阶段，按滑动的像素计算；鼠标滚轮每格固定是 120。
+    const bool touchpad = event->phase() != Qt::NoScrollPhase;
+    int delta = touchpad ? event->pixelDelta().y() : event->angleDelta().y();
+    // 打开“自然滚动”时系统把方向反了过来，这里还原成手指和滚轮的实际方向：向上是增加，向下是减少。
+    if (event->inverted())
+        delta = -delta;
+    const int unit = touchpad ? touchpadPixels : QWheelEvent::DefaultDeltasPerStep;
+    m_wheelRemainder += delta;
+    const int steps = m_wheelRemainder / unit;
+    m_wheelRemainder -= steps * unit;
+    return steps;
+}
+
 void CaptureOverlay::keyPressEvent(QKeyEvent *event)
 {
     if (event->key() == Qt::Key_Shift && m_annotations.isDragging())
         updateAnnotations(m_annotations.setConstrained(true));
+    else if (event->key() == Qt::Key_Tab && !m_picker->target().isEmpty())
+        m_picker->toggleElements();
     else
         QWidget::keyPressEvent(event);
 }
@@ -482,20 +538,24 @@ QRect CaptureOverlay::toPixels(const QRect &rect) const
     return QRect(left, top, right - left, bottom - top);
 }
 
+QRect CaptureOverlay::onScreen(const QRect &rect) const
+{
+    return rect.translated(-geometry().topLeft()) & this->rect();
+}
+
 QString CaptureOverlay::sizeLabelText() const
 {
     const QSize size = m_long ? m_image.size() : toPixels(m_selector.rect()).size();
     return QStringLiteral("%1 × %2").arg(size.width()).arg(size.height());
 }
 
-// 尺寸标签放在选区左上角的上方，上方放不下时放进选区里。
-QRect CaptureOverlay::sizeLabelRect(const QString &text) const
+// 尺寸标签放在选区或预览框左上角的上方，上方放不下时放进里面。
+QRect CaptureOverlay::sizeLabelRect(const QRect &framed, const QString &text) const
 {
-    const QRect selection = m_selector.rect();
     const QSize size = QFontMetrics(m_labelFont).size(Qt::TextSingleLine, text) + kLabelPadding * 2;
-    QPoint topLeft(selection.x(), selection.y() - kLabelGap - size.height());
+    QPoint topLeft(framed.x(), framed.y() - kLabelGap - size.height());
     if (topLeft.y() < 0)
-        topLeft = selection.topLeft() + QPoint(kLabelGap, kLabelGap);
+        topLeft = framed.topLeft() + QPoint(kLabelGap, kLabelGap);
     topLeft.setX(std::min(topLeft.x(), width() - size.width()));
     return QRect(topLeft, size);
 }
@@ -506,7 +566,7 @@ QRect CaptureOverlay::decorationBounds() const
     if (!hasSelection())
         return {};
     return m_selector.rect().adjusted(-kHandleSize, -kHandleSize, kHandleSize, kHandleSize)
-        | sizeLabelRect(sizeLabelText());
+        | sizeLabelRect(m_selector.rect(), sizeLabelText());
 }
 
 void CaptureOverlay::updateCursor(const QPointF &windowPos)
@@ -652,6 +712,26 @@ void CaptureOverlay::updateAnnotations(const QRectF &area)
         m_editor->setGeometry(m_annotations.selectedText()->textRect().translated(imageOffset()));
         m_editor->setCaretColor(m_toDisplay.map(m_annotations.selected()->style().color));
     }
+}
+
+void CaptureOverlay::onPreviewChanged()
+{
+    const QRect frame = onScreen(m_picker->shown());
+    QRegion decoration;
+    if (!frame.isEmpty()) {
+        const QRect pixels = toPixels(onScreen(m_picker->framed()));
+        m_previewLabel = QStringLiteral("(%1, %2)  %3 × %4")
+                             .arg(pixels.x())
+                             .arg(pixels.y())
+                             .arg(pixels.width())
+                             .arg(pixels.height());
+        decoration = QRegion(frame) - frame.adjusted(kPreviewBorder, kPreviewBorder, -kPreviewBorder, -kPreviewBorder);
+        decoration |= sizeLabelRect(frame, m_previewLabel);
+    }
+    // 移动时每帧都会到这里。明暗没变的地方不重绘，框住整块屏幕时也跟得上刷新。
+    update((QRegion(m_previewFrame) ^ frame) | m_previewDecoration | decoration);
+    m_previewFrame = frame;
+    m_previewDecoration = decoration;
 }
 
 void CaptureOverlay::onSelectionUpdated()

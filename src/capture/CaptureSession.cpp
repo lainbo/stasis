@@ -2,6 +2,7 @@
 
 #include "capture/CaptureOverlay.h"
 #include "capture/ScrollCapture.h"
+#include "capture/TargetPicker.h"
 #include "capture/ToolState.h"
 #include "output/ImageOutput.h"
 #include "platform/Windowing.h"
@@ -15,10 +16,16 @@
 
 namespace stasis {
 
-CaptureSession::CaptureSession(const QList<platform::ScreenFrame> &frames, QObject *parent)
+CaptureSession::CaptureSession(const QList<platform::ScreenFrame> &frames, const QList<platform::ScreenWindow> &windows,
+                               QObject *parent)
     : QObject(parent)
     , m_tools(new ToolState(this))
 {
+    QList<QRect> screens;
+    for (const platform::ScreenFrame &frame : frames)
+        screens.append(frame.geometry);
+    m_picker = new TargetPicker(windows, screens, this);
+
     m_cancelAction = createAction(QStringLiteral(":/icons/close.svg"), tr("退出截图"), {Qt::Key_Escape});
     m_saveAction = createAction(QStringLiteral(":/icons/save.svg"), tr("保存"), {QKeySequence::Save});
     m_copyAction = createAction(QStringLiteral(":/icons/copy.svg"), tr("复制"),
@@ -70,7 +77,8 @@ CaptureSession::CaptureSession(const QList<platform::ScreenFrame> &frames, QObje
     m_scrollToolbarItems.insert(afterScroll, {m_horizontalAction});
     m_scrollToolbarItems.insert(afterScroll, {verticalAction});
     for (const platform::ScreenFrame &frame : frames) {
-        auto &overlay = m_overlays.emplace_back(std::make_unique<CaptureOverlay>(frame, toolbarItems, m_tools));
+        auto &overlay =
+            m_overlays.emplace_back(std::make_unique<CaptureOverlay>(frame, toolbarItems, m_tools, m_picker));
         CaptureOverlay *current = overlay.get();
         current->addAction(m_deleteAction);
         connect(current, &CaptureOverlay::selectionStarted, this, [this, current] {
@@ -99,8 +107,11 @@ void CaptureSession::start()
     const QPoint cursor = QCursor::pos();
     const auto it =
         std::ranges::find_if(m_overlays, [&](const auto &overlay) { return overlay->geometry().contains(cursor); });
-    if (it != m_overlays.end())
+    if (it != m_overlays.end()) {
         (*it)->activateWindow();
+        // 鼠标还没动就显示预览。
+        m_picker->pointAt(cursor);
+    }
 }
 
 QAction *CaptureSession::createAction(const QString &iconPath, const QString &text,
@@ -121,6 +132,7 @@ CaptureOverlay *CaptureSession::selectedOverlay() const
 void CaptureSession::updateActions()
 {
     const bool hasSelection = selectedOverlay() != nullptr;
+    m_picker->setEnabled(!hasSelection);
     m_saveAction->setEnabled(hasSelection);
     m_copyAction->setEnabled(hasSelection);
     m_deleteAction->setEnabled(hasSelection);
