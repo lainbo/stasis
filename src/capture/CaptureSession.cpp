@@ -7,6 +7,7 @@
 #include "capture/TargetPicker.h"
 #include "capture/ToolState.h"
 #include "output/ImageOutput.h"
+#include "platform/OutsideClicks.h"
 #include "platform/Windowing.h"
 
 #include <QAction>
@@ -82,9 +83,14 @@ CaptureSession::CaptureSession(const QList<platform::ScreenFrame> &frames, const
                     other->clearSelection();
             }
         });
+        current->setReselectCheck([this] {
+            const CaptureOverlay *selected = selectedOverlay();
+            return !selected || !selected->hasWork();
+        });
         connect(current, &CaptureOverlay::selectionChanged, this, &CaptureSession::updateActions);
         connect(current, &CaptureOverlay::confirmRequested, m_copyAction, &QAction::trigger);
         connect(current, &CaptureOverlay::pinRequested, m_pinAction, &QAction::trigger);
+        connect(current, &CaptureOverlay::backRequested, this, &CaptureSession::goBack);
         if (m_magnifier)
             m_magnifier->watch(current, frame);
     }
@@ -141,6 +147,32 @@ void CaptureSession::updateActions()
     m_pinAction->setEnabled(hasSelection);
 }
 
+void CaptureSession::goBack(const QPoint &pos)
+{
+    CaptureOverlay *overlay = selectedOverlay();
+    if (!overlay) {
+        finish();
+        return;
+    }
+    m_scrollAction->setChecked(false);
+    if (overlay->hasWork())
+        return;
+    closeTool();
+    overlay->clearSelection();
+    if (m_scroll) {
+        // 长截图时收起了其他屏幕的窗口。
+        start();
+        m_scroll.reset();
+    }
+    m_picker->pointAt(pos);
+}
+
+void CaptureSession::closeTool()
+{
+    if (m_tools->tool())
+        m_tools->action(*m_tools->tool())->setChecked(false);
+}
+
 void CaptureSession::setScrolling(bool scrolling)
 {
     CaptureOverlay *overlay = selectedOverlay();
@@ -152,12 +184,18 @@ void CaptureSession::setScrolling(bool scrolling)
         overlay->activateWindow();
         return;
     }
-    if (m_tools->tool())
-        m_tools->action(*m_tools->tool())->setChecked(false);
+    closeTool();
     if (!m_scroll) {
         m_scroll = std::make_unique<ScrollCapture>(overlay->geometry(), overlay->selection(), overlay->imageScale(),
+                                                   m_horizontalAction->isChecked() ? Qt::Horizontal : Qt::Vertical,
                                                    m_scrollToolbarItems);
         connect(m_scroll.get(), &ScrollCapture::pinRequested, m_pinAction, &QAction::trigger);
+        connect(m_scroll.get(), &ScrollCapture::backRequested, this, [this](const QPoint &pos) {
+            // 滚动时右键点的是下面的程序，它可能在前台，还会弹出自己的菜单。
+            platform::activateApp();
+            goBack(pos);
+            platform::closeOutsideMenus();
+        });
     }
     m_scroll->start();
     for (const auto &other : m_overlays)

@@ -11,7 +11,7 @@
 #include "capture/PropertyBar.h"
 #include "capture/Tools.h"
 #include "platform/FontNames.h"
-#include "platform/MiddleClicks.h"
+#include "platform/OutsideClicks.h"
 #include "platform/ScreenCapture.h"
 #include "platform/WindowDetection.h"
 #include "platform/Windowing.h"
@@ -78,6 +78,10 @@ constexpr QRect kSelection(100, 80, 500, 300);
 QSet<const QWidget *> preparedWindows;
 bool previousAppRestored = false;
 bool keyboardReleased = false;
+// 有没有让本程序成为前台程序。
+bool appActivated = false;
+// 有没有关闭其他程序弹出的菜单。
+bool outsideMenusClosed = false;
 int cursorRefreshes = 0;
 
 // 长截图时正在进行的连续截取。
@@ -103,30 +107,30 @@ struct FakeStream : platform::ScreenStream {
     std::function<void(const QString &)> onError;
 };
 
-// 正在监听其他程序窗口上的鼠标中键。
-struct FakeMiddleClicks : platform::MiddleClickWatcher {
-    static inline FakeMiddleClicks *current = nullptr;
+// 正在监听其他程序窗口上的鼠标中键和右键。
+struct FakeOutsideClicks : platform::OutsideClickWatcher {
+    static inline FakeOutsideClicks *current = nullptr;
 
-    explicit FakeMiddleClicks(std::function<void(const QPoint &)> onPress)
+    explicit FakeOutsideClicks(std::function<void(Qt::MouseButton, const QPoint &)> onPress)
         : onPress(std::move(onPress))
     {
         current = this;
     }
-    ~FakeMiddleClicks() override
+    ~FakeOutsideClicks() override
     {
         if (current == this)
             current = nullptr;
     }
 
-    // 在屏幕上的 pos 按下中键。回调里可能停止监听，先留一份。
-    static void press(const QPoint &pos)
+    // 在屏幕上的 pos 按下 button。回调里可能停止监听，先留一份。
+    static void press(Qt::MouseButton button, const QPoint &pos)
     {
         QVERIFY(current);
         const auto call = current->onPress;
-        call(pos);
+        call(button, pos);
     }
 
-    std::function<void(const QPoint &)> onPress;
+    std::function<void(Qt::MouseButton, const QPoint &)> onPress;
 };
 
 // 其他程序的界面元素。程序什么时候回答由测试决定。
@@ -191,6 +195,7 @@ void preparePopupWindow(QWidget *popup)
 
 void activateApp()
 {
+    appActivated = true;
 }
 
 void restorePreviousApp()
@@ -203,15 +208,25 @@ void refreshCursor()
     ++cursorRefreshes;
 }
 
+void moveCursor(const QPoint &pos)
+{
+    QCursor::setPos(pos);
+}
+
 std::unique_ptr<ScreenStream> startScreenStream(const QRect &area, std::function<void(const QImage &)> onFrame,
                                                 std::function<void(const QString &)> onError)
 {
     return std::make_unique<FakeStream>(area, std::move(onFrame), std::move(onError));
 }
 
-std::unique_ptr<MiddleClickWatcher> watchMiddleClicks(std::function<void(const QPoint &)> onPress)
+std::unique_ptr<OutsideClickWatcher> watchOutsideClicks(std::function<void(Qt::MouseButton, const QPoint &)> onPress)
 {
-    return std::make_unique<FakeMiddleClicks>(std::move(onPress));
+    return std::make_unique<FakeOutsideClicks>(std::move(onPress));
+}
+
+void closeOutsideMenus()
+{
+    outsideMenusClosed = true;
 }
 
 std::unique_ptr<ElementFinder> createElementFinder()
@@ -236,7 +251,7 @@ QString localizedFontFamily(const QString &family)
 
 namespace {
 
-// 记录两件事：没有先设置层级就显示的窗口，以及截图窗口重绘过的范围。
+// 记录两件事：没有先设置层级就显示的窗口，以及截图窗口连同里面的控件重绘过的范围。
 class WindowMonitor : public QObject {
 public:
     QStringList unprepared;
@@ -479,7 +494,16 @@ private slots:
     void windowCannotBeResized();
     void toolbarStaysVisible_data();
     void toolbarStaysVisible();
-    void otherMouseButtons();
+    void rightClickGoesBack();
+    void rightClickKeepsAnnotations();
+    void reselectingKeepsAnnotations();
+    void outsideClickExtendsSelection_data();
+    void outsideClickExtendsSelection();
+    void outsideClickIsNotADrag();
+    void rightClickLeavesLongCapture();
+    void rightClickLeavesScrolling_data();
+    void rightClickLeavesScrolling();
+    void rightClickKeepsLongImage();
     void doubleClickCopies();
     void everyVariantCanBeDrawnAndEdited_data();
     void everyVariantCanBeDrawnAndEdited();
@@ -591,6 +615,17 @@ private slots:
     void colorCanBeCopied();
     void coordinatesCanBeRelative();
     void magnifierCanBeTurnedOff();
+    void keysMoveMouse_data();
+    void keysMoveMouse();
+    void heldKeysKeepMoving();
+    void keysStopAtScreenEdges();
+    void keysAdjustSelection();
+    void keysAdjustAnnotations_data();
+    void keysAdjustAnnotations();
+    void keysMoveSelectedText();
+    void keysLeaveInputsAlone();
+    void keysAdjustPins();
+    void keysAdjustLongCapture();
     void longCaptureJoinsPage_data();
     void longCaptureJoinsPage();
     void longCaptureSkipsFixedParts();
@@ -732,6 +767,12 @@ private:
     QWidget *magnifier(const CaptureOverlay *overlay) const;
     // 放大镜里现在显示的一行字，name 是 coordinates 或 color。
     QString magnifierText(const QString &name) const;
+    // 把真实的鼠标指针放到 widget 的 pos，按住左键。之后可以用按键移动它。
+    void pressMouse(QWidget *widget, const QPoint &pos, Qt::KeyboardModifiers modifiers = {}) const;
+    // 在指针现在的位置松开。
+    void releaseMouse(QWidget *widget) const;
+    // 按 count 次 key，交给 widget 所在的窗口。
+    void tapKey(QWidget *widget, Qt::Key key, int count = 1, Qt::KeyboardModifiers modifiers = {}) const;
     // 不等目标稳定，跳到预览框过渡动画的 time 毫秒处，默认直接到最后。
     void skipMotion(int time = INT_MAX) const;
     // 截图窗口里现在没有压暗的范围，也就是预览框框住的内容，单位是逻辑像素。只用于白色画面。
@@ -1017,25 +1058,368 @@ void CaptureTest::toolbarStaysVisible()
     QCOMPARE(!changedPixels(expected, screen.copy(labelInside)).isEmpty(), inside);
 }
 
-void CaptureTest::otherMouseButtons()
+void CaptureTest::rightClickGoesBack()
 {
-    QVERIFY(openTool(toolSpecs().first()));
-    const QPoint point = kSelection.center();
-    // 右键没有任何操作：选区、标注和打开的工具都保持原样，也不退出截图。
-    drag(m_overlay, point, point + QPoint(100, 50));
-    QSignalSpy finished(m_session.get(), &CaptureSession::finished);
-    const QImage before = shown();
-    for (const QPoint &pos : {point, QPoint(20, 20)}) {
-        QTest::mouseClick(m_overlay, Qt::RightButton, {}, pos);
-        QCOMPARE(shown(), before);
-    }
-    QCOMPARE(finished.count(), 0);
+    constexpr QRect window(300, 200, 300, 200);
+    const platform::ScreenFrame frame = gradientFrame();
+    const auto openPicking = [&] {
+        open({frame, plainFrame({kScreenSize.width(), 0})}, {{window, 0}});
+        hover(m_overlay, {400, 300});
+    };
+    const auto isPicking = [this] {
+        return m_overlay->isVisible() && !m_overlay->hasSelection() && !toolbar()->isVisible()
+            && !propertyBar()->isVisible() && magnifier(m_overlay);
+    };
+    const auto rightClick = [](QWidget *widget, const QPoint &pos) {
+        QTest::mouseClick(widget, Qt::RightButton, {}, pos);
+    };
 
-    // 还没有选区时也一样。
-    open({plainFrame()});
-    QSignalSpy finishedWithoutSelection(m_session.get(), &CaptureSession::finished);
-    QTest::mouseClick(m_overlay, Qt::RightButton, {}, point);
-    QCOMPARE(finishedWithoutSelection.count(), 0);
+    // 点选了识别出的窗口，右键回到识别，马上又能看到鼠标下面的窗口；再按一次退出截图。
+    openPicking();
+    QSignalSpy finished(m_session.get(), &CaptureSession::finished);
+    skipMotion();
+    const QImage picking = shown();
+    QTest::mouseClick(m_overlay, Qt::LeftButton, {}, {400, 300});
+    QCOMPARE(m_overlay->selection(), window);
+    rightClick(m_overlay, {400, 300});
+    QVERIFY(isPicking());
+    QCOMPARE(m_overlay->cursor().shape(), Qt::CrossCursor);
+    skipMotion();
+    QCOMPARE(difference(shown(), picking), "");
+    QCOMPARE(finished.count(), 0);
+    rightClick(m_overlay, {400, 300});
+    QCOMPARE(finished.count(), 1);
+    QVERIFY(!m_overlay->isVisible());
+
+    // 手动框选的区域也一样，在选区外面或者另一块屏幕上按也可以，打开的工具一起收起。
+    for (const bool onOther : {false, true}) {
+        openPicking();
+        drag(m_overlay, {100, 80}, {600, 380});
+        QVERIFY(openTool(toolSpec(Tool::Rectangle)));
+        rightClick(onOther ? secondOverlay() : m_overlay, {20, 20});
+        if (onOther)
+            hover(m_overlay, {20, 20});
+        QVERIFY(isPicking());
+        drag(m_overlay, {100, 80}, {600, 380});
+        QVERIFY(!propertyBar()->isVisible());
+    }
+
+    // 工具栏和二级菜单上的右键没有操作。
+    QVERIFY(openTool(toolSpecs().first()));
+    const QImage before = exported();
+    for (QWidget *panel : QList<QWidget *>{toolbar(), propertyBar(), toolbar()->findChild<QToolButton *>()})
+        rightClick(panel, {3, 3});
+    QCOMPARE(exported(), before);
+    QVERIFY(m_overlay->hasSelection() && propertyBar()->isVisible());
+
+    // 按着左键框选到一半时按右键，放弃这个选区，再松开左键也不会留下什么。
+    openPicking();
+    QTest::mousePress(m_overlay, Qt::LeftButton, {}, {100, 80});
+    QTest::mouseMove(m_overlay, {250, 180});
+    QVERIFY(m_overlay->hasSelection());
+    rightClick(m_overlay, {250, 180});
+    QTest::mouseRelease(m_overlay, Qt::LeftButton, {}, {250, 180});
+    QVERIFY(isPicking());
+}
+
+// 标注可能画了很久，不小心按到右键不能丢。
+void CaptureTest::rightClickKeepsAnnotations()
+{
+    open({gradientFrame(), plainFrame({kScreenSize.width(), 0})});
+    drag(m_overlay, kSelection.topLeft(), kSelection.topLeft() + QPoint(kSelection.width(), kSelection.height()));
+    QSignalSpy finished(m_session.get(), &CaptureSession::finished);
+    const auto rightClickEverywhere = [this] {
+        for (const QPoint &pos : {QPoint(250, 200), kSelection.center(), QPoint(20, 20)})
+            QTest::mouseClick(m_overlay, Qt::RightButton, {}, pos);
+        QTest::mouseClick(secondOverlay(), Qt::RightButton, {}, {20, 20});
+    };
+    openShape(Tool::Rectangle, kFilled);
+    drag(m_overlay, {200, 150}, {300, 250});
+    const QImage drawn = exported();
+    rightClickEverywhere();
+    QCOMPARE(m_overlay->selection(), kSelection);
+    QVERIFY(propertyBar()->isVisible());
+    QCOMPARE(difference(exported(), drawn), "");
+
+    // 画到一半时按了右键，接着画，结果和没有按过一样。
+    QTest::keyClick(m_overlay, Qt::Key_Backspace);
+    QTest::mousePress(m_overlay, Qt::LeftButton, {}, {200, 150});
+    QTest::mouseMove(m_overlay, {240, 200});
+    QTest::mouseClick(m_overlay, Qt::RightButton, {}, {240, 200});
+    QTest::mouseMove(m_overlay, {300, 250});
+    QTest::mouseRelease(m_overlay, Qt::LeftButton, {}, {300, 250});
+    QCOMPARE(difference(exported(), drawn), "");
+
+    // 正在写的文字也一样，之后接着写。
+    QTest::keyClick(m_overlay, Qt::Key_Backspace);
+    clickAndType({400, 200}, "文");
+    rightClickEverywhere();
+    QVERIFY(textEditor());
+    typeText("字");
+    QCOMPARE(textEditor()->toPlainText(), "文字");
+
+    // 标注都删掉以后，又可以用右键后退。
+    QTest::keyClick(textEditor(), Qt::Key_Escape);
+    QTest::keyClick(m_overlay, Qt::Key_Backspace);
+    QTest::mouseClick(m_overlay, Qt::RightButton, {}, {250, 200});
+    QVERIFY(!m_overlay->hasSelection());
+    QCOMPARE(finished.count(), 0);
+}
+
+// 收起工具后在选区外按左键本来是重新框选，有标注时不能因此丢掉它们。
+void CaptureTest::reselectingKeepsAnnotations()
+{
+    open({gradientFrame(), plainFrame({kScreenSize.width(), 0})});
+    drag(m_overlay, kSelection.topLeft(), kSelection.topLeft() + QPoint(kSelection.width(), kSelection.height()));
+    openShape(Tool::Rectangle, kFilled);
+    drag(m_overlay, {200, 150}, {300, 250});
+    closeTool();
+    const QImage drawn = exported();
+    // 在另一块屏幕上点一下也没有作用，指针不提示可以框选。
+    hover(secondOverlay(), {20, 20});
+    QCOMPARE(secondOverlay()->cursor().shape(), Qt::ArrowCursor);
+    QTest::mouseClick(secondOverlay(), Qt::LeftButton, {}, {20, 20});
+    for (CaptureOverlay *overlay : {m_overlay, secondOverlay()}) {
+        drag(overlay, {20, 20}, {60, 50});
+        QCOMPARE(m_overlay->selection(), kSelection);
+        QVERIFY(!secondOverlay()->hasSelection());
+        QCOMPARE(difference(exported(), drawn), "");
+    }
+    // 选区仍然可以移动和调整。
+    drag(m_overlay, {550, 330}, {560, 330});
+    QCOMPARE(m_overlay->selection(), kSelection.translated(10, 0));
+    drag(m_overlay, {110, 80}, {100, 80});
+    QCOMPARE(m_overlay->selection(), kSelection.adjusted(0, 0, 10, 0));
+
+    // 标注删掉以后又可以重新框选。
+    QTest::mouseClick(m_overlay, Qt::LeftButton, {}, {250, 200});
+    QTest::keyClick(m_overlay, Qt::Key_Backspace);
+    hover(m_overlay, {20, 20});
+    QCOMPARE(m_overlay->cursor().shape(), Qt::CrossCursor);
+    drag(m_overlay, {20, 20}, {60, 50});
+    QCOMPARE(m_overlay->selection(), QRect(20, 20, 40, 30));
+    drag(secondOverlay(), {30, 30}, {90, 80});
+    QCOMPARE(secondOverlay()->selection(), QRect(30, 30, 60, 50));
+    QVERIFY(!m_overlay->hasSelection());
+}
+
+void CaptureTest::outsideClickExtendsSelection_data()
+{
+    QTest::addColumn<QPoint>("pos");
+    QTest::addColumn<QRect>("extended");
+    // 点到的像素也在选区里。只有一个方向在外面时，另一个方向不变。
+    QTest::newRow("右") << QPoint(700, 200) << QRect(QPoint(100, 80), QPoint(700, 379));
+    QTest::newRow("左") << QPoint(30, 200) << QRect(QPoint(30, 80), QPoint(599, 379));
+    QTest::newRow("上") << QPoint(300, 20) << QRect(QPoint(100, 20), QPoint(599, 379));
+    QTest::newRow("下") << QPoint(300, 500) << QRect(QPoint(100, 80), QPoint(599, 500));
+    QTest::newRow("右下") << QPoint(700, 500) << QRect(QPoint(100, 80), QPoint(700, 500));
+    QTest::newRow("左上") << QPoint(30, 20) << QRect(QPoint(30, 20), QPoint(599, 379));
+    QTest::newRow("屏幕右边缘") << QPoint(799, 200) << QRect(QPoint(100, 80), QPoint(799, 379));
+    // QTest 把 (0, 0) 当成没有指定位置。
+    QTest::newRow("屏幕左边缘") << QPoint(0, 1) << QRect(QPoint(0, 1), QPoint(599, 379));
+}
+
+void CaptureTest::outsideClickExtendsSelection()
+{
+    QFETCH(QPoint, pos);
+    QFETCH(QRect, extended);
+    const platform::ScreenFrame frame = gradientFrame();
+    const auto original = [&](const QRect &rect) {
+        return frame.image.copy(QRect(rect.topLeft() * kScale, rect.size() * kScale));
+    };
+    openWithSelection(frame);
+    QVERIFY(repaintsEverythingChangedBy([&] { QTest::mouseClick(m_overlay, Qt::LeftButton, {}, pos); }));
+    QCOMPARE(m_overlay->selection(), extended);
+    QCOMPARE(difference(exported(), original(extended)), "");
+
+    // 有标注时也可以延长，标注留在原来的内容上。
+    openWithSelection(frame);
+    openShape(Tool::Rectangle, kFilled);
+    drag(m_overlay, {200, 150}, {300, 250});
+    closeTool();
+    const QImage drawn = exported();
+    hover(m_overlay, pos);
+    QCOMPARE(m_overlay->cursor().shape(), Qt::CrossCursor);
+    QTest::mouseClick(m_overlay, Qt::LeftButton, {}, pos);
+    QCOMPARE(m_overlay->selection(), extended);
+    const QPoint offset = kSelection.topLeft() - extended.topLeft();
+    QCOMPARE(difference(exported().copy(QRect(offset * kScale, drawn.size())), drawn), "");
+}
+
+// 在选区外按下以后，松开才知道是点击还是拖动。
+void CaptureTest::outsideClickIsNotADrag()
+{
+    openWithSelection();
+    // 按下时选区不变，手抖了几个像素仍然是点击。
+    QTest::mousePress(m_overlay, Qt::LeftButton, {}, {700, 200});
+    QCOMPARE(m_overlay->selection(), kSelection);
+    QTest::mouseMove(m_overlay, {702, 201});
+    QCOMPARE(m_overlay->selection(), kSelection);
+    QTest::mouseRelease(m_overlay, Qt::LeftButton, {}, {702, 201});
+    const QRect extended(QPoint(100, 80), QPoint(702, 379));
+    QCOMPARE(m_overlay->selection(), extended);
+
+    // 拖动是从按下的地方重新框选。用按键只移动了 1 像素也是拖动。
+    drag(m_overlay, {20, 420}, {90, 500});
+    QCOMPARE(m_overlay->selection(), QRect(20, 420, 70, 80));
+    pressMouse(m_overlay, {300, 100});
+    tapKey(m_overlay, Qt::Key_D, 2);
+    tapKey(m_overlay, Qt::Key_S);
+    releaseMouse(m_overlay);
+    QCOMPARE(m_overlay->selection(), QRect(300, 100, 2, 1));
+
+    // 按着左键时用右键放弃了选区，松开左键不会再选中什么。
+    openWithSelection();
+    QTest::mousePress(m_overlay, Qt::LeftButton, {}, {700, 200});
+    QTest::mouseClick(m_overlay, Qt::RightButton, {}, {700, 200});
+    QTest::mouseRelease(m_overlay, Qt::LeftButton, {}, {700, 200});
+    QVERIFY(!m_overlay->hasSelection());
+
+    // 选了工具时，在选区外点击仍然属于工具。
+    openWithSelection();
+    QVERIFY(openTool(toolSpec(Tool::Rectangle)));
+    QTest::mouseClick(m_overlay, Qt::LeftButton, {}, {700, 200});
+    QCOMPARE(m_overlay->selection(), kSelection);
+}
+
+void CaptureTest::rightClickLeavesLongCapture()
+{
+    ScrollingPage page({5000, 5000});
+    startLongCapture(page);
+    const QImage frozen = page.screen().copy(QRect(kSelection.topLeft() * kScale, kSelection.size() * kScale));
+    clickButton(scrollToolbar(), "横向");
+    page.sendFrame();
+    QCOMPARE(stoppedLongCapture().size(), QSize(1000, 600));
+
+    // 还没有滚动过，没有东西会丢。回到识别时，显示的是原来定格的画面，长图和缩略图都收起。
+    QTest::mouseClick(m_overlay, Qt::RightButton, {}, kSelection.center());
+    QVERIFY(!m_overlay->hasSelection());
+    QVERIFY(!m_overlay->findChild<QWidget *>("scrollPreview")->isVisible());
+    drag(m_overlay, kSelection.topLeft(), kSelection.topLeft() + QPoint(kSelection.width(), kSelection.height()));
+    QCOMPARE(difference(exported(), frozen), "");
+    // 选区又可以调整了。
+    drag(m_overlay, kSelection.center(), kSelection.center() + QPoint(50, 0));
+    QCOMPARE(m_overlay->selection(), kSelection.translated(50, 0));
+
+    // 可以重新开始长截图，只有新的内容，滚动方向沿用刚才选的。
+    clickButton(toolbar(), "长截图");
+    QVERIFY(QTest::qWaitForWindowActive(scrollToolbar()));
+    page.sendFrame();
+    page.scrollTo({200, 0});
+    const QImage image = stoppedLongCapture();
+    QCOMPARE(image.size(), QSize(1200, 600));
+    QCOMPARE(difference(image, page.content(page.visible(kSelection.translated(50, 0), {}).adjusted(0, 0, 200, 0))),
+             "");
+}
+
+void CaptureTest::rightClickLeavesScrolling_data()
+{
+    QTest::addColumn<bool>("stopped");
+    QTest::newRow("正在滚动") << false;
+    QTest::newRow("停下来以后") << true;
+}
+
+void CaptureTest::rightClickLeavesScrolling()
+{
+    QFETCH(bool, stopped);
+    constexpr QRect window(300, 200, 300, 200);
+    ScrollingPage page;
+    open({{QRect({}, kScreenSize), page.screen()}, plainFrame({kScreenSize.width(), 0})}, {{window, 0}});
+    QSignalSpy finished(m_session.get(), &CaptureSession::finished);
+    QCursor::setPos(400, 300);
+    QCoreApplication::processEvents();
+    hover(m_overlay, {400, 300});
+    skipMotion();
+    const QImage picking = shown();
+    drag(m_overlay, {100, 80}, {600, 380});
+    clickButton(toolbar(), "长截图");
+    QVERIFY(QTest::qWaitForWindowActive(scrollToolbar()));
+    QVERIFY(!secondOverlay()->isVisible());
+    page.sendFrame();
+    outsideMenusClosed = false;
+    // 滚动时点击落在下面的程序上。在别的屏幕上点右键和截图无关。
+    FakeOutsideClicks::press(Qt::RightButton, {kScreenSize.width() + 10, 200});
+    QVERIFY(scrollToolbar());
+    if (stopped) {
+        clickButton(scrollToolbar(), "长截图");
+        QTest::mouseClick(m_overlay, Qt::RightButton, {}, {400, 300});
+    } else {
+        FakeOutsideClicks::press(Qt::RightButton, {400, 300});
+        // 截图窗口出现时右键还按着，松开不能再算一次后退。
+        QTest::mouseRelease(m_overlay, Qt::RightButton, {}, {400, 300});
+    }
+
+    // 回到识别窗口的阶段，每块屏幕都能识别，截图界面重新接收键盘输入。
+    QCOMPARE(finished.count(), 0);
+    // 下面的程序弹出的菜单要关掉。
+    QCOMPARE(outsideMenusClosed, !stopped);
+    QVERIFY(!scrollToolbar());
+    QVERIFY(!FakeOutsideClicks::current);
+    QVERIFY(!FakeStream::current);
+    QVERIFY(m_overlay->isVisible() && !m_overlay->hasSelection() && !toolbar()->isVisible());
+    QVERIFY(secondOverlay()->isVisible());
+    QVERIFY(QTest::qWaitForWindowActive(m_overlay));
+    skipMotion();
+    QCOMPARE(difference(shown(), picking), "");
+
+    // 可以重新框选，长截图的按钮没有停在按下的样子，再开始时是新的一张。
+    drag(m_overlay, kSelection.topLeft(), kSelection.topLeft() + QPoint(kSelection.width(), kSelection.height()));
+    clickButton(toolbar(), "长截图");
+    QVERIFY(QTest::qWaitForWindowActive(scrollToolbar()));
+    page.sendFrame();
+    QCOMPARE(stoppedLongCapture().size(), kSelection.size() * kScale);
+    // 很快地连按两下，先退回，再退出。Qt 把第二次按下报告为双击。
+    QTest::mouseClick(m_overlay, Qt::RightButton, {}, {400, 300});
+    QCOMPARE(finished.count(), 0);
+    QTest::mouseDClick(m_overlay, Qt::RightButton, {}, {400, 300});
+    QTest::mouseRelease(m_overlay, Qt::RightButton, {}, {400, 300});
+    QCOMPARE(finished.count(), 1);
+}
+
+// 长图可能滚了很久，按右键只停下来，不丢掉它。
+void CaptureTest::rightClickKeepsLongImage()
+{
+    ScrollingPage page;
+    startLongCapture(page);
+    page.scrollTo({0, 300});
+    const QImage expected = page.content(page.visible(kSelection, {}).adjusted(0, 0, 0, 300));
+    QSignalSpy finished(m_session.get(), &CaptureSession::finished);
+    const auto rightClickPage = [this] {
+        appActivated = false;
+        outsideMenusClosed = false;
+        FakeOutsideClicks::press(Qt::RightButton, {300, 200});
+        QTest::mouseRelease(m_overlay, Qt::RightButton, {}, {300, 200});
+        // 点的是下面的程序，要重新成为前台程序，关掉它弹出的菜单。
+        QVERIFY(appActivated && outsideMenusClosed);
+        QVERIFY(!scrollToolbar());
+        QVERIFY(QTest::qWaitForWindowActive(m_overlay));
+        QCOMPARE(m_overlay->selection(), kSelection);
+    };
+    rightClickPage();
+    QCOMPARE(difference(exported(), expected), "");
+    // 停下来以后按右键没有作用。
+    QTest::mouseClick(m_overlay, Qt::RightButton, {}, {300, 200});
+    QCOMPARE(difference(exported(), expected), "");
+    // 可以接着滚动。
+    clickButton(toolbar(), "长截图");
+    QVERIFY(QTest::qWaitForWindowActive(scrollToolbar()));
+    page.scrollTo({0, 500});
+    rightClickPage();
+    QCOMPARE(exported().size(), expected.size() + QSize(0, 200));
+
+    // 画好标注以后才开始长截图，还没有滚动时也只是停下来，标注还在。
+    ScrollingPage other;
+    open({{QRect({}, kScreenSize), other.screen()}});
+    drag(m_overlay, kSelection.topLeft(), kSelection.topLeft() + QPoint(kSelection.width(), kSelection.height()));
+    openShape(Tool::Rectangle, kFilled);
+    drag(m_overlay, {200, 150}, {300, 250});
+    const QImage drawn = exported();
+    clickButton(toolbar(), "长截图");
+    QVERIFY(QTest::qWaitForWindowActive(scrollToolbar()));
+    other.sendFrame();
+    rightClickPage();
+    QCOMPARE(difference(exported(), drawn), "");
+    QCOMPARE(finished.count(), 0);
 }
 
 void CaptureTest::doubleClickCopies()
@@ -3936,20 +4320,17 @@ void CaptureTest::composingTextIsShown()
 
 void CaptureTest::textEditingEndsWithSelection()
 {
-    // 在另一块屏幕上重新框选，正在编辑的文字和选区一起清除。
+    // 在另一块屏幕上框选，不会清除正在编辑的文字。
     open({plainFrame(), plainFrame({kScreenSize.width(), 0})});
     drag(m_overlay, kSelection.topLeft(), kSelection.bottomRight());
-    clickAndType({200, 200}, "清除");
+    clickAndType({200, 200}, "保留");
     closeTool();
     QTest::mouseClick(m_overlay, Qt::LeftButton, {}, {210, 200});
     QTest::mouseClick(m_overlay, Qt::LeftButton, {}, {210, 200});
     QVERIFY(textEditor());
-    for (QWidget *window : QApplication::topLevelWidgets()) {
-        if (auto *overlay = qobject_cast<CaptureOverlay *>(window); overlay && overlay != m_overlay)
-            drag(overlay, {100, 80}, {400, 300});
-    }
-    QVERIFY(!textEditor());
-    QVERIFY(!m_overlay->hasSelection());
+    drag(secondOverlay(), {100, 80}, {400, 300});
+    QCOMPARE(textEditor()->toPlainText(), "保留");
+    QVERIFY(m_overlay->hasSelection());
 
     // 正在编辑时关闭截图界面。
     openWithSelection();
@@ -4130,11 +4511,11 @@ void CaptureTest::previewCanBeSelected()
     QTest::keyClick(m_overlay, Qt::Key_Tab);
     QCOMPARE(m_overlay->selection(), adjusted);
 
-    // 在选区外面点一下，取消选区，重新预览。
+    // 放弃选区以后重新预览。
     open({plainFrame()}, kWindows);
     QTest::mouseClick(m_overlay, Qt::LeftButton, {}, {400, 300});
     QCOMPARE(m_overlay->selection(), kFrontWindow);
-    QTest::mouseClick(m_overlay, Qt::LeftButton, {}, {150, 150});
+    QTest::mouseClick(m_overlay, Qt::RightButton, {}, {150, 150});
     QVERIFY(!m_overlay->hasSelection());
     QCOMPARE(brightArea(), kVisibleBackWindow);
     // 窗口有一部分在屏幕外面，只选中屏幕上的部分。
@@ -4715,6 +5096,306 @@ void CaptureTest::magnifierCanBeTurnedOff()
     // 其他操作照常。
     drag(m_overlay, {100, 80}, {400, 300});
     QCOMPARE(exported().size(), QSize(300, 220) * kScale);
+}
+
+void CaptureTest::pressMouse(QWidget *widget, const QPoint &pos, Qt::KeyboardModifiers modifiers) const
+{
+    QCursor::setPos(widget->mapToGlobal(pos));
+    // 离屏模式会为此发送一次移动。
+    QCoreApplication::processEvents();
+    // 和系统一样从窗口发送，程序才知道鼠标按着。
+    QTest::mousePress(widget->window()->windowHandle(), Qt::LeftButton, modifiers,
+                      widget->mapTo(widget->window(), pos));
+}
+
+void CaptureTest::releaseMouse(QWidget *widget) const
+{
+    QWindow *window = widget->window()->windowHandle();
+    QTest::mouseRelease(window, Qt::LeftButton, {}, window->mapFromGlobal(QCursor::pos()));
+}
+
+void CaptureTest::tapKey(QWidget *widget, Qt::Key key, int count, Qt::KeyboardModifiers modifiers) const
+{
+    for (int i = 0; i < count; ++i)
+        QTest::keyClick(widget->window()->windowHandle(), key, modifiers);
+}
+
+void CaptureTest::keysMoveMouse_data()
+{
+    QTest::addColumn<Qt::Key>("key");
+    QTest::addColumn<QPoint>("offset");
+    QTest::newRow("W") << Qt::Key_W << QPoint(0, -1);
+    QTest::newRow("A") << Qt::Key_A << QPoint(-1, 0);
+    QTest::newRow("S") << Qt::Key_S << QPoint(0, 1);
+    QTest::newRow("D") << Qt::Key_D << QPoint(1, 0);
+    QTest::newRow("上") << Qt::Key_Up << QPoint(0, -1);
+    QTest::newRow("左") << Qt::Key_Left << QPoint(-1, 0);
+    QTest::newRow("下") << Qt::Key_Down << QPoint(0, 1);
+    QTest::newRow("右") << Qt::Key_Right << QPoint(1, 0);
+}
+
+void CaptureTest::keysMoveMouse()
+{
+    QFETCH(Qt::Key, key);
+    QFETCH(QPoint, offset);
+    constexpr QPoint start(400, 300);
+    QCursor::setPos(start);
+    open({plainFrame()});
+    // 每按一下移动 1 像素，放大镜和预览马上跟上。
+    for (int i = 1; i <= 3; ++i) {
+        tapKey(m_overlay, key);
+        const QPoint pos = start + offset * i;
+        QCOMPARE(QCursor::pos(), pos);
+        QCOMPARE(magnifierText("coordinates"), QString("(%1, %2)").arg(pos.x() * kScale).arg(pos.y() * kScale));
+    }
+    // 和 ⌘ 等修饰键一起按时是快捷键，不移动鼠标。
+    tapKey(m_overlay, key, 1, Qt::ControlModifier);
+    QCOMPARE(QCursor::pos(), start + offset * 3);
+}
+
+void CaptureTest::heldKeysKeepMoving()
+{
+    constexpr QPoint start(100, 100);
+    QCursor::setPos(start);
+    open({plainFrame()});
+    QWindow *window = m_overlay->windowHandle();
+    const auto moved = [&] { return QCursor::pos() - start; };
+
+    // 按住时先移动 1 像素，过一会再连续移动，每次 1 像素。系统自动重复的按键不算。
+    QTest::keyPress(window, Qt::Key_D);
+    QKeyEvent repeated(QEvent::KeyPress, Qt::Key_D, Qt::NoModifier, "d", true);
+    QApplication::sendEvent(m_overlay, &repeated);
+    QCOMPARE(moved(), QPoint(1, 0));
+    QTRY_VERIFY(moved().x() > 20);
+    QCOMPARE(moved().y(), 0);
+    // 再按住一个方向键就斜着走，相反的两个键抵消。
+    QTest::keyPress(window, Qt::Key_S);
+    QTRY_VERIFY(moved().y() > 10);
+    QTest::keyPress(window, Qt::Key_Left);
+    const int x = moved().x();
+    const int y = moved().y();
+    QTRY_VERIFY(moved().y() > y + 10);
+    QCOMPARE(moved().x(), x);
+    // 松开后停下。
+    for (const Qt::Key key : {Qt::Key_D, Qt::Key_S, Qt::Key_Left})
+        QTest::keyRelease(window, key);
+    const QPoint stopped = moved();
+    QTest::qWait(350);
+    QCOMPARE(moved(), stopped);
+
+    // 按住时按下 ⌘，系统不再通知松开，这时也要停下。
+    QTest::keyPress(window, Qt::Key_D);
+    QTest::keyPress(window, Qt::Key_Control, Qt::ControlModifier);
+    const QPoint interrupted = moved();
+    QTest::qWait(350);
+    QCOMPARE(moved(), interrupted);
+    // 截图界面关闭以后也一样。
+    QTest::keyPress(window, Qt::Key_D);
+    QTest::keyClick(window, Qt::Key_Escape);
+    const QPoint closed = moved();
+    QTest::qWait(350);
+    QCOMPARE(moved(), closed);
+}
+
+void CaptureTest::keysStopAtScreenEdges()
+{
+    QCursor::setPos(kScreenSize.width() - 2, 1);
+    open({plainFrame()});
+    tapKey(m_overlay, Qt::Key_W, 3);
+    QCOMPARE(QCursor::pos().y(), 0);
+    // 按到底时能把屏幕的最后一列也框进去。
+    pressMouse(m_overlay, {700, 500});
+    tapKey(m_overlay, Qt::Key_D, 105);
+    tapKey(m_overlay, Qt::Key_S, 105);
+    releaseMouse(m_overlay);
+    QCOMPARE(m_overlay->selection(), QRect(700, 500, 100, 100));
+}
+
+void CaptureTest::keysAdjustSelection()
+{
+    // 按住选区的角，用按键一个像素一个像素地调整，重绘的范围也要跟上。
+    const QPoint corner = kSelection.topLeft() + QPoint(kSelection.width(), kSelection.height());
+    pressMouse(m_overlay, corner);
+    QVERIFY(repaintsEverythingChangedBy([&] { tapKey(m_overlay, Qt::Key_D, 3); }));
+    tapKey(m_overlay, Qt::Key_Up, 2);
+    QCOMPARE(m_overlay->selection(), kSelection.adjusted(0, 0, 3, -2));
+    releaseMouse(m_overlay);
+    QCOMPARE(m_overlay->selection(), kSelection.adjusted(0, 0, 3, -2));
+
+    // 识别出窗口时，用鼠标手抖几个像素不算拖动，用按键移动是有意的。
+    open({plainFrame()}, {{QRect(300, 200, 300, 200), 0}});
+    pressMouse(m_overlay, {400, 300});
+    tapKey(m_overlay, Qt::Key_D, 4);
+    tapKey(m_overlay, Qt::Key_S, 3);
+    releaseMouse(m_overlay);
+    QCOMPARE(m_overlay->selection(), QRect(400, 300, 4, 3));
+}
+
+void CaptureTest::keysAdjustAnnotations_data()
+{
+    QTest::addColumn<Tool>("tool");
+    QTest::newRow("箭头") << Tool::Arrow;
+    QTest::newRow("矩形") << Tool::Rectangle;
+    QTest::newRow("聚光灯") << Tool::Spotlight;
+    QTest::newRow("马赛克") << Tool::Mosaic;
+}
+
+void CaptureTest::keysAdjustAnnotations()
+{
+    QFETCH(Tool, tool);
+    openWithSelection(gradientFrame());
+    QVERIFY(openTool(toolSpec(tool)));
+    const QImage expected = drawnOnce({200, 150, 105, 98});
+    // 画的时候。
+    pressMouse(m_overlay, {200, 150});
+    QTest::mouseMove(m_overlay, {300, 250});
+    QCursor::setPos(300, 250);
+    tapKey(m_overlay, Qt::Key_D, 5);
+    tapKey(m_overlay, Qt::Key_W, 2);
+    releaseMouse(m_overlay);
+    QCOMPARE(difference(exported(), expected), "");
+    QTest::keyClick(m_overlay, Qt::Key_Backspace);
+    // 画完以后按住角上或端点的手柄。
+    drag(m_overlay, {200, 150}, {300, 250});
+    QVERIFY(exported() != expected);
+    pressMouse(m_overlay, {300, 250});
+    tapKey(m_overlay, Qt::Key_Right, 5);
+    tapKey(m_overlay, Qt::Key_Up, 2);
+    releaseMouse(m_overlay);
+    QCOMPARE(difference(exported(), expected), "");
+    // 同时按住 Shift 仍然约束形状或方向。QTest 松开方向键时也会松开 Shift，所以在松开之前取图。
+    pressMouse(m_overlay, {305, 248});
+    QTest::keyPress(m_overlay->windowHandle(), Qt::Key_Right, Qt::ShiftModifier);
+    const QImage constrained = exported();
+    QTest::keyRelease(m_overlay->windowHandle(), Qt::Key_Right, Qt::ShiftModifier);
+    releaseMouse(m_overlay);
+    QTest::keyClick(m_overlay, Qt::Key_Backspace);
+    drag(m_overlay, {200, 150}, {306, 248}, Qt::ShiftModifier);
+    QCOMPARE(difference(constrained, exported()), "");
+}
+
+void CaptureTest::keysMoveSelectedText()
+{
+    clickAndType({200, 200}, "文字");
+    QTest::keyClick(textEditor(), Qt::Key_Escape);
+    const QImage before = exported();
+    // 用鼠标点选中的文字是要编辑它，用按键移动是要移动它，1 个像素也算。
+    pressMouse(m_overlay, {210, 212});
+    tapKey(m_overlay, Qt::Key_D);
+    releaseMouse(m_overlay);
+    QVERIFY(!textEditor());
+    const QRect inside(QPoint(), before.size() - QSize(kScale, 0));
+    QCOMPARE(difference(exported().copy(inside.translated(kScale, 0)), before.copy(inside)), "");
+
+    // 正在编辑时，按住框边上的手柄，按键改变的是框的宽度，不移动光标。
+    QVERIFY(openTool(toolSpec(Tool::Text)));
+    drag(m_overlay, {200, 300}, {400, 350});
+    typeText("一二三");
+    QTextEdit *editor = textEditor();
+    const int width = editor->width();
+    pressMouse(m_overlay, {400, 350});
+    QVERIFY(textEditor());
+    tapKey(m_overlay, Qt::Key_Left, 5);
+    tapKey(m_overlay, Qt::Key_A, 3);
+    releaseMouse(m_overlay);
+    QCOMPARE(editor->width(), width - 8);
+    QCOMPARE(editor->textCursor().position(), 3);
+    QCOMPARE(editor->toPlainText(), "一二三");
+}
+
+void CaptureTest::keysLeaveInputsAlone()
+{
+    // 没有按住鼠标时，写文字和输入数值的按键属于输入框，移到头以后也一样。
+    clickAndType({200, 200}, "字");
+    QCursor::setPos(400, 300);
+    QCoreApplication::processEvents();
+    for (const Qt::Key key : {Qt::Key_W, Qt::Key_A, Qt::Key_S, Qt::Key_D})
+        QTest::keyClick(m_overlay->windowHandle(), key, Qt::NoModifier);
+    QCOMPARE(textEditor()->toPlainText(), "字wasd");
+    for (const Qt::Key key : {Qt::Key_Right, Qt::Key_Up, Qt::Key_Up, Qt::Key_Left, Qt::Key_Left, Qt::Key_Down})
+        tapKey(m_overlay, key, 3);
+    QCOMPARE(QCursor::pos(), QPoint(400, 300));
+
+    QVERIFY(openTool(toolSpec(Tool::Rectangle)));
+    QTest::mouseClick(cornerRadiusInput(), Qt::LeftButton);
+    for (const Qt::Key key : {Qt::Key_Up, Qt::Key_Down, Qt::Key_W})
+        tapKey(m_overlay, key);
+    QCOMPARE(QCursor::pos(), QPoint(400, 300));
+
+    // 点过滑杆以后方向键调数值，W、A、S、D 仍然移动鼠标。
+    auto *slider = propertyBar()->findChild<QSlider *>();
+    drag(slider, {slider->width() / 4, slider->height() / 2}, {slider->width() / 2, slider->height() / 2});
+    const int value = slider->value();
+    const QPoint before = QCursor::pos();
+    tapKey(m_overlay, Qt::Key_Right);
+    QCOMPARE(slider->value(), value + 1);
+    QCOMPARE(QCursor::pos(), before);
+    tapKey(m_overlay, Qt::Key_D);
+    QCOMPARE(slider->value(), value + 1);
+    QCOMPARE(QCursor::pos(), before + QPoint(1, 0));
+}
+
+void CaptureTest::keysAdjustPins()
+{
+    constexpr QRect place(300, 200, 200, 100);
+    PinnedImage *pin = pinSelection(gradientFrame(), place);
+    const auto takesKeys = [&] { return !pin->windowHandle()->flags().testFlag(Qt::WindowDoesNotAcceptFocus); };
+    QVERIFY(!takesKeys());
+    // 平时按键属于正在使用的程序，按住贴图时才由贴图接收，松开后还回去。
+    keyboardReleased = false;
+    pressMouse(pin, {100, 50});
+    QVERIFY(takesKeys());
+    QVERIFY(QTest::qWaitForWindowActive(pin));
+    tapKey(pin, Qt::Key_D, 3);
+    tapKey(pin, Qt::Key_W, 2);
+    QCOMPARE(pin->geometry(), place.translated(3, -2));
+    QVERIFY(!keyboardReleased);
+    releaseMouse(pin);
+    QVERIFY(!takesKeys());
+    QVERIFY(keyboardReleased);
+
+    // 拖右下角，长宽比不变。
+    pressMouse(pin, {199, 99});
+    QVERIFY(QTest::qWaitForWindowActive(pin));
+    tapKey(pin, Qt::Key_D, 4);
+    QCOMPARE(pin->size(), QSize(204, 102));
+    releaseMouse(pin);
+
+    // 标注时一直接收按键，移动图片以后也不还回去。
+    annotatePin(pin);
+    const QRect before = pin->geometry();
+    pressMouse(pin, pin->mapFromGlobal(QPoint(400, 240)));
+    tapKey(pin, Qt::Key_D, 3);
+    releaseMouse(pin);
+    QCOMPARE(pin->geometry().left(), before.left() + 3);
+    QVERIFY(takesKeys());
+    openShape(Tool::Rectangle, kFilled);
+    const QImage blank = copiedPin(pin);
+    pressMouse(pin, pin->mapFromGlobal(QPoint(350, 230)));
+    tapKey(pin, Qt::Key_D, 10);
+    tapKey(pin, Qt::Key_S, 10);
+    releaseMouse(pin);
+    QVERIFY(copiedPin(pin) != blank);
+    // 鼠标在别的程序上面时也能移动。
+    QCursor::setPos(10, 10);
+    tapKey(pin, Qt::Key_D);
+    QCOMPARE(QCursor::pos(), QPoint(11, 10));
+}
+
+void CaptureTest::keysAdjustLongCapture()
+{
+    ScrollingPage page;
+    startLongCapture(page);
+    page.scrollTo({0, 300});
+    // 按键由工具栏的窗口接收，移动的是把手上的鼠标。
+    QWidget *handle = scrollWindow("scrollEnd");
+    const int top = handle->y();
+    pressMouse(handle, handle->rect().center());
+    tapKey(scrollToolbar(), Qt::Key_S, 7);
+    tapKey(scrollToolbar(), Qt::Key_Up, 2);
+    releaseMouse(handle);
+    QCOMPARE(handle->y(), top + 5);
+    QCOMPARE(stoppedLongCapture().size(), QSize(1000, 600 + 300 + 5 * kScale));
 }
 
 void CaptureTest::longCaptureJoinsPage_data()
@@ -5484,24 +6165,24 @@ void CaptureTest::longCaptureCanBePinned()
 {
     QFETCH(int, way);
     // 还没有开始滚动时，其他程序里的中键和截图无关。
-    QVERIFY(!FakeMiddleClicks::current);
+    QVERIFY(!FakeOutsideClicks::current);
     ScrollingPage page;
     startLongCapture(page);
     page.scrollTo({0, 1700});
     // 滚动时鼠标直接操作下面的网页，截图的窗口收不到点击。在别的屏幕上按中键没有作用。
-    FakeMiddleClicks::press({kScreenSize.width() + 10, 200});
+    FakeOutsideClicks::press(Qt::MiddleButton, {kScreenSize.width() + 10, 200});
     QVERIFY(scrollToolbar());
     QVERIFY(pins().isEmpty());
     if (way == 0) {
         clickButton(scrollToolbar(), "固定在屏幕");
     } else if (way == 1) {
-        FakeMiddleClicks::press({300, 200});
+        FakeOutsideClicks::press(Qt::MiddleButton, {300, 200});
     } else {
         clickButton(scrollToolbar(), "长截图");
-        QVERIFY(!FakeMiddleClicks::current);
+        QVERIFY(!FakeOutsideClicks::current);
         QTest::mouseClick(m_overlay, Qt::MiddleButton, {}, {300, 200});
     }
-    QVERIFY(!FakeMiddleClicks::current);
+    QVERIFY(!FakeOutsideClicks::current);
     QVERIFY(!scrollToolbar());
     QCOMPARE(pins().size(), 1);
     PinnedImage *pin = pins().first();

@@ -18,6 +18,8 @@ class TextAnnotation;
 // 修改标注的函数返回需要重绘的范围。参数和返回值的坐标都是现在画面的逻辑像素。
 class AnnotationLayer {
 public:
+    // 一个标注也没有，正在画的和正在写的文字也算标注。
+    bool isEmpty() const { return m_items.empty(); }
     // pos 处可以拖动的手柄。只有选中的标注有手柄。
     std::optional<Handle> handleAt(const QPointF &pos) const;
     // pos 处有没有标注。标注只显示在 visibleArea 里，在它外面只能点中已选中的标注，因为骨架在外面也显示。

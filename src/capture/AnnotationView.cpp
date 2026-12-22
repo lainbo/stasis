@@ -3,6 +3,7 @@
 #include "annotation/TextAnnotation.h"
 #include "capture/CaptureToolbar.h"
 #include "capture/DrawingCursor.h"
+#include "capture/MouseKeys.h"
 #include "capture/PanelLayout.h"
 #include "capture/PropertyBar.h"
 #include "capture/ToolState.h"
@@ -47,6 +48,7 @@ AnnotationView::AnnotationView(const QImage &image, ToolState *tools, Qt::Window
     , m_toDisplay(ui::fromSRgb(image.colorSpace()))
 {
     setMouseTracking(true);
+    MouseKeys::enableIn(this);
 
     // 只有快捷键，不放进工具栏。Mac 键盘上的 delete 键在 Qt 里是 Backspace。
     auto *deleteAction = new QAction(tr("删除标注"), this);
@@ -97,6 +99,13 @@ void AnnotationView::mouseDoubleClickEvent(QMouseEvent *event)
 {
     // Qt 只把双击的第二次按下作为双击事件发送，要按普通按下处理，否则快速连点会丢掉一次。
     mousePressEvent(event);
+}
+
+bool AnnotationView::isJitter(const QMouseEvent *event) const
+{
+    const QPointF pos = event->position() - imageOffset();
+    return event->source() != Qt::MouseEventSynthesizedByApplication
+        && (pos - m_pressPos).manhattanLength() < QApplication::startDragDistance();
 }
 
 bool AnnotationView::isOnPanel(const QPointF &pos) const
@@ -175,7 +184,7 @@ void AnnotationView::mouseMoveEvent(QMouseEvent *event)
     if (m_annotations.isDragging()) {
         // 点选中的文字时，手抖了一两个像素不算拖动。
         if (m_editOnRelease && !m_annotations.isDrawing()) {
-            if ((pos - m_pressPos).manhattanLength() < QApplication::startDragDistance())
+            if (isJitter(event))
                 return;
             m_editOnRelease = false;
         }

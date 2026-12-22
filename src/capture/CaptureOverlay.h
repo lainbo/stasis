@@ -11,6 +11,7 @@
 #include <QRegion>
 #include <QString>
 
+#include <functional>
 #include <memory>
 #include <optional>
 
@@ -33,13 +34,17 @@ public:
                    TargetPicker *picker);
     ~CaptureOverlay() override;
 
+    // 有标注，或者长图已经滚动过。这些可能花了很久，不能因为误按而丢掉。
+    bool hasWork() const { return !m_annotations.isEmpty() || (m_long && lastViewStart() > 0); }
     bool hasSelection() const { return m_selector.hasSelection(); }
     QRect selection() const { return m_selector.rect(); }
     // 正在拖出选区，或者拖动它的边或角。
     bool isResizingSelection() const { return m_selector.isResizing(); }
+    // canReselect 返回能不能放弃现在的选区，重新框选。选区可能在另一块屏幕上，所以由外面判断。
+    void setReselectCheck(std::function<bool()> canReselect) { m_canReselect = std::move(canReselect); }
     // 一个逻辑像素对应几个截图的像素。
     qreal imageScale() const { return m_image.devicePixelRatio(); }
-    // 清除选区和上面的标注。
+    // 清除选区和上面的标注，长截图换回原来定格的画面。
     void clearSelection();
 
     // 换成长截图，之前画的标注留在原来的内容上。选区从此固定。
@@ -55,6 +60,8 @@ signals:
     void confirmRequested();
     // 有选区时按了鼠标中键。
     void pinRequested();
+    // 在屏幕的 pos 点了鼠标右键。
+    void backRequested(const QPoint &pos);
 
 protected:
     QRect frame() const override { return m_selector.rect(); }
@@ -69,6 +76,7 @@ protected:
 
     void paintEvent(QPaintEvent *event) override;
     void mousePressEvent(QMouseEvent *event) override;
+    void mouseReleaseEvent(QMouseEvent *event) override;
     void mouseDoubleClickEvent(QMouseEvent *event) override;
     void wheelEvent(QWheelEvent *event) override;
     void keyPressEvent(QKeyEvent *event) override;
@@ -82,8 +90,14 @@ private:
         QPointF origin;
         // 选区里显示的内容从长图的哪里开始，单位是逻辑像素。
         int start;
+        // 整块屏幕定格的画面。
+        QImage screen;
     };
 
+    // 在这块屏幕上不能用左键改变选区。
+    bool isSelectionFixed() const;
+    // 在 pos 按住选区或它的边、角，都不在时开始框选新的区域。
+    void pressSelection(const QPoint &pos);
     // 会被导出的画面，坐标从截图画面的左上角算起。只有长截图时和看得见的画面不同。
     QRect exportedArea() const;
     // 翻到最后时，选区里显示的内容从长图的哪里开始。
@@ -110,6 +124,9 @@ private:
     void paintSizeLabel(QPainter &painter, const QRect &framed, const QString &text) const;
     void onSelectionUpdated();
 
+    std::function<bool()> m_canReselect;
+    // 在选区外按下了左键，还不知道是点击还是拖动。
+    bool m_pressedOutside = false;
     std::optional<LongView> m_long;
     QImage m_dimmed;
     QFont m_labelFont;
@@ -123,6 +140,8 @@ private:
     QString m_previewLabel;
     // 预览框的边框和尺寸标签占用的范围。
     QRegion m_previewDecoration;
+    // 在这个窗口里按下了右键，还没有松开。
+    bool m_rightPressed = false;
 };
 
 } // namespace stasis

@@ -39,6 +39,10 @@ private:
     QAction *createAction(const QString &iconPath, const QString &text, const QList<QKeySequence> &shortcuts);
     CaptureOverlay *selectedOverlay() const;
     void updateActions();
+    // 后退一步：有选区时放弃它，回到识别窗口的阶段，否则退出截图。pos 是鼠标在屏幕上的位置。
+    // 选区里有标注或长图时不放弃，正在滚动的只停下来。
+    void goBack(const QPoint &pos);
+    void closeTool();
     // 开始或停止长截图的滚动截取。停止后在截图窗口里显示拼好的长图。
     void setScrolling(bool scrolling);
     // 把拼好的长图交给截图窗口。

@@ -8,7 +8,6 @@
 #include "capture/TargetPicker.h"
 #include "capture/ToolState.h"
 
-#include <QApplication>
 #include <QFontMetrics>
 #include <QKeyEvent>
 #include <QMouseEvent>
@@ -18,6 +17,7 @@
 
 #include <algorithm>
 #include <array>
+#include <utility>
 
 namespace stasis {
 
@@ -79,9 +79,18 @@ CaptureOverlay::~CaptureOverlay() = default;
 void CaptureOverlay::clearSelection()
 {
     finishEditing();
+    m_pressedOutside = false;
     m_selector.clear();
     m_annotations.clear();
+    if (m_long) {
+        m_image = m_long->screen;
+        m_textures->setSource(m_image);
+        m_long.reset();
+        m_preview->hide();
+        update();
+    }
     onSelectionUpdated();
+    updateCursor(mapFromGlobal(QCursor::pos()));
 }
 
 void CaptureOverlay::showLongImage(const LongImage &image)
@@ -89,8 +98,9 @@ void CaptureOverlay::showLongImage(const LongImage &image)
     // 正在编辑的文字放开以后才能移动。
     finishEditing();
     m_annotations.translate((m_long ? m_long->origin : QPointF()) - image.origin);
+    const QImage screen = m_long ? m_long->screen : m_image;
     m_image = image.image;
-    m_long = {image.direction, image.stitcher, image.origin, image.viewStart};
+    m_long = {image.direction, image.stitcher, image.origin, image.viewStart, screen};
     m_textures->setSource(m_image);
     m_selector.setRect(image.selection);
     onSelectionUpdated();
@@ -167,7 +177,13 @@ bool CaptureOverlay::isFrameEdge(const QPoint &pos) const
 
 QCursor CaptureOverlay::frameCursor(const QPoint &pos) const
 {
-    return m_long ? Qt::ArrowCursor : RegionSelector::cursorFor(m_selector.handleAt(pos));
+    return isSelectionFixed() ? Qt::ArrowCursor : RegionSelector::cursorFor(m_selector.handleAt(pos));
+}
+
+bool CaptureOverlay::isSelectionFixed() const
+{
+    // 长截图的范围在滚动时已经定好。
+    return m_long || (!hasSelection() && !m_canReselect());
 }
 
 QImage CaptureOverlay::selectedImage() const
@@ -250,17 +266,26 @@ void CaptureOverlay::paintSizeLabel(QPainter &painter, const QRect &framed, cons
 
 void CaptureOverlay::pressFrame(QMouseEvent *event)
 {
-    // 长截图的选区已经固定，不移动，也不重新框选。
-    if (m_long)
+    const QPoint pos = event->position().toPoint();
+    if (isSelectionFixed())
         return;
+    if (hasSelection() && m_selector.handleAt(pos) == RegionSelector::Handle::None) {
+        m_pressedOutside = true;
+        return;
+    }
     // 远程控制软件发出的点击可能没有先移动鼠标。
     if (!hasSelection())
         m_picker->pointAt(event->globalPosition().toPoint());
+    pressSelection(pos);
+}
+
+void CaptureOverlay::pressSelection(const QPoint &pos)
+{
     // 松开时选中的就是按下时看到的范围。
     m_picker->freeze();
-    m_selector.press(event->position().toPoint());
+    m_selector.press(pos);
     if (!hasSelection()) {
-        // 开始框选新的区域，原来选区上的标注一起作废。
+        // 选区在另一块屏幕上时，也能在这里画出看不见的标注，不能带进新的选区。
         m_annotations.clear();
         emit selectionStarted();
     }
@@ -269,10 +294,16 @@ void CaptureOverlay::pressFrame(QMouseEvent *event)
 
 bool CaptureOverlay::dragFrame(QMouseEvent *event)
 {
+    if (m_pressedOutside) {
+        if (isJitter(event))
+            return true;
+        m_pressedOutside = false;
+        if (m_canReselect())
+            pressSelection(m_pressPos.toPoint());
+    }
     if (m_selector.isDragging()) {
-        // 点选预览的范围时，手抖了几个像素不算拖动。
         if (!m_picker->target().isEmpty()) {
-            if ((event->position() - m_pressPos).manhattanLength() < QApplication::startDragDistance())
+            if (isJitter(event))
                 return true;
             m_picker->clear();
         }
@@ -287,6 +318,12 @@ bool CaptureOverlay::dragFrame(QMouseEvent *event)
 
 void CaptureOverlay::releaseFrame(QMouseEvent *event)
 {
+    if (std::exchange(m_pressedOutside, false)) {
+        m_selector.extendTo(event->position().toPoint());
+        updateCursor(event->position());
+        onSelectionUpdated();
+        return;
+    }
     if (!m_selector.isDragging())
         return;
     if (const QRect preview = onScreen(m_picker->target()); !preview.isEmpty())
@@ -300,10 +337,22 @@ void CaptureOverlay::releaseFrame(QMouseEvent *event)
 
 void CaptureOverlay::mousePressEvent(QMouseEvent *event)
 {
+    if (event->button() == Qt::RightButton)
+        m_rightPressed = true;
     if (event->button() == Qt::MiddleButton && hasSelection() && !isOnPanel(event->position()))
         emit pinRequested();
     else
         AnnotationView::mousePressEvent(event);
+}
+
+void CaptureOverlay::mouseReleaseEvent(QMouseEvent *event)
+{
+    // 松开时才处理。按下就关闭的话，下面的程序会收到松开右键的事件。
+    // 长截图滚动时在下面的程序上按右键，会在松开之前回到这个窗口，那次松开不算。
+    if (event->button() == Qt::RightButton && std::exchange(m_rightPressed, false) && !isOnPanel(event->position()))
+        emit backRequested(event->globalPosition().toPoint());
+    else
+        AnnotationView::mouseReleaseEvent(event);
 }
 
 void CaptureOverlay::mouseDoubleClickEvent(QMouseEvent *event)

@@ -2,6 +2,7 @@
 
 #include "platform/macos/WindowLevels.h"
 
+#include <QPoint>
 #include <QWidget>
 
 #import <AppKit/AppKit.h>
@@ -134,6 +135,13 @@ void preparePopupWindow(QWidget *popup)
 void refreshCursor()
 {
     [NSCursor.currentCursor set];
+}
+
+void moveCursor(const QPoint &pos)
+{
+    CGWarpMouseCursorPosition(pos.toCGPoint());
+    // 否则之后的 0.25 秒里，移动真实的鼠标没有反应。
+    CGAssociateMouseAndMouseCursorPosition(true);
 }
 
 void activateApp()

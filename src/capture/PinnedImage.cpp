@@ -247,6 +247,8 @@ void PinnedImage::pressFrame(QMouseEvent *event)
 {
     const QPoint pos = event->globalPosition().toPoint();
     m_drag = Drag{pos, m_place, edgesAt(pos - m_place.topLeft())};
+    if (!m_opacity)
+        setTakesKeyboard(true);
 }
 
 bool PinnedImage::dragFrame(QMouseEvent *event)
@@ -277,6 +279,8 @@ void PinnedImage::releaseFrame(QMouseEvent *)
     }
     if (m_drag && m_drag->edges)
         updateImage();
+    if (m_drag && !m_opacity)
+        setTakesKeyboard(false);
     m_drag.reset();
 }
 
@@ -366,16 +370,23 @@ void PinnedImage::transform(const QTransform &transform)
     update();
 }
 
+void PinnedImage::setTakesKeyboard(bool takes)
+{
+    windowHandle()->setFlag(Qt::WindowDoesNotAcceptFocus, !takes);
+    platform::preparePinnedWindow(this);
+    if (takes)
+        activateWindow();
+    else
+        platform::releaseKeyboard(this);
+}
+
 void PinnedImage::annotate()
 {
     m_opacity = windowOpacity();
     setWindowOpacity(1);
     m_opacityWindow.hide();
     updatePanels();
-    // 平时点贴图不影响正在输入的程序，标注时要接收按键。
-    windowHandle()->setFlag(Qt::WindowDoesNotAcceptFocus, false);
-    platform::preparePinnedWindow(this);
-    activateWindow();
+    setTakesKeyboard(true);
 }
 
 void PinnedImage::finish()
@@ -384,9 +395,7 @@ void PinnedImage::finish()
     setWindowOpacity(*m_opacity);
     m_opacity.reset();
     updatePanels();
-    windowHandle()->setFlag(Qt::WindowDoesNotAcceptFocus);
-    platform::preparePinnedWindow(this);
-    platform::releaseKeyboard(this);
+    setTakesKeyboard(false);
 }
 
 QImage PinnedImage::result() const

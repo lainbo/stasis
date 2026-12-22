@@ -70,6 +70,8 @@ protected:
 
     // 看得见的画面，坐标从图片的左上角算起。
     QRect visibleArea() const { return frame().translated(-imageOffset()); }
+    // 从 m_pressPos 到 event 只移动了几个像素，可能是点击时手抖。用按键移动的不算。
+    bool isJitter(const QMouseEvent *event) const;
     // pos 是否在工具栏或二级菜单上。面板里按钮之间的空白、分隔线和禁用的控件不处理鼠标，
     // 点击会传到这个窗口，不能当成点在图片上。
     bool isOnPanel(const QPointF &pos) const;

@@ -1,6 +1,7 @@
 #include "capture/ScrollCapture.h"
 
 #include "capture/CaptureToolbar.h"
+#include "capture/MouseKeys.h"
 #include "capture/PanelLayout.h"
 #include "capture/ScrollPreview.h"
 #include "platform/Windowing.h"
@@ -133,13 +134,13 @@ private:
     QPoint m_pressPos;
 };
 
-ScrollCapture::ScrollCapture(const QRect &screen, const QRect &selection, qreal scale,
+ScrollCapture::ScrollCapture(const QRect &screen, const QRect &selection, qreal scale, Qt::Orientation direction,
                              const QList<QList<QAction *>> &toolbarItems)
     : m_screen(screen)
     , m_selection(selection)
     , m_scale(scale)
-    , m_stitcher(
-          std::make_shared<ScrollStitcher>(toPixels(selection.y()), toPixels(selection.y() + selection.height())))
+    , m_direction(direction)
+    , m_stitcher(createStitcher())
     , m_frame(std::make_unique<Frame>(screen))
     , m_toolbarWindow(createPanelWindow(QStringLiteral("scrollToolbar")))
     , m_toolbar(new CaptureToolbar(toolbarItems, m_toolbarWindow.get()))
@@ -155,6 +156,7 @@ ScrollCapture::ScrollCapture(const QRect &screen, const QRect &selection, qreal 
     };
     m_startHandle = createHandle(QStringLiteral("scrollStart"), true);
     m_endHandle = createHandle(QStringLiteral("scrollEnd"), false);
+    MouseKeys::enableIn(m_toolbarWindow.get());
 }
 
 ScrollCapture::~ScrollCapture() = default;
@@ -172,8 +174,12 @@ void ScrollCapture::start()
     // 继续截取时已经有内容，第一次要等第一帧到了再显示。
     if (!m_stitcher->isEmpty())
         showFloating(m_previewWindow.get());
-    m_middleClicks = platform::watchMiddleClicks([this](const QPoint &pos) {
-        if (m_screen.contains(pos))
+    m_outsideClicks = platform::watchOutsideClicks([this](Qt::MouseButton button, const QPoint &pos) {
+        if (!m_screen.contains(pos))
+            return;
+        if (button == Qt::RightButton)
+            emit backRequested(pos);
+        else
             emit pinRequested();
     });
     startStream();
@@ -187,7 +193,7 @@ void ScrollCapture::activate()
 void ScrollCapture::stop()
 {
     m_stream.reset();
-    m_middleClicks.reset();
+    m_outsideClicks.reset();
     for (QWidget *window : std::initializer_list<QWidget *>{m_previewWindow.get(), m_toolbarWindow.get(),
                                                             m_startHandle.get(), m_endHandle.get(), m_frame.get()})
         window->hide();
@@ -197,9 +203,7 @@ void ScrollCapture::setDirection(Qt::Orientation direction)
 {
     m_scrolled += isVertical() ? QPoint(0, m_stitcher->offset()) : QPoint(m_stitcher->offset(), 0);
     m_direction = direction;
-    const int first = along(m_selection.topLeft());
-    const int length = isVertical() ? m_selection.height() : m_selection.width();
-    m_stitcher = std::make_shared<ScrollStitcher>(toPixels(first), toPixels(first + length));
+    m_stitcher = createStitcher();
     m_previewWindow->hide();
     placeHandles();
     startStream();
@@ -222,6 +226,13 @@ std::optional<LongImage> ScrollCapture::result() const
         .viewStart = int(m_stitcher->viewStart() / m_scale),
         .stitcher = m_stitcher,
     };
+}
+
+std::shared_ptr<ScrollStitcher> ScrollCapture::createStitcher() const
+{
+    const int first = along(m_selection.topLeft());
+    const int length = isVertical() ? m_selection.height() : m_selection.width();
+    return std::make_shared<ScrollStitcher>(toPixels(first), toPixels(first + length));
 }
 
 void ScrollCapture::startStream()

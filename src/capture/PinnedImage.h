@@ -84,6 +84,8 @@ private:
     void transform(const QTransform &transform);
     // 在左上角显示现在的不透明度，几秒后消失。
     void showOpacity();
+    // 平时点贴图不影响正在使用的程序，标注和拖动贴图时才接收键盘输入。
+    void setTakesKeyboard(bool takes);
     void annotate();
     void finish();
     // 复制和保存的图片：和看到的形状一样，带有标注，像素和原来一样多。

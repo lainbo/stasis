@@ -150,6 +150,11 @@ void RegionSelector::release()
     m_handle = Handle::None;
 }
 
+void RegionSelector::extendTo(const QPoint &pos)
+{
+    m_rect = m_rect.united(QRect(pos, QSize(1, 1))).intersected(m_bounds);
+}
+
 void RegionSelector::clear()
 {
     m_rect = {};

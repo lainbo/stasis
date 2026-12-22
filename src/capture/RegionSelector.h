@@ -41,6 +41,8 @@ public:
     // 只在 isDragging() 时调用。
     void move(const QPoint &pos);
     void release();
+    // 把选区延长到包含 pos，只在有选区时调用。
+    void extendTo(const QPoint &pos);
     void clear();
 
 private:

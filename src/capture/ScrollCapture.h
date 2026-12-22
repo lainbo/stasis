@@ -1,7 +1,7 @@
 #pragma once
 
 #include "capture/ScrollStitcher.h"
-#include "platform/MiddleClicks.h"
+#include "platform/OutsideClicks.h"
 #include "platform/ScreenCapture.h"
 
 #include <QImage>
@@ -43,7 +43,7 @@ class ScrollCapture : public QObject {
 public:
     // screen 是显示器在全局坐标系里的位置，selection 从显示器的左上角算起，scale 是屏幕的缩放比例。
     // toolbarItems 见 CaptureToolbar。
-    ScrollCapture(const QRect &screen, const QRect &selection, qreal scale,
+    ScrollCapture(const QRect &screen, const QRect &selection, qreal scale, Qt::Orientation direction,
                   const QList<QList<QAction *>> &toolbarItems);
     ~ScrollCapture() override;
 
@@ -61,6 +61,8 @@ public:
 signals:
     // 在这块屏幕上按了鼠标中键。
     void pinRequested();
+    // 在这块屏幕的 pos 按了鼠标右键。
+    void backRequested(const QPoint &pos);
 
 private:
     class Frame;
@@ -70,6 +72,8 @@ private:
     // 沿滚动方向和垂直于滚动方向的坐标。
     int along(const QPoint &point) const { return isVertical() ? point.y() : point.x(); }
     int toPixels(int distance) const { return qRound(distance * m_scale); }
+    // 从选区现在的位置开始拼一张新的长图。
+    std::shared_ptr<ScrollStitcher> createStitcher() const;
     void startStream();
     void addFrame(const QImage &frame);
     // 把选区的一端移到离按下时 offset 远的地方。
@@ -81,7 +85,7 @@ private:
     QRect m_screen;
     QRect m_selection;
     qreal m_scale = 1;
-    Qt::Orientation m_direction = Qt::Vertical;
+    Qt::Orientation m_direction;
     std::shared_ptr<ScrollStitcher> m_stitcher;
     // 换方向之前页面已经滚动了多远，单位是物理像素。
     QPoint m_scrolled;
@@ -96,8 +100,8 @@ private:
     // 按下把手时的选区。
     QRect m_pressSelection;
     std::unique_ptr<platform::ScreenStream> m_stream;
-    // 滚动时鼠标直接操作下面的页面，这里的窗口收不到中键。
-    std::unique_ptr<platform::MiddleClickWatcher> m_middleClicks;
+    // 滚动时鼠标直接操作下面的页面，这里的窗口收不到中键和右键。
+    std::unique_ptr<platform::OutsideClickWatcher> m_outsideClicks;
 };
 
 } // namespace stasis
