@@ -36,6 +36,11 @@ public:
     void setWidth(int width);
     void setCornerRadius(int radius);
     void setVariant(int variant);
+    bool isBrush() const { return m_tool == Tool::Mosaic && m_brush; }
+    bool hasColor() const;
+    bool hasBlockSize() const;
+    void setBrush(bool brush);
+    void setBlockSize(int size);
 
     // 聚光灯四周遮罩的深浅，见 annotation::kMaxDimming。所有聚光灯共用一层遮罩，所以不放在标注的样式里。
     int dimming() const { return m_dimming; }
@@ -47,12 +52,14 @@ signals:
     // 当前工具的样式变了。
     void styleChanged();
     void dimmingChanged();
+    void brushChanged();
 
 private:
     std::optional<Tool> m_tool;
     std::map<Tool, annotation::Style> m_styles;
     std::map<Tool, QAction *> m_actions;
     int m_dimming = 0;
+    bool m_brush = false;
 };
 
 } // namespace stasis

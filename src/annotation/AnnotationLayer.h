@@ -10,6 +10,8 @@
 
 namespace stasis::annotation {
 
+class MosaicStroke;
+
 // 一块屏幕上的全部标注，以及画新标注、选中、拖动和删除的过程。与界面控件无关。
 // 修改标注的函数返回需要重绘的范围。
 class AnnotationLayer {
@@ -27,6 +29,8 @@ public:
     // 正在拖动的 Rotate 手柄，位置和方向是转过之后的。没有在旋转时返回空。
     std::optional<Handle> rotatingHandle() const;
 
+    // 按下画笔先画一个点，后续拖动追加路径，松开不选中。
+    QRectF beginStroke(std::unique_ptr<MosaicStroke> stroke, const QPointF &pos);
     // 从 pos 开始画 annotation，画完后它成为选中的标注。
     QRectF begin(std::unique_ptr<Annotation> annotation, const QPointF &pos);
     // 开始拖动 pos 处的手柄；没有手柄时选中这里的标注并开始拖动。只在两者有其一时调用。
@@ -55,14 +59,15 @@ public:
     void paintSkeleton(QPainter &painter, const QColor &color) const;
 
 private:
-    enum class Drag { None, Draw, Handle, Body };
+    enum class Drag { None, Draw, Stroke, Handle, Body };
 
     Annotation *itemAt(const QPointF &pos, const QRectF &visibleArea) const;
     // 有没有聚光灯。有的时候显示遮罩。
     bool hasMask() const;
 
     // 按从下到上的顺序排列。聚光灯都排在其他标注前面。
-    std::vector<std::unique_ptr<Annotation>> m_items;
+    std::vector<std::unique_ptr<Paintable>> m_items;
+    MosaicStroke *m_stroke = nullptr;
     bool m_spotlightActive = false;
     Annotation *m_selected = nullptr;
     Drag m_drag = Drag::None;

@@ -179,12 +179,19 @@ void RectangleAnnotation::moveHandle(const Handle &handle, const QPointF &from, 
     setStyle(changed);
 }
 
-QPainterPath RectangleAnnotation::area() const
+QPainterPath RectangleAnnotation::outerArea() const
 {
     const qreal radius = cornerRadius();
     QPainterPath path;
     path.addRoundedRect(box(), radius, radius);
+    return path;
+}
+
+QPainterPath RectangleAnnotation::area() const
+{
+    QPainterPath path = outerArea();
     if (isHollow()) {
+        const qreal radius = cornerRadius();
         const qreal width = style().width;
         // 圆角处的线条和直边一样粗，内侧的半径要减去线条的粗细。
         const qreal innerRadius = std::max(radius - width, 0.0);

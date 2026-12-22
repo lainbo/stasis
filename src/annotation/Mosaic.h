@@ -1,0 +1,83 @@
+#pragma once
+
+#include "annotation/ShapeAnnotation.h"
+
+#include <QBrush>
+#include <QCache>
+#include <QHash>
+#include <QImage>
+#include <QRandomGenerator>
+
+namespace stasis::annotation {
+
+// 同一块屏幕上的矩形和笔迹共用纹理。纹理固定在画布上，画笔只决定露出哪一部分。
+class MosaicTextures {
+public:
+    // Style::variant 的取值。
+    enum Variant { Pixels = 0, Noise = 1 };
+
+    explicit MosaicTextures(const QImage &source);
+    void setSelection(const QRect &selection);
+    QBrush brush(const Style &style, const QColorTransform &toTarget) const;
+
+private:
+    struct BlockGrid {
+        // 每个方格存一个像素，透明表示还没有取过色。取过的不再变，拖动时画面才稳定。
+        QImage tiles;
+        QRect visible;
+    };
+
+    QBrush pixelBlocks(int size) const;
+
+    QImage m_source;
+    QRect m_selection;
+    // 种子每次截图都不同。固定种子时，别人可以用同样的程序对候选文字打码，再逐一比对。
+    mutable QRandomGenerator m_random = QRandomGenerator::securelySeeded();
+    mutable QHash<int, BlockGrid> m_blocks;
+    mutable QCache<QRgb, QBrush> m_noise{8};
+};
+
+class MosaicRectangle : public RectangleAnnotation {
+public:
+    MosaicRectangle(const Style &style, const QPointF &start, const MosaicTextures &textures)
+        : RectangleAnnotation(style, start)
+        , m_textures(textures)
+    {
+    }
+
+    void paint(QPainter &painter, const QColorTransform &toTarget) const override;
+
+protected:
+    QPainterPath area() const override { return outerArea(); }
+
+private:
+    const MosaicTextures &m_textures;
+};
+
+// 一次按下到松开是一笔。保留路径和当时的样式，不参与选中和编辑。
+class MosaicStroke : public Paintable {
+public:
+    MosaicStroke(const Style &style, const QPointF &start, const MosaicTextures &textures)
+        : m_style(style)
+        , m_parts{{QPainterPath(start), {}}}
+        , m_textures(textures)
+    {
+    }
+
+    QRectF append(const QPointF &pos);
+    void paint(QPainter &painter, const QColorTransform &toTarget) const override;
+
+private:
+    // 长笔迹分段缓存轮廓，鼠标移动只需重算末段。每段从上一段的终点开始。
+    struct Part {
+        QPainterPath path;
+        mutable QPainterPath area;
+    };
+    QPainterPath outline(const QPainterPath &path) const;
+
+    Style m_style;
+    QList<Part> m_parts;
+    const MosaicTextures &m_textures;
+};
+
+} // namespace stasis::annotation

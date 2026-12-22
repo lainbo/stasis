@@ -39,14 +39,21 @@ struct Handle {
     qreal angle = 0;
 };
 
+// 按绘制顺序保存的内容，包括不可编辑的笔迹。
+class Paintable {
+public:
+    virtual ~Paintable() = default;
+    // toTarget 把 sRGB 颜色换算到 painter 目标的色彩空间。
+    virtual void paint(QPainter &painter, const QColorTransform &toTarget) const = 0;
+};
+
 // 一个标注对象，保存重画它所需的全部数据。坐标是截图窗口的逻辑像素。
-class Annotation {
+class Annotation : public Paintable {
 public:
     explicit Annotation(const Style &style)
         : m_style(style)
     {
     }
-    virtual ~Annotation() = default;
 
     const Style &style() const { return m_style; }
     void setStyle(const Style &style) { m_style = style; }
@@ -67,8 +74,6 @@ public:
 
     // 绘制时涉及的范围，用来计算重绘区域。
     virtual QRectF bounds() const = 0;
-    // toTarget 把 sRGB 颜色换算到 painter 目标的色彩空间。
-    virtual void paint(QPainter &painter, const QColorTransform &toTarget) const = 0;
 
 private:
     Style m_style;

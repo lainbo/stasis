@@ -64,6 +64,8 @@ public:
 protected:
     QPainterPath area() const override;
 
+    QPainterPath outerArea() const;
+
 private:
     qreal maxCornerRadius() const;
     // 实际画出来的圆角半径。

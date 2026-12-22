@@ -68,13 +68,20 @@ PropertyBar::PropertyBar(ToolState *tools, const QColorTransform &toDisplay, QWi
     , m_variantLayout(new QHBoxLayout)
     , m_variantButtons(new QButtonGroup(this))
     , m_variantSeparator(ui::createPanelSeparator(this))
+    , m_modes(new QWidget(this))
+    , m_modeButtons(new QButtonGroup(this))
+    , m_brushLabel(new QLabel(tr("笔宽"), this))
     , m_width(new Slider(annotation::kMinWidth, annotation::kMaxWidth,
-                         tr("粗细。画完后也可以用滚轮或触摸板双指上下滑动调整，再按方向键微调"), this))
+                         tr("粗细。可以用滚轮或触摸板双指上下滑动调整，再按方向键微调"), this))
     , m_widthLabel(createValueLabel(annotation::kMaxWidth, this))
     , m_cornerRadiusGroup(new QWidget(this))
     , m_cornerRadius(new ui::NumberField(annotation::kMaxCornerRadius, m_cornerRadiusGroup))
     , m_colorSeparator(ui::createPanelSeparator(this))
     , m_color(new ui::ColorControl(toDisplay, this))
+    , m_blockGroup(new QWidget(this))
+    , m_blockSize(new Slider(annotation::kMinBlockSize, annotation::kMaxBlockSize,
+                             tr("像素块的边长。仍可能推断出内容，敏感信息请用噪点色块完整遮盖"), m_blockGroup))
+    , m_blockLabel(createValueLabel(annotation::kMaxBlockSize, m_blockGroup))
     , m_dimmingGroup(new QWidget(this))
     , m_dimming(new Slider(
           0, annotation::kMaxDimming,
@@ -86,6 +93,31 @@ PropertyBar::PropertyBar(ToolState *tools, const QColorTransform &toDisplay, QWi
     setCursor(Qt::ArrowCursor);
 
     m_variantLayout->setSpacing(2);
+
+    auto *modes = new QHBoxLayout(m_modes);
+    modes->setContentsMargins(0, 0, 0, 0);
+    modes->setSpacing(2);
+    const auto addMode = [&](int id, const QString &name, const QString &icon, const QString &tip) {
+        auto *button = ui::createPanelButton(m_modes);
+        button->setObjectName(name);
+        button->setIcon(QIcon(icon));
+        button->setToolTip(tip);
+        button->setCheckable(true);
+        m_modeButtons->addButton(button, id);
+        modes->addWidget(button);
+    };
+    addMode(0, QStringLiteral("rectangle"), QStringLiteral(":/icons/rectangle-filled.svg"), tr("矩形绘制"));
+    addMode(1, QStringLiteral("brush"), QStringLiteral(":/icons/brush.svg"),
+            tr("画笔涂抹，滚轮调整笔宽，画完后不能编辑或删除"));
+
+    m_blockSize->setObjectName(QStringLiteral("blockSize"));
+    auto *blocks = new QHBoxLayout(m_blockGroup);
+    blocks->setContentsMargins(0, 0, kSwatchPadding, 0);
+    blocks->setSpacing(4);
+    blocks->addWidget(ui::createPanelSeparator(m_blockGroup));
+    blocks->addWidget(new QLabel(tr("块大小"), m_blockGroup));
+    blocks->addWidget(m_blockSize);
+    blocks->addWidget(m_blockLabel);
 
     auto *radiusLabel = new QLabel(tr("圆角"), m_cornerRadiusGroup);
     m_cornerRadius->setToolTip(tr("圆角的半径。选中矩形后，也可以拖动四角内侧的圆点调整"));
@@ -108,9 +140,12 @@ PropertyBar::PropertyBar(ToolState *tools, const QColorTransform &toDisplay, QWi
     layout->setSpacing(4);
     layout->addLayout(m_variantLayout);
     layout->addWidget(m_variantSeparator);
+    layout->addWidget(m_modes);
+    layout->addWidget(m_brushLabel);
     layout->addWidget(m_width);
     layout->addWidget(m_widthLabel);
     layout->addWidget(m_cornerRadiusGroup);
+    layout->addWidget(m_blockGroup);
     layout->addWidget(m_colorSeparator);
     layout->addWidget(m_color);
     layout->addWidget(m_dimmingGroup);
@@ -119,6 +154,9 @@ PropertyBar::PropertyBar(ToolState *tools, const QColorTransform &toDisplay, QWi
     layout->addStrut(button->sizeHint().height());
 
     connect(m_variantButtons, &QButtonGroup::idClicked, m_tools, &ToolState::setVariant);
+    connect(m_modeButtons, &QButtonGroup::idClicked, this, [this](int id) { m_tools->setBrush(id == 1); });
+    connect(m_tools, &ToolState::brushChanged, this, &PropertyBar::syncWithStyle);
+    connect(m_blockSize, &QSlider::valueChanged, m_tools, &ToolState::setBlockSize);
     connect(m_width, &QSlider::valueChanged, m_tools, &ToolState::setWidth);
     connect(m_cornerRadius, &ui::NumberField::valueEdited, m_tools, &ToolState::setCornerRadius);
     connect(m_color, &ui::ColorControl::colorChanged, m_tools, &ToolState::setColor);
@@ -154,12 +192,7 @@ void PropertyBar::rebuildVariants()
     // 没有样式按钮时，最左边是滑杆。
     layout()->setContentsMargins(hasChoice ? kPadding : kSidePadding, kPadding, kSidePadding - kSwatchPadding,
                                  kPadding);
-    const bool hasWidth = std::ranges::any_of(variants, &ToolVariant::hasWidth);
-    m_width->setVisible(hasWidth);
-    m_widthLabel->setVisible(hasWidth);
-    m_cornerRadiusGroup->setVisible(spec.hasCornerRadius);
-    m_colorSeparator->setVisible(spec.hasColor);
-    m_color->setVisible(spec.hasColor);
+    m_modes->setVisible(tool == Tool::Mosaic);
     m_dimmingGroup->setVisible(tool == Tool::Spotlight);
     m_color->setPresets(QList<QColor>{spec.defaultStyle.color} + spec.presetColors);
     syncWithStyle();
@@ -171,18 +204,40 @@ void PropertyBar::syncWithStyle()
 {
     const annotation::Style &style = m_tools->style();
     m_variantButtons->button(style.variant)->setChecked(true);
+    const ToolSpec &spec = toolSpec(*m_tools->tool());
+    const bool brush = m_tools->isBrush();
+    m_modeButtons->button(brush ? 1 : 0)->setChecked(true);
+    m_brushLabel->setVisible(brush);
+    const bool hasWidth = brush || std::ranges::any_of(spec.variants, &ToolVariant::hasWidth);
+    m_width->setVisible(hasWidth);
+    m_widthLabel->setVisible(hasWidth);
+    m_cornerRadiusGroup->setVisible(spec.hasCornerRadius && !brush);
+    m_colorSeparator->setVisible(m_tools->hasColor());
+    m_color->setVisible(m_tools->hasColor());
+    m_blockGroup->setVisible(m_tools->hasBlockSize());
+    const QSignalBlocker blockSignals(m_blockSize);
+    m_blockSize->setValue(style.blockSize);
+    m_blockLabel->setNum(style.blockSize);
     const QSignalBlocker blocker(m_width);
+    m_width->setMaximum(brush ? annotation::kMaxBrushWidth : annotation::kMaxWidth);
     m_width->setValue(style.width);
     m_widthLabel->setNum(style.width);
-    m_width->setEnabled(m_tools->variant().hasWidth);
-    m_widthLabel->setEnabled(m_tools->variant().hasWidth);
+    m_width->setEnabled(brush || m_tools->variant().hasWidth);
+    m_widthLabel->setEnabled(brush || m_tools->variant().hasWidth);
     m_cornerRadius->setValue(style.cornerRadius);
     m_color->setColor(style.color);
+    if (spec.tool == Tool::Mosaic)
+        adjustSize();
 }
 
 void PropertyBar::focusSlider()
 {
-    (m_tools->tool() == Tool::Spotlight ? m_dimming : m_width)->setFocus();
+    if (m_tools->tool() == Tool::Spotlight)
+        m_dimming->setFocus();
+    else if (m_tools->hasBlockSize() && !m_tools->isBrush())
+        m_blockSize->setFocus();
+    else if (m_width->isVisible())
+        m_width->setFocus();
 }
 
 void PropertyBar::syncWithDimming()

@@ -14,10 +14,11 @@ namespace stasis {
 
 namespace annotation {
 class Annotation;
-}
+class MosaicTextures;
+} // namespace annotation
 
 // 标注工具。
-enum class Tool { Arrow, Line, Highlighter, Rectangle, Ellipse, Spotlight };
+enum class Tool { Arrow, Line, Highlighter, Rectangle, Ellipse, Spotlight, Mosaic };
 
 // 工具的一种样式，在二级菜单里显示成一个按钮。
 struct ToolVariant {
@@ -41,7 +42,7 @@ struct ToolSpec {
     qreal cursorDotOpacity = 1;
     // 能不能调圆角。
     bool hasCornerRadius = false;
-    // 有没有颜色可以选。
+    // 默认样式有没有颜色可以选。
     bool hasColor = true;
     // 二级菜单里排在默认颜色后面的常用色。
     QList<QColor> presetColors = ui::kPresetColorsWithBlackAndWhite;
@@ -53,7 +54,8 @@ const ToolSpec &toolSpec(Tool tool);
 
 // 用 tool 和 style 从 start 开始画一个新标注。
 std::unique_ptr<annotation::Annotation> createAnnotation(Tool tool, const annotation::Style &style,
-                                                         const QPointF &start);
+                                                         const QPointF &start,
+                                                         const annotation::MosaicTextures &textures);
 // 画出 annotation 的工具。
 Tool toolOf(const annotation::Annotation &annotation);
 

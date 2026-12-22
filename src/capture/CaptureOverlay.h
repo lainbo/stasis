@@ -1,6 +1,7 @@
 #pragma once
 
 #include "annotation/AnnotationLayer.h"
+#include "annotation/Mosaic.h"
 #include "capture/RegionSelector.h"
 #include "platform/ScreenCapture.h"
 
@@ -83,6 +84,7 @@ private:
     // 把 sRGB 颜色换算到这块显示器的色彩空间，也就是截图画面的色彩空间。
     QColorTransform m_toDisplay;
     RegionSelector m_selector;
+    annotation::MosaicTextures m_textures;
     annotation::AnnotationLayer m_annotations;
     ToolState *m_tools = nullptr;
     CaptureToolbar *m_toolbar = nullptr;

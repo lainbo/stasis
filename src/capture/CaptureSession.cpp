@@ -34,6 +34,7 @@ CaptureSession::CaptureSession(const QList<platform::ScreenFrame> &frames, QObje
         {m_tools->action(Tool::Arrow), m_tools->action(Tool::Line)},
         {m_tools->action(Tool::Rectangle), m_tools->action(Tool::Ellipse), m_tools->action(Tool::Spotlight)},
         {m_tools->action(Tool::Highlighter)},
+        {m_tools->action(Tool::Mosaic)},
         {},
         {m_cancelAction},
         {m_saveAction},

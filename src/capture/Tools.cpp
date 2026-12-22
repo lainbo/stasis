@@ -1,6 +1,7 @@
 #include "capture/Tools.h"
 
 #include "annotation/LineAnnotation.h"
+#include "annotation/Mosaic.h"
 #include "annotation/ShapeAnnotation.h"
 #include "ui/Colors.h"
 
@@ -97,6 +98,18 @@ const QList<ToolSpec> &toolSpecs()
             .defaultStyle = {ui::kPrimaryColor, kDefaultWidth, SpotlightAnnotation::Rectangle},
             .hasColor = false,
         },
+        {
+            .tool = Tool::Mosaic,
+            .name = tr("马赛克"),
+            .icon = QStringLiteral(":/icons/mosaic.svg"),
+            .settingsKey = QStringLiteral("mosaic"),
+            .variants = {{tr("像素马赛克"), QStringLiteral(":/icons/mosaic.svg"), false},
+                         {tr("噪点色块"), QStringLiteral(":/icons/noise.svg"), false}},
+            .defaultStyle = {ui::kBlue, 28, annotation::MosaicTextures::Pixels},
+            .hasCornerRadius = true,
+            .hasColor = false,
+            .presetColors = {ui::kPresetColors[0], ui::kPresetColors[1], ui::kPrimaryColor, Qt::white, Qt::black},
+        },
     };
     return specs;
 }
@@ -107,7 +120,8 @@ const ToolSpec &toolSpec(Tool tool)
 }
 
 std::unique_ptr<annotation::Annotation> createAnnotation(Tool tool, const annotation::Style &style,
-                                                         const QPointF &start)
+                                                         const QPointF &start,
+                                                         const annotation::MosaicTextures &textures)
 {
     switch (tool) {
     case Tool::Arrow:
@@ -120,6 +134,8 @@ std::unique_ptr<annotation::Annotation> createAnnotation(Tool tool, const annota
         return std::make_unique<annotation::RectangleAnnotation>(style, start);
     case Tool::Ellipse:
         return std::make_unique<annotation::EllipseAnnotation>(style, start);
+    case Tool::Mosaic:
+        return std::make_unique<annotation::MosaicRectangle>(style, start, textures);
     case Tool::Spotlight:
         return std::make_unique<annotation::SpotlightAnnotation>(style, start);
     }
@@ -135,6 +151,8 @@ Tool toolOf(const annotation::Annotation &annotation)
         return Tool::Highlighter;
     if (dynamic_cast<const annotation::LineAnnotation *>(&annotation))
         return Tool::Line;
+    if (dynamic_cast<const annotation::MosaicRectangle *>(&annotation))
+        return Tool::Mosaic;
     if (dynamic_cast<const annotation::RectangleAnnotation *>(&annotation))
         return Tool::Rectangle;
     if (dynamic_cast<const annotation::EllipseAnnotation *>(&annotation))

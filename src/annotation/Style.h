@@ -7,6 +7,10 @@ namespace stasis::annotation {
 // 粗细的范围，单位是逻辑像素。
 inline constexpr int kMinWidth = 1;
 inline constexpr int kMaxWidth = 30;
+inline constexpr int kMaxBrushWidth = 96;
+// 普通马赛克的块边长，单位是逻辑像素。
+inline constexpr int kMinBlockSize = 16;
+inline constexpr int kMaxBlockSize = 64;
 // 圆角半径的上限，单位是逻辑像素。
 inline constexpr int kMaxCornerRadius = 999;
 // 聚光灯四周遮罩的深浅，从 0 到这个值。0 是没有遮罩，最大是全黑。
@@ -20,6 +24,7 @@ struct Style {
     int variant = 0;
     // 矩形的圆角半径。超过短边的一半时按一半画。
     int cornerRadius = 0;
+    int blockSize = 32;
 
     bool operator==(const Style &) const = default;
 };

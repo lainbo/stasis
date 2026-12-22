@@ -78,6 +78,7 @@ CaptureOverlay::CaptureOverlay(const platform::ScreenFrame &frame, const QList<Q
     , m_dimmed(frame.image.copy())
     , m_toDisplay(ui::fromSRgb(frame.image.colorSpace()))
     , m_selector(QRect(QPoint(0, 0), frame.geometry.size()))
+    , m_textures(frame.image)
     , m_tools(tools)
 {
     setAttribute(Qt::WA_OpaquePaintEvent);
@@ -101,6 +102,13 @@ CaptureOverlay::CaptureOverlay(const platform::ScreenFrame &frame, const QList<Q
     m_propertyBar->hide();
     connect(tools, &ToolState::toolChanged, this, &CaptureOverlay::onToolChanged);
     connect(tools, &ToolState::styleChanged, this, &CaptureOverlay::onStyleChanged);
+    connect(tools, &ToolState::brushChanged, this, [this] {
+        if (m_tools->isBrush())
+            updateAnnotations(m_annotations.deselect());
+        m_wheelRemainder = 0;
+        updateCursor(mapFromGlobal(QCursor::pos()));
+        updatePanels();
+    });
     connect(tools, &ToolState::dimmingChanged, this, qOverload<>(&QWidget::update));
 }
 
@@ -200,6 +208,9 @@ CaptureOverlay::Target CaptureOverlay::targetAt(const QPointF &pos) const
     const Handle handle = m_selector.handleAt(pos.toPoint());
     if (handle != Handle::None && handle != Handle::Move)
         return Target::SelectionEdge;
+    // 涂抹时即使从已有标注上起笔，也要画出新的一笔。
+    if (m_tools->isBrush())
+        return Target::Canvas;
     if (annotationHandle)
         return Target::AnnotationHandle;
     return m_annotations.hasItemAt(pos, m_selector.rect()) ? Target::AnnotationBody : Target::Canvas;
@@ -227,7 +238,12 @@ void CaptureOverlay::mousePressEvent(QMouseEvent *event)
     }
     if (target == Target::Canvas) {
         if (tool) {
-            updateAnnotations(m_annotations.begin(createAnnotation(*tool, m_tools->style(), pos), pos));
+            if (m_tools->isBrush()) {
+                auto stroke = std::make_unique<annotation::MosaicStroke>(m_tools->style(), pos, m_textures);
+                updateAnnotations(m_annotations.beginStroke(std::move(stroke), pos));
+            } else {
+                updateAnnotations(m_annotations.begin(createAnnotation(*tool, m_tools->style(), pos, m_textures), pos));
+            }
             showDrawingCursor();
             return;
         }
@@ -252,7 +268,7 @@ void CaptureOverlay::mouseMoveEvent(QMouseEvent *event)
         if (const auto handle = m_annotations.rotatingHandle())
             setCursor(handleCursor(*handle));
         // 拖动手柄改了圆角时，二级菜单里的数值跟着变。
-        if (m_tools->tool())
+        if (m_tools->tool() && m_annotations.selected())
             m_tools->setStyle(m_annotations.selected()->style());
         return;
     }
@@ -269,6 +285,8 @@ void CaptureOverlay::mouseReleaseEvent(QMouseEvent *event)
     if (event->button() != Qt::LeftButton)
         return;
     if (m_annotations.isDragging()) {
+        if (m_tools->isBrush())
+            updateAnnotations(m_annotations.dragTo(event->position(), false));
         updateAnnotations(m_annotations.finish());
         updateCursor(event->position());
         return;
@@ -313,6 +331,8 @@ void CaptureOverlay::wheelEvent(QWheelEvent *event)
         return;
     if (m_tools->tool() == Tool::Spotlight)
         m_tools->setDimming(m_tools->dimming() + steps * kDimmingPerStep);
+    else if (m_tools->hasBlockSize() && !m_tools->isBrush())
+        m_tools->setBlockSize(m_tools->style().blockSize + steps);
     else
         m_tools->setWidth(m_tools->style().width + steps);
     // 滚轮调的就是滑杆的数值，接着也可以用方向键微调。
@@ -420,13 +440,13 @@ void CaptureOverlay::showDrawingCursor()
     const annotation::Style &style = m_tools->style();
     std::optional<QColor> dotColor;
     // 正在画的线条已经显示了粗细和颜色，圆点会盖住它的末端，这时只显示短线。
-    if (const ToolSpec &spec = toolSpec(*m_tools->tool()); spec.hasColor && !m_annotations.isDragging()) {
+    if (const ToolSpec &spec = toolSpec(*m_tools->tool()); m_tools->hasColor() && !m_annotations.isDragging()) {
         dotColor = m_toDisplay.map(style.color);
         dotColor->setAlphaF(spec.cursorDotOpacity);
     }
 
     const qreal dpr = m_image.devicePixelRatio();
-    const int width = m_tools->variant().hasWidth ? style.width : kColorDotSize;
+    const int width = m_tools->variant().hasWidth || m_tools->isBrush() ? style.width : kColorDotSize;
     const int radius = drawingCursorRadius(width);
     QImage image(QSize(radius, radius) * 2 * dpr, QImage::Format_ARGB32_Premultiplied);
     image.setDevicePixelRatio(dpr);
@@ -435,6 +455,14 @@ void CaptureOverlay::showDrawingCursor()
     QPainter painter(&image);
     painter.translate(radius, radius);
     paintDrawingCursor(painter, width, dotColor);
+    if (m_tools->isBrush() && !dotColor) {
+        // 空心圆标出笔触边界，不挡住待遮盖的内容。
+        painter.setBrush(Qt::NoBrush);
+        for (const auto &[color, thickness] : {std::pair(Qt::white, 3), std::pair(Qt::black, 1)}) {
+            painter.setPen(QPen(color, thickness));
+            painter.drawEllipse(QPointF(), width / 2.0, width / 2.0);
+        }
+    }
     painter.end();
 
     if (image != m_drawingCursorImage) {
@@ -472,6 +500,7 @@ void CaptureOverlay::updateAnnotations(const QRectF &area)
 
 void CaptureOverlay::onSelectionUpdated()
 {
+    m_textures.setSelection(m_selector.rect());
     const QRect bounds = decorationBounds();
     update(m_decorationBounds | bounds);
     m_decorationBounds = bounds;
@@ -482,10 +511,14 @@ void CaptureOverlay::onSelectionUpdated()
 void CaptureOverlay::onToolChanged()
 {
     // 选了工具时，选中的标注要和工具的类型、样式一致。类型不同或者收起了工具就取消选中。
-    if (const auto *selected = m_annotations.selected(); selected && m_tools->tool() == toolOf(*selected))
+    if (const auto *selected = m_annotations.selected(); selected && m_tools->tool() == toolOf(*selected)) {
+        // 即使上次用的是画笔，重新选中马赛克矩形后也要显示矩形的编辑选项。
+        if (m_tools->isBrush())
+            m_tools->setBrush(false);
         m_tools->setStyle(selected->style());
-    else
+    } else {
         updateAnnotations(m_annotations.deselect());
+    }
     m_annotations.setSpotlightActive(m_tools->tool() == Tool::Spotlight);
     m_wheelRemainder = 0;
     updateCursor(mapFromGlobal(QCursor::pos()));
@@ -496,6 +529,8 @@ void CaptureOverlay::onStyleChanged()
 {
     // 工具的样式同时作用于选中的标注。刚画完的标注就是选中的。
     updateAnnotations(m_annotations.setSelectedStyle(m_tools->style()));
+    if (m_tools->tool() == Tool::Mosaic)
+        updatePanels();
     if (cursor() == m_drawingCursor)
         showDrawingCursor();
 }

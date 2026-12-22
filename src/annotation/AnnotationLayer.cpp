@@ -1,5 +1,6 @@
 #include "annotation/AnnotationLayer.h"
 
+#include "annotation/Mosaic.h"
 #include "annotation/ShapeAnnotation.h"
 
 #include <QImage>
@@ -21,7 +22,7 @@ constexpr qreal kHandleRadius = 4.5;
 constexpr qreal kHandleGrabRadius = 9;
 
 // item 不是聚光灯时返回空指针。
-const SpotlightAnnotation *asSpotlight(const std::unique_ptr<Annotation> &item)
+const SpotlightAnnotation *asSpotlight(const std::unique_ptr<Paintable> &item)
 {
     return dynamic_cast<const SpotlightAnnotation *>(item.get());
 }
@@ -65,12 +66,23 @@ std::optional<Handle> AnnotationLayer::rotatingHandle() const
     });
 }
 
+QRectF AnnotationLayer::beginStroke(std::unique_ptr<MosaicStroke> stroke, const QPointF &pos)
+{
+    const QRectF before = deselect();
+    m_stroke = stroke.get();
+    m_items.push_back(std::move(stroke));
+    m_drag = Drag::Stroke;
+    m_lastPos = pos;
+    return before | m_stroke->append(pos);
+}
+
 QRectF AnnotationLayer::begin(std::unique_ptr<Annotation> annotation, const QPointF &pos)
 {
     const QRectF before = deselect();
     const bool wasMasked = hasMask();
     m_selected = annotation.get();
-    m_items.insert(asSpotlight(annotation) ? m_items.begin() : m_items.end(), std::move(annotation));
+    const bool spotlight = dynamic_cast<SpotlightAnnotation *>(m_selected);
+    m_items.insert(spotlight ? m_items.begin() : m_items.end(), std::move(annotation));
     m_drag = Drag::Draw;
     m_lastPos = pos;
     return wasMasked == hasMask() ? before | paintedArea(*m_selected) : kEverywhere;
@@ -96,6 +108,10 @@ QRectF AnnotationLayer::press(const QPointF &pos, const QRectF &visibleArea)
 
 QRectF AnnotationLayer::dragTo(const QPointF &pos, bool constrained)
 {
+    if (m_stroke) {
+        m_lastPos = pos;
+        return m_stroke->append(pos);
+    }
     const QRectF before = paintedArea(*m_selected);
     if (m_drag == Drag::Draw)
         m_selected->dragTo(pos, constrained);
@@ -109,6 +125,8 @@ QRectF AnnotationLayer::dragTo(const QPointF &pos, bool constrained)
 
 QRectF AnnotationLayer::finish()
 {
+    if (m_stroke)
+        return deselect();
     const bool discard = m_drag == Drag::Draw && m_selected->isEmpty();
     m_drag = Drag::None;
     return discard ? removeSelected() : paintedArea(*m_selected);
@@ -118,6 +136,7 @@ QRectF AnnotationLayer::deselect()
 {
     const QRectF area = m_selected ? paintedArea(*m_selected) : QRectF();
     m_selected = nullptr;
+    m_stroke = nullptr;
     m_drag = Drag::None;
     return area;
 }
@@ -207,16 +226,17 @@ void AnnotationLayer::paintSkeleton(QPainter &painter, const QColor &color) cons
 Annotation *AnnotationLayer::itemAt(const QPointF &pos, const QRectF &visibleArea) const
 {
     const bool visible = visibleArea.contains(pos);
-    const auto hit = [&](const std::unique_ptr<Annotation> &item) {
+    const auto hit = [&](Annotation *item) {
         if (item->contains(pos, kBodyTolerance))
             return true;
-        const auto *spotlight = asSpotlight(item);
+        const auto *spotlight = dynamic_cast<const SpotlightAnnotation *>(item);
         return m_spotlightActive && spotlight && spotlight->litArea().contains(pos);
     };
     // 从最上层开始找。
     for (const auto &item : m_items | std::views::reverse) {
-        if ((visible || item.get() == m_selected) && hit(item))
-            return item.get();
+        auto *annotation = dynamic_cast<Annotation *>(item.get());
+        if (annotation && (visible || annotation == m_selected) && hit(annotation))
+            return annotation;
     }
     return nullptr;
 }

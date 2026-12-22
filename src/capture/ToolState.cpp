@@ -1,5 +1,7 @@
 #include "capture/ToolState.h"
 
+#include "annotation/Mosaic.h"
+
 #include <QAction>
 #include <QActionGroup>
 #include <QIcon>
@@ -15,6 +17,8 @@ constexpr auto kColorKey = "color";
 constexpr auto kWidthKey = "width";
 constexpr auto kVariantKey = "variant";
 constexpr auto kCornerRadiusKey = "cornerRadius";
+constexpr auto kBlockSizeKey = "blockSize";
+constexpr auto kBrushKey = "brush";
 constexpr auto kDimmingKey = "dimming";
 
 constexpr int kDefaultDimming = 35;
@@ -22,6 +26,11 @@ constexpr int kDefaultDimming = 35;
 QString settingsGroup(const ToolSpec &spec)
 {
     return QStringLiteral("annotation/") + spec.settingsKey;
+}
+
+int maxWidth(Tool tool)
+{
+    return tool == Tool::Mosaic ? annotation::kMaxBrushWidth : annotation::kMaxWidth;
 }
 
 // 设置文件可能被手动改过，或者来自样式更少的旧版本，读出的值不合理时用默认值。
@@ -32,13 +41,15 @@ annotation::Style loadStyle(const ToolSpec &spec)
     const annotation::Style &defaults = spec.defaultStyle;
     const QColor color = QColor::fromString(settings.value(kColorKey).toString());
     const int width = settings.value(kWidthKey, defaults.width).toInt();
+    const int blockSize = settings.value(kBlockSizeKey, defaults.blockSize).toInt();
     const int variant = settings.value(kVariantKey, defaults.variant).toInt();
     const int cornerRadius = settings.value(kCornerRadiusKey, defaults.cornerRadius).toInt();
     return {
         .color = color.isValid() ? color : defaults.color,
-        .width = std::clamp(width, annotation::kMinWidth, annotation::kMaxWidth),
+        .width = std::clamp(width, annotation::kMinWidth, maxWidth(spec.tool)),
         .variant = variant >= 0 && variant < spec.variants.size() ? variant : defaults.variant,
         .cornerRadius = std::clamp(cornerRadius, 0, annotation::kMaxCornerRadius),
+        .blockSize = std::clamp(blockSize, annotation::kMinBlockSize, annotation::kMaxBlockSize),
     };
 }
 
@@ -49,6 +60,8 @@ void saveStyle(const ToolSpec &spec, const annotation::Style &style)
     settings.setValue(kColorKey, style.color.name());
     settings.setValue(kWidthKey, style.width);
     settings.setValue(kVariantKey, style.variant);
+    if (spec.tool == Tool::Mosaic)
+        settings.setValue(kBlockSizeKey, style.blockSize);
     if (spec.hasCornerRadius)
         settings.setValue(kCornerRadiusKey, style.cornerRadius);
 }
@@ -64,6 +77,9 @@ ToolState::ToolState(QObject *parent)
     : QObject(parent)
 {
     QSettings settings;
+    settings.beginGroup(settingsGroup(toolSpec(Tool::Mosaic)));
+    m_brush = settings.value(kBrushKey, false).toBool();
+    settings.endGroup();
     settings.beginGroup(settingsGroup(toolSpec(Tool::Spotlight)));
     m_dimming = clampDimming(settings.value(kDimmingKey, kDefaultDimming).toInt());
 
@@ -114,10 +130,10 @@ void ToolState::setColor(const QColor &color)
 
 void ToolState::setWidth(int width)
 {
-    if (!variant().hasWidth)
+    if (!variant().hasWidth && !isBrush())
         return;
     annotation::Style style = this->style();
-    style.width = std::clamp(width, annotation::kMinWidth, annotation::kMaxWidth);
+    style.width = std::clamp(width, annotation::kMinWidth, maxWidth(*m_tool));
     setStyle(style);
 }
 
@@ -132,6 +148,35 @@ void ToolState::setVariant(int variant)
 {
     annotation::Style style = this->style();
     style.variant = variant;
+    setStyle(style);
+}
+
+bool ToolState::hasColor() const
+{
+    return toolSpec(*m_tool).hasColor
+        || (m_tool == Tool::Mosaic && style().variant == annotation::MosaicTextures::Noise);
+}
+
+bool ToolState::hasBlockSize() const
+{
+    return m_tool == Tool::Mosaic && style().variant == annotation::MosaicTextures::Pixels;
+}
+
+void ToolState::setBrush(bool brush)
+{
+    if (m_brush == brush)
+        return;
+    m_brush = brush;
+    QSettings settings;
+    settings.beginGroup(settingsGroup(toolSpec(Tool::Mosaic)));
+    settings.setValue(kBrushKey, brush);
+    emit brushChanged();
+}
+
+void ToolState::setBlockSize(int size)
+{
+    annotation::Style style = this->style();
+    style.blockSize = std::clamp(size, annotation::kMinBlockSize, annotation::kMaxBlockSize);
     setStyle(style);
 }
 

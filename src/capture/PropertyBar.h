@@ -39,6 +39,9 @@ private:
     QHBoxLayout *m_variantLayout = nullptr;
     QButtonGroup *m_variantButtons = nullptr;
     QWidget *m_variantSeparator = nullptr;
+    QWidget *m_modes = nullptr;
+    QButtonGroup *m_modeButtons = nullptr;
+    QLabel *m_brushLabel = nullptr;
     QSlider *m_width = nullptr;
     QLabel *m_widthLabel = nullptr;
     // 圆角的名称和输入框，只在工具能调圆角时显示。
@@ -46,6 +49,9 @@ private:
     ui::NumberField *m_cornerRadius = nullptr;
     QWidget *m_colorSeparator = nullptr;
     ui::ColorControl *m_color = nullptr;
+    QWidget *m_blockGroup = nullptr;
+    QSlider *m_blockSize = nullptr;
+    QLabel *m_blockLabel = nullptr;
     // 遮罩的名称、滑块和数值，只在选中聚光灯工具时显示。
     QWidget *m_dimmingGroup = nullptr;
     QSlider *m_dimming = nullptr;
