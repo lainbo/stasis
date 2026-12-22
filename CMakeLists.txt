@@ -20,19 +20,22 @@ set(CMAKE_OBJCXX_STANDARD_REQUIRED ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 set(STASIS_BUNDLE_ID "com.stasis.Stasis" CACHE STRING "macOS 应用的 Bundle Identifier")
-# 签名身份：钥匙串里有 scripts/create-local-signing-identity.sh 创建的证书时使用它，
-# 否则用临时签名（-），临时签名每次构建都会变，构建后要重新授予录屏权限。
-set(STASIS_LOCAL_SIGNING_IDENTITY "Stasis Local Development")
-execute_process(
-    COMMAND security find-certificate -c "${STASIS_LOCAL_SIGNING_IDENTITY}"
-    RESULT_VARIABLE local_identity_missing OUTPUT_QUIET ERROR_QUIET
-)
-if(local_identity_missing)
-    set(default_codesign_identity "-")
-else()
-    set(default_codesign_identity "${STASIS_LOCAL_SIGNING_IDENTITY}")
+# 签名身份默认是 scripts/create-local-signing-identity.sh 创建的证书。
+# 录屏权限跟着签名走，找不到证书时要停下来：换成临时签名（-）也能构建，但已经授予的权限会失效。
+set(STASIS_CODESIGN_IDENTITY "Stasis Local Development" CACHE STRING "codesign 使用的签名身份")
+if(NOT STASIS_CODESIGN_IDENTITY STREQUAL "-")
+    execute_process(
+        COMMAND security find-certificate -c "${STASIS_CODESIGN_IDENTITY}"
+        RESULT_VARIABLE identity_missing OUTPUT_QUIET ERROR_QUIET
+    )
+    if(identity_missing)
+        message(FATAL_ERROR
+            "钥匙串里找不到签名证书“${STASIS_CODESIGN_IDENTITY}”。\n"
+            "还没创建过证书：运行 scripts/create-local-signing-identity.sh。\n"
+            "已经创建过：当前环境读不到登录钥匙串（例如在沙盒里），换到本机终端里构建。\n"
+            "只构建和运行测试，不使用 Stasis.app：加上 -DSTASIS_CODESIGN_IDENTITY=-")
+    endif()
 endif()
-set(STASIS_CODESIGN_IDENTITY "${default_codesign_identity}" CACHE STRING "codesign 使用的签名身份")
 message(STATUS "代码签名身份：${STASIS_CODESIGN_IDENTITY}")
 
 find_package(Qt6 6.5 REQUIRED COMPONENTS Widgets)
@@ -83,6 +86,13 @@ set_target_properties(Stasis PROPERTIES
     MACOSX_BUNDLE_SHORT_VERSION_STRING "${PROJECT_VERSION}"
 )
 
+# 链接会覆盖原来的程序。先试签一个文件，不能签名时在这里停下，保留原来能用的 Stasis.app。
+set(signing_probe "${CMAKE_CURRENT_BINARY_DIR}/signing-probe")
+add_custom_command(TARGET Stasis PRE_LINK
+    COMMAND "${CMAKE_COMMAND}" -E copy /usr/bin/true "${signing_probe}"
+    COMMAND codesign --force --sign "${STASIS_CODESIGN_IDENTITY}" "${signing_probe}"
+    VERBATIM
+)
 # 屏幕录制权限按代码签名识别应用，签名身份不变，重新构建后权限才会保留。
 add_custom_command(TARGET Stasis POST_BUILD
     COMMAND codesign --force --sign "${STASIS_CODESIGN_IDENTITY}"

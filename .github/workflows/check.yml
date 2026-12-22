@@ -15,4 +15,6 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: brew bundle
+      # CI 上没有本机的签名证书，用临时签名。这个设置会留在构建目录里，下一步沿用。
+      - run: cmake --preset debug -DSTASIS_CODESIGN_IDENTITY=-
       - run: cmake --workflow --preset debug

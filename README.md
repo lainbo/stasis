@@ -90,15 +90,14 @@ cmake --build --preset release
 
 ### 签名证书和录屏权限
 
-macOS 按应用的代码签名记住“录屏与系统录音”权限。构建时 CMake 会在钥匙串里查找名为“Stasis Local Development”的证书：
+macOS 按应用的代码签名记住“录屏与系统录音”权限。构建时用钥匙串里名为“Stasis Local Development”的证书签名，签名身份固定，重新构建后权限仍然有效。
 
-- 找到就用它签名。签名身份固定，重新构建后权限仍然有效。
-- 找不到就用临时签名（`-`）。临时签名每次构建都会变化，每次构建后都要重新授予权限。
+找不到这个证书，或者当前环境读不到登录钥匙串（例如 AI 编程工具的沙盒）时，构建会报错停止，原来的 `Stasis.app` 保持不变。换到本机终端里构建即可。
 
-`STASIS_CODESIGN_IDENTITY` 记录在 CMake 缓存里。先配置过构建目录、后创建证书时，要重新配置一次：
+只想构建和运行测试、不使用 `Stasis.app` 时，可以改用临时签名。临时签名每次构建都会变化，录屏权限会失效，所以要放在单独的构建目录里：
 
 ```bash
-cmake --preset debug -DSTASIS_CODESIGN_IDENTITY="Stasis Local Development"
+cmake --preset debug -B build/adhoc -DSTASIS_CODESIGN_IDENTITY=-
 ```
 
 第一次截图时 Stasis 会提示需要权限，点“打开系统设置”，在“隐私与安全性 → 录屏与系统录音”里打开 Stasis 的开关，再按系统提示退出并重新打开 Stasis。
