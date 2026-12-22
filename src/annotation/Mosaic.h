@@ -18,6 +18,8 @@ public:
 
     explicit MosaicTextures(const QImage &source);
     void setSelection(const QRect &selection);
+    // 换成另一张截图，方格重新取色。
+    void setSource(const QImage &source);
     QBrush brush(const Style &style, const QColorTransform &toTarget) const;
 
 private:
@@ -66,6 +68,7 @@ public:
 
     QRectF append(const QPointF &pos);
     void paint(QPainter &painter, const QColorTransform &toTarget) const override;
+    void translate(const QPointF &offset) override;
 
 private:
     // 长笔迹分段缓存轮廓，鼠标移动只需重算末段。每段从上一段的终点开始。

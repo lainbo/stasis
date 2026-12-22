@@ -26,6 +26,7 @@ public:
     explicit RegionSelector(const QRect &bounds);
 
     QRect rect() const { return m_rect; }
+    void setRect(const QRect &rect) { m_rect = rect; }
     bool hasSelection() const { return !m_rect.isEmpty(); }
     bool isDragging() const { return m_drag != Drag::None; }
 

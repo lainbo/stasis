@@ -1,11 +1,13 @@
 #include "capture/CaptureSession.h"
 
 #include "capture/CaptureOverlay.h"
+#include "capture/ScrollCapture.h"
 #include "capture/ToolState.h"
 #include "output/ImageOutput.h"
 #include "platform/Windowing.h"
 
 #include <QAction>
+#include <QActionGroup>
 #include <QCursor>
 #include <QIcon>
 
@@ -30,6 +32,26 @@ CaptureSession::CaptureSession(const QList<platform::ScreenFrame> &frames, QObje
     m_deleteAction->setShortcuts({Qt::Key_Backspace, Qt::Key_Delete});
     connect(m_deleteAction, &QAction::triggered, this, [this] { selectedOverlay()->deleteSelectedAnnotation(); });
 
+    m_scrollAction = new QAction(QIcon(QStringLiteral(":/icons/scroll-capture.svg")), tr("长截图"), this);
+    m_scrollAction->setToolTip(tr("长截图：滚动页面，拼成一张长图"));
+    m_scrollAction->setCheckable(true);
+    connect(m_scrollAction, &QAction::toggled, this, &CaptureSession::setScrolling);
+    // 选了标注工具就停下来画。
+    connect(m_tools, &ToolState::toolChanged, this, [this] {
+        if (m_tools->tool())
+            m_scrollAction->setChecked(false);
+    });
+    auto *directions = new QActionGroup(this);
+    QAction *verticalAction = directions->addAction(QIcon(QStringLiteral(":/icons/scroll-vertical.svg")), tr("纵向"));
+    verticalAction->setToolTip(tr("上下滚动。换方向后重新开始截"));
+    m_horizontalAction = directions->addAction(QIcon(QStringLiteral(":/icons/scroll-horizontal.svg")), tr("横向"));
+    m_horizontalAction->setToolTip(tr("左右滚动。换方向后重新开始截"));
+    for (QAction *action : directions->actions())
+        action->setCheckable(true);
+    verticalAction->setChecked(true);
+    connect(m_horizontalAction, &QAction::toggled, this,
+            [this](bool checked) { m_scroll->setDirection(checked ? Qt::Horizontal : Qt::Vertical); });
+
     const QList<QList<QAction *>> toolbarItems{
         {m_tools->action(Tool::Arrow), m_tools->action(Tool::Line)},
         {m_tools->action(Tool::Rectangle), m_tools->action(Tool::Ellipse), m_tools->action(Tool::Spotlight)},
@@ -37,10 +59,16 @@ CaptureSession::CaptureSession(const QList<platform::ScreenFrame> &frames, QObje
         {m_tools->action(Tool::Highlighter)},
         {m_tools->action(Tool::Mosaic)},
         {},
+        {m_scrollAction},
+        {},
         {m_cancelAction},
         {m_saveAction},
         {m_copyAction},
     };
+    m_scrollToolbarItems = toolbarItems;
+    const auto afterScroll = toolbarItems.indexOf({m_scrollAction}) + 1;
+    m_scrollToolbarItems.insert(afterScroll, {m_horizontalAction});
+    m_scrollToolbarItems.insert(afterScroll, {verticalAction});
     for (const platform::ScreenFrame &frame : frames) {
         auto &overlay = m_overlays.emplace_back(std::make_unique<CaptureOverlay>(frame, toolbarItems, m_tools));
         CaptureOverlay *current = overlay.get();
@@ -98,26 +126,65 @@ void CaptureSession::updateActions()
     m_deleteAction->setEnabled(hasSelection);
 }
 
+void CaptureSession::setScrolling(bool scrolling)
+{
+    CaptureOverlay *overlay = selectedOverlay();
+    if (!scrolling) {
+        takeLongImage();
+        platform::prepareOverlayWindow(overlay);
+        overlay->show();
+        m_scroll->stop();
+        overlay->activateWindow();
+        return;
+    }
+    if (m_tools->tool())
+        m_tools->action(*m_tools->tool())->setChecked(false);
+    if (!m_scroll) {
+        m_scroll = std::make_unique<ScrollCapture>(overlay->geometry(), overlay->selection(), overlay->imageScale(),
+                                                   m_scrollToolbarItems);
+    }
+    m_scroll->start();
+    for (const auto &other : m_overlays)
+        other->hide();
+    m_scroll->activate();
+}
+
+void CaptureSession::takeLongImage()
+{
+    if (const auto image = m_scroll->result())
+        selectedOverlay()->showLongImage(*image);
+}
+
 void CaptureSession::copySelection()
 {
+    if (m_scrollAction->isChecked())
+        takeLongImage();
     output::copyImage(selectedOverlay()->selectedImage());
     finish();
 }
 
 void CaptureSession::saveSelection()
 {
+    if (m_scrollAction->isChecked())
+        takeLongImage();
     const QImage image = selectedOverlay()->selectedImage();
     // 先收起覆盖窗口，保存对话框才不会被挡住。
-    for (const auto &overlay : m_overlays)
-        overlay->hide();
+    hideWindows();
     output::saveImageWithDialog(image);
     finish();
 }
 
-void CaptureSession::finish()
+void CaptureSession::hideWindows()
 {
+    if (m_scroll)
+        m_scroll->stop();
     for (const auto &overlay : m_overlays)
         overlay->hide();
+}
+
+void CaptureSession::finish()
+{
+    hideWindows();
     platform::restorePreviousApp();
     emit finished();
 }

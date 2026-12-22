@@ -3,7 +3,10 @@
 #include "annotation/TextAnnotation.h"
 #include "capture/CaptureToolbar.h"
 #include "capture/DrawingCursor.h"
+#include "capture/PanelLayout.h"
 #include "capture/PropertyBar.h"
+#include "capture/ScrollPreview.h"
+#include "capture/ScrollStitcher.h"
 #include "capture/ToolState.h"
 #include "platform/Windowing.h"
 #include "ui/Colors.h"
@@ -27,20 +30,20 @@ namespace stasis {
 
 namespace {
 
-const QColor kAccent(0x0A, 0x84, 0xFF);
-const QColor kDim(0, 0, 0, 110);
 const QColor kLabelBackground(0, 0, 0, 180);
 constexpr int kHandleSize = 7;
 constexpr int kLabelGap = 6;
 constexpr QSize kLabelPadding(6, 3);
-// 工具栏和选区、屏幕边缘的间距。
-constexpr int kPanelGap = 8;
 // 工具栏和下面二级菜单的间距。
 constexpr int kPropertyBarGap = 4;
 // 触摸板每滑动这么多像素，粗细改变 1。
 constexpr int kTouchpadPixelsPerWidth = 10;
 // 滚轮每滚一格，遮罩的深浅改变这么多。
 constexpr int kDimmingPerStep = 5;
+// 鼠标滚轮每滚一格，长图翻过这么多逻辑像素。
+constexpr int kScrollPerStep = 60;
+// 绘图引擎一次最多画 32767 像素宽或高的图片，更大的长图分块画。
+constexpr int kPaintBlock = 8192;
 
 std::array<QPoint, 8> handleCenters(const QRect &rect)
 {
@@ -52,22 +55,6 @@ std::array<QPoint, 8> handleCenters(const QRect &rect)
     const int midY = (top + bottom) / 2;
     return {QPoint(left, top),     QPoint(midX, top),    QPoint(right, top),   QPoint(right, midY),
             QPoint(right, bottom), QPoint(midX, bottom), QPoint(left, bottom), QPoint(left, midY)};
-}
-
-// 工具栏（连同二级菜单）优先放在选区下方并与右边对齐；下方放不下就放到上方，上下都放不下就放进选区里。
-QPoint panelPosition(const QSize &size, const QRect &selection, const QRect &area)
-{
-    const int selectionRight = selection.x() + selection.width();
-    const int selectionBottom = selection.y() + selection.height();
-
-    const int x = std::clamp(selectionRight - size.width(), kPanelGap, area.width() - kPanelGap - size.width());
-    int y = selectionBottom + kPanelGap;
-    if (y + size.height() > area.height()) {
-        y = selection.y() - kPanelGap - size.height();
-        if (y < 0)
-            y = selectionBottom - kPanelGap - size.height();
-    }
-    return {x, y};
 }
 
 } // namespace
@@ -99,7 +86,7 @@ CaptureOverlay::CaptureOverlay(const platform::ScreenFrame &frame, const QList<Q
     // 先于工具栏和二级菜单创建，重叠时它们在上面。
     m_editor = std::make_unique<ui::TextEditor>(this);
     connect(m_editor.get(), &ui::TextEditor::edited, this,
-            [this] { updateAnnotations(m_annotations.layoutSelectedText(m_selector.rect())); });
+            [this] { updateAnnotations(m_annotations.layoutSelectedText(visibleArea())); });
     connect(m_editor.get(), &ui::TextEditor::finishRequested, this, &CaptureOverlay::finishEditing);
 
     m_toolbar = new CaptureToolbar(toolbarItems, this);
@@ -107,6 +94,10 @@ CaptureOverlay::CaptureOverlay(const platform::ScreenFrame &frame, const QList<Q
     // 二级菜单先于本窗口连接工具切换的信号：换好按钮、算好尺寸后，本窗口再摆放它。
     m_propertyBar = new PropertyBar(tools, m_toDisplay, this);
     m_propertyBar->hide();
+    m_preview = new ScrollPreview(this);
+    m_preview->hide();
+    connect(m_preview, &ScrollPreview::viewRequested, this,
+            [this](qreal ratio) { setViewStart(qRound(ratio * lastViewStart())); });
     connect(tools, &ToolState::toolChanged, this, &CaptureOverlay::onToolChanged);
     connect(tools, &ToolState::styleChanged, this, &CaptureOverlay::onStyleChanged);
     connect(tools, &ToolState::brushChanged, this, [this] {
@@ -134,15 +125,97 @@ void CaptureOverlay::deleteSelectedAnnotation()
     updateAnnotations(m_annotations.removeSelected());
 }
 
+void CaptureOverlay::showLongImage(const LongImage &image)
+{
+    // 正在编辑的文字放开以后才能移动。
+    finishEditing();
+    m_annotations.translate((m_long ? m_long->origin : QPointF()) - image.origin);
+    m_image = image.image;
+    m_long = {image.direction, image.stitcher, image.origin, image.viewStart};
+    m_textures.setSource(m_image);
+    m_selector.setRect(image.selection);
+    onSelectionUpdated();
+    update();
+}
+
+QPoint CaptureOverlay::imageOffset() const
+{
+    if (!m_long)
+        return {};
+    const QPoint start = m_long->direction == Qt::Vertical ? QPoint(0, m_long->start) : QPoint(m_long->start, 0);
+    return m_selector.rect().topLeft() - start;
+}
+
+QRect CaptureOverlay::exportedArea() const
+{
+    return m_long ? QRectF(QPointF(), m_image.deviceIndependentSize()).toAlignedRect() : m_selector.rect();
+}
+
+int CaptureOverlay::lastViewStart() const
+{
+    const QSize hidden = exportedArea().size() - m_selector.rect().size();
+    return m_long->direction == Qt::Vertical ? hidden.height() : hidden.width();
+}
+
+void CaptureOverlay::setViewStart(int start)
+{
+    start = std::clamp(start, 0, lastViewStart());
+    if (start == m_long->start)
+        return;
+    // 输入框不会被选区的边缘裁掉，翻走之前先结束编辑。
+    finishEditing();
+    m_long->start = start;
+    updatePanels();
+    updateCursor(mapFromGlobal(QCursor::pos()));
+    update();
+}
+
+void CaptureOverlay::scrollLongImage(const QWheelEvent *event)
+{
+    // 触摸板给出滑动的像素数。鼠标滚轮只有上下，横向的长图也用它翻看。
+    QPointF delta = event->pixelDelta();
+    if (delta.isNull())
+        delta = QPointF(event->angleDelta()) * kScrollPerStep / QWheelEvent::DefaultDeltasPerStep;
+    const bool useX = m_long->direction == Qt::Horizontal && delta.x() != 0;
+    setViewStart(m_long->start - qRound(useX ? delta.x() : delta.y()));
+}
+
+void CaptureOverlay::updatePreview(const QRect &panels)
+{
+    const QRect area = previewArea(ScrollPreview::minimumSpace(), m_selector.rect(), panels, m_long->direction, size());
+    const QSize shown = toPixels(m_selector.rect()).size();
+    m_preview->showImage(*m_long->stitcher, m_long->direction, qRound(m_long->start * imageScale()),
+                         m_long->direction == Qt::Vertical ? shown.height() : shown.width(), area.size());
+    m_preview->move(previewPosition(m_preview->size(), m_selector.rect(), area));
+    m_preview->show();
+}
+
+RegionSelector::Handle CaptureOverlay::selectionHandleAt(const QPoint &pos) const
+{
+    using Handle = RegionSelector::Handle;
+    // 长截图的范围在滚动时已经定好，不能再从边上调整。
+    if (m_long)
+        return m_selector.rect().contains(pos) ? Handle::Move : Handle::None;
+    return m_selector.handleAt(pos);
+}
+
 QImage CaptureOverlay::selectedImage() const
 {
-    const QRect pixels = toPixels(m_selector.rect());
+    const QRect pixels = toPixels(exportedArea()) & m_image.rect();
     QImage image = m_image.copy(pixels);
-    {
-        // 图片从选区左上角开始，标注的坐标是整个窗口的逻辑像素。
-        QPainter painter(&image);
-        painter.translate(-QPointF(pixels.topLeft()) / image.devicePixelRatio());
-        paintAnnotations(painter, m_selector.rect());
+    const qreal dpr = image.devicePixelRatio();
+    for (int y = 0; y < image.height(); y += kPaintBlock) {
+        for (int x = 0; x < image.width(); x += kPaintBlock) {
+            const QSize size = QSize(kPaintBlock, kPaintBlock).boundedTo(image.size() - QSize(x, y));
+            QImage block(image.scanLine(y) + qsizetype(x) * image.depth() / 8, size.width(), size.height(),
+                         image.bytesPerLine(), image.format());
+            block.setDevicePixelRatio(dpr);
+            // 这一块从 origin 开始，标注的坐标从截图画面的左上角算起。
+            const QPointF origin = QPointF(pixels.topLeft() + QPoint(x, y)) / dpr;
+            QPainter painter(&block);
+            painter.translate(-origin);
+            paintAnnotations(painter, QRectF(origin, QSizeF(size) / dpr).toAlignedRect());
+        }
     }
     // 和系统截图一样按缩放比例写入 DPI，Retina 截图在预览等应用里按屏幕上的大小显示。
     const int dotsPerMeter = qRound(m_image.devicePixelRatio() * 72 / 0.0254);
@@ -164,10 +237,12 @@ void CaptureOverlay::paintSelection(QPainter &painter, const QRect &dirty)
 {
     const QRect selection = m_selector.rect();
     if (const QRect bright = selection & dirty; !bright.isEmpty()) {
-        painter.drawImage(bright, m_image, toPixels(bright));
+        const QRect area = bright.translated(-imageOffset());
+        painter.drawImage(bright, m_image, toPixels(area));
         painter.save();
         painter.setClipRect(bright);
-        paintAnnotations(painter, bright);
+        painter.translate(imageOffset());
+        paintAnnotations(painter, area);
         painter.restore();
     }
 
@@ -176,10 +251,13 @@ void CaptureOverlay::paintSelection(QPainter &painter, const QRect &dirty)
     painter.setBrush(Qt::NoBrush);
     painter.drawRect(QRectF(selection).adjusted(-0.5, -0.5, 0.5, 0.5));
 
-    painter.setBrush(Qt::white);
-    for (const QPoint &center : handleCenters(selection)) {
-        painter.drawRect(
-            QRectF(center.x() - kHandleSize / 2.0, center.y() - kHandleSize / 2.0, kHandleSize, kHandleSize));
+    // 长截图的选区已经固定，不显示调整大小的方块。
+    if (!m_long) {
+        painter.setBrush(Qt::white);
+        for (const QPoint &center : handleCenters(selection)) {
+            painter.drawRect(
+                QRectF(center.x() - kHandleSize / 2.0, center.y() - kHandleSize / 2.0, kHandleSize, kHandleSize));
+        }
     }
 
     const QString text = sizeLabelText();
@@ -193,6 +271,7 @@ void CaptureOverlay::paintSelection(QPainter &painter, const QRect &dirty)
     painter.drawText(labelRect, Qt::AlignCenter, text);
 
     // 骨架在选区外也显示，标注的端点落在选区外时仍然可以拖动。
+    painter.translate(imageOffset());
     m_annotations.paintSkeleton(painter, kAccent);
 }
 
@@ -215,7 +294,7 @@ CaptureOverlay::Target CaptureOverlay::targetAt(const QPointF &pos) const
     if (annotationHandle && annotationHandle->kind != annotation::Handle::Kind::Rotate)
         return Target::AnnotationHandle;
     // 标注可以从别处拖动或旋转，和选区的边重叠的地方留给选区。
-    const Handle handle = m_selector.handleAt(pos.toPoint());
+    const Handle handle = selectionHandleAt(pos.toPoint() + imageOffset());
     if (handle != Handle::None && handle != Handle::Move)
         return Target::SelectionEdge;
     // 涂抹时即使从已有标注上起笔，也要画出新的一笔。
@@ -223,17 +302,17 @@ CaptureOverlay::Target CaptureOverlay::targetAt(const QPointF &pos) const
         return Target::Canvas;
     if (annotationHandle)
         return Target::AnnotationHandle;
-    return m_annotations.hasItemAt(pos, m_selector.rect()) ? Target::AnnotationBody : Target::Canvas;
+    return m_annotations.hasItemAt(pos, visibleArea()) ? Target::AnnotationBody : Target::Canvas;
 }
 
 void CaptureOverlay::mousePressEvent(QMouseEvent *event)
 {
     if (event->button() != Qt::LeftButton || isOnPanel(event->position()))
         return;
-    const QPointF pos = event->position();
+    const QPointF pos = event->position() - imageOffset();
     const auto tool = m_tools->tool();
     const Target target = targetAt(pos);
-    const bool onSelected = m_annotations.isSelectedAt(pos, m_selector.rect());
+    const bool onSelected = m_annotations.isSelectedAt(pos, visibleArea());
     m_pressPos = pos;
     m_clickDeselects = m_annotations.selected();
     m_editOnRelease = target == Target::AnnotationBody && onSelected && m_annotations.selectedText();
@@ -246,7 +325,7 @@ void CaptureOverlay::mousePressEvent(QMouseEvent *event)
         control->clearFocus();
 
     if (target == Target::AnnotationHandle || target == Target::AnnotationBody) {
-        updateAnnotations(m_annotations.press(pos, m_selector.rect()));
+        updateAnnotations(m_annotations.press(pos, visibleArea()));
         // 工具换成选中标注的类型和样式，二级菜单显示的就是它，之后的调整也从它现在的样式开始。
         if (tool) {
             m_tools->setTool(toolOf(*m_annotations.selected()));
@@ -267,8 +346,8 @@ void CaptureOverlay::mousePressEvent(QMouseEvent *event)
             return;
         }
         updateAnnotations(m_annotations.deselect());
-        // 只是要结束编辑，不移动选区，也不重新框选。
-        if (wasEditing)
+        // 只是要结束编辑，或者选区已经固定，不移动选区，也不重新框选。
+        if (wasEditing || m_long)
             return;
     }
 
@@ -284,7 +363,7 @@ void CaptureOverlay::mousePressEvent(QMouseEvent *event)
 void CaptureOverlay::mouseMoveEvent(QMouseEvent *event)
 {
     platform::refreshCursor();
-    const QPointF pos = event->position();
+    const QPointF pos = event->position() - imageOffset();
     if (m_annotations.isDragging()) {
         // 点选中的文字时，手抖了一两个像素不算拖动。
         if (m_editOnRelease && !m_annotations.isDrawing()) {
@@ -305,7 +384,7 @@ void CaptureOverlay::mouseMoveEvent(QMouseEvent *event)
         onSelectionUpdated();
         return;
     }
-    updateCursor(pos);
+    updateCursor(event->position());
 }
 
 void CaptureOverlay::mouseReleaseEvent(QMouseEvent *event)
@@ -314,9 +393,9 @@ void CaptureOverlay::mouseReleaseEvent(QMouseEvent *event)
         return;
     if (m_annotations.isDragging()) {
         if (m_tools->isBrush())
-            updateAnnotations(m_annotations.dragTo(event->position(), false));
+            updateAnnotations(m_annotations.dragTo(event->position() - imageOffset(), false));
         const bool drawing = m_annotations.isDrawing();
-        updateAnnotations(m_annotations.finish(m_selector.rect()));
+        updateAnnotations(m_annotations.finish(visibleArea()));
         if (m_editOnRelease && drawing && m_clickDeselects && m_annotations.selectedText()->hasAutoWidth())
             deleteSelectedAnnotation();
         else if (m_editOnRelease)
@@ -337,8 +416,9 @@ void CaptureOverlay::mouseDoubleClickEvent(QMouseEvent *event)
         return;
     // Qt 只把双击的第二次按下作为双击事件发送，不是确认的双击要按普通按下处理，否则快速连点会丢掉一次。
     // 选中标注工具时双击也是在画标注，双击已有的标注是在选中它。
-    if (event->button() == Qt::LeftButton && !m_tools->tool() && targetAt(event->position()) == Target::Canvas
-        && m_selector.handleAt(event->position().toPoint()) == RegionSelector::Handle::Move)
+    if (event->button() == Qt::LeftButton && !m_tools->tool()
+        && targetAt(event->position() - imageOffset()) == Target::Canvas
+        && selectionHandleAt(event->position().toPoint()) == RegionSelector::Handle::Move)
         emit confirmRequested();
     else
         mousePressEvent(event);
@@ -346,6 +426,10 @@ void CaptureOverlay::mouseDoubleClickEvent(QMouseEvent *event)
 
 void CaptureOverlay::wheelEvent(QWheelEvent *event)
 {
+    if (m_long) {
+        scrollLongImage(event);
+        return;
+    }
     // 惯性滚动是手指离开触摸板后系统补发的，不算用户的调整。
     if (!m_tools->tool() || event->phase() == Qt::ScrollMomentum)
         return;
@@ -400,7 +484,7 @@ QRect CaptureOverlay::toPixels(const QRect &rect) const
 
 QString CaptureOverlay::sizeLabelText() const
 {
-    const QSize size = toPixels(m_selector.rect()).size();
+    const QSize size = m_long ? m_image.size() : toPixels(m_selector.rect()).size();
     return QStringLiteral("%1 × %2").arg(size.width()).arg(size.height());
 }
 
@@ -425,8 +509,9 @@ QRect CaptureOverlay::decorationBounds() const
         | sizeLabelRect(sizeLabelText());
 }
 
-void CaptureOverlay::updateCursor(const QPointF &pos)
+void CaptureOverlay::updateCursor(const QPointF &windowPos)
 {
+    const QPointF pos = windowPos - imageOffset();
     const Target target = targetAt(pos);
     // 选了标注工具时，在选区内外都可以开始画。
     if (target == Target::Canvas && m_tools->tool()) {
@@ -443,7 +528,7 @@ void CaptureOverlay::updateCursor(const QPointF &pos)
         case Target::SelectionEdge:
             break;
         }
-        return RegionSelector::cursorFor(m_selector.handleAt(pos.toPoint()));
+        return m_long ? Qt::ArrowCursor : RegionSelector::cursorFor(m_selector.handleAt(pos.toPoint()));
     }();
     if (cursor() != wanted)
         setCursor(wanted);
@@ -527,10 +612,14 @@ void CaptureOverlay::updatePanels()
             size = QSize(std::max(size.width(), m_propertyBar->width()),
                          size.height() + kPropertyBarGap + m_propertyBar->height());
         }
-        const QPoint topLeft = panelPosition(size, m_selector.rect(), rect());
+        const QPoint topLeft = panelPosition(size, m_selector.rect(), this->size());
         const int right = topLeft.x() + size.width();
         m_toolbar->move(right - m_toolbar->width(), topLeft.y());
         m_propertyBar->move(right - m_propertyBar->width(), topLeft.y() + m_toolbar->height() + kPropertyBarGap);
+    }
+    if (m_long) {
+        const QRect panels = showProperties ? m_toolbar->geometry() | m_propertyBar->geometry() : m_toolbar->geometry();
+        updatePreview(panels);
     }
     m_toolbar->setVisible(showToolbar);
     m_propertyBar->setVisible(showProperties);
@@ -557,17 +646,17 @@ void CaptureOverlay::finishEditing()
 
 void CaptureOverlay::updateAnnotations(const QRectF &area)
 {
-    update(area.toAlignedRect());
+    update(area.translated(imageOffset()).toAlignedRect());
     // 正在编辑的文字移动、换行或改了颜色，输入框跟着变。
     if (m_editor->isActive()) {
-        m_editor->setGeometry(m_annotations.selectedText()->textRect());
+        m_editor->setGeometry(m_annotations.selectedText()->textRect().translated(imageOffset()));
         m_editor->setCaretColor(m_toDisplay.map(m_annotations.selected()->style().color));
     }
 }
 
 void CaptureOverlay::onSelectionUpdated()
 {
-    m_textures.setSelection(m_selector.rect());
+    m_textures.setSelection(exportedArea());
     const QRect bounds = decorationBounds();
     update(m_decorationBounds | bounds);
     m_decorationBounds = bounds;
@@ -596,7 +685,7 @@ void CaptureOverlay::onToolChanged()
 void CaptureOverlay::onStyleChanged()
 {
     // 工具的样式同时作用于选中的标注。刚画完的标注就是选中的。
-    updateAnnotations(m_annotations.setSelectedStyle(m_tools->style(), m_selector.rect()));
+    updateAnnotations(m_annotations.setSelectedStyle(m_tools->style(), visibleArea()));
     if (m_tools->tool() == Tool::Mosaic)
         updatePanels();
     if (cursor() == m_drawingCursor)

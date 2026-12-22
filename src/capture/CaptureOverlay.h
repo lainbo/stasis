@@ -3,6 +3,7 @@
 #include "annotation/AnnotationLayer.h"
 #include "annotation/Mosaic.h"
 #include "capture/RegionSelector.h"
+#include "capture/ScrollCapture.h"
 #include "platform/ScreenCapture.h"
 
 #include <QColorTransform>
@@ -13,6 +14,7 @@
 #include <QWidget>
 
 #include <memory>
+#include <optional>
 
 class QAction;
 
@@ -24,9 +26,11 @@ class TextEditor;
 
 class CaptureToolbar;
 class PropertyBar;
+class ScrollPreview;
 class ToolState;
 
 // 盖在一块显示器上的截图窗口：显示定格的画面，处理这块屏幕上的选区和标注。
+// 长截图停下来以后，选区里显示长图的一部分，可以翻看，标注画在长图上。
 class CaptureOverlay : public QWidget {
     Q_OBJECT
 
@@ -37,12 +41,18 @@ public:
     ~CaptureOverlay() override;
 
     bool hasSelection() const { return m_selector.hasSelection(); }
+    QRect selection() const { return m_selector.rect(); }
+    // 一个逻辑像素对应几个截图的像素。
+    qreal imageScale() const { return m_image.devicePixelRatio(); }
     // 清除选区和上面的标注。
     void clearSelection();
     // 删除选中的标注，没有选中的标注时什么也不做。
     void deleteSelectedAnnotation();
 
-    // 选区内的原始像素加上标注，带有显示器的色彩空间，DPI 按屏幕缩放比例设置。
+    // 换成长截图，之前画的标注留在原来的内容上。选区从此固定。
+    void showLongImage(const LongImage &image);
+
+    // 选区内的原始像素加上标注，带有显示器的色彩空间，DPI 按屏幕缩放比例设置。长截图返回整张长图。
     QImage selectedImage() const;
 
 signals:
@@ -65,6 +75,32 @@ private:
     // 按下鼠标时操作的对象。Canvas 是其余的地方：选了标注工具就画新标注，否则移动选区或重新框选。
     enum class Target { AnnotationHandle, AnnotationBody, SelectionEdge, Canvas };
 
+    // 长截图的显示状态。
+    struct LongView {
+        Qt::Orientation direction;
+        std::shared_ptr<const ScrollStitcher> stitcher;
+        // 长图的左上角在内容里的位置，见 LongImage::origin。
+        QPointF origin;
+        // 选区里显示的内容从长图的哪里开始，单位是逻辑像素。
+        int start;
+    };
+
+    // 截图画面的左上角在窗口里的位置。普通截图铺满窗口，长图随着翻看移动。
+    // 标注的坐标都从截图画面的左上角算起。
+    QPoint imageOffset() const;
+    // 选区里看得见的画面，和会被导出的画面。只有长截图时两者不同。
+    QRect visibleArea() const { return m_selector.rect().translated(-imageOffset()); }
+    QRect exportedArea() const;
+    // 翻到最后时，选区里显示的内容从长图的哪里开始。
+    int lastViewStart() const;
+    // 翻到长图的 start 处，超出范围时停在两头。
+    void setViewStart(int start);
+    // 滚轮或触摸板翻看长图。
+    void scrollLongImage(const QWheelEvent *event);
+    // 更新缩略图，放在不和 panels 重叠的地方。
+    void updatePreview(const QRect &panels);
+    RegionSelector::Handle selectionHandleAt(const QPoint &pos) const;
+
     // pos 是否在工具栏或二级菜单上。面板里按钮之间的空白、分隔线和禁用的控件不处理鼠标，
     // 点击会传到这个窗口，不能当成点在截图上。
     bool isOnPanel(const QPointF &pos) const;
@@ -74,9 +110,10 @@ private:
     QString sizeLabelText() const;
     QRect decorationBounds() const;
     void paintSelection(QPainter &painter, const QRect &dirty);
-    // 画 area 里的遮罩和标注。
+    // 画 area 里的遮罩和标注。坐标从截图画面的左上角算起。
     void paintAnnotations(QPainter &painter, const QRect &area) const;
-    void updateCursor(const QPointF &pos);
+    // windowPos 是鼠标在窗口里的位置。
+    void updateCursor(const QPointF &windowPos);
     QCursor handleCursor(const annotation::Handle &handle) const;
     void showDrawingCursor();
     // 开始编辑选中的文字，已经在编辑时什么也不做。
@@ -90,6 +127,7 @@ private:
     void onStyleChanged();
 
     QImage m_image;
+    std::optional<LongView> m_long;
     QImage m_dimmed;
     QFont m_labelFont;
     // 把 sRGB 颜色换算到这块显示器的色彩空间，也就是截图画面的色彩空间。
@@ -102,6 +140,8 @@ private:
     ToolState *m_tools = nullptr;
     CaptureToolbar *m_toolbar = nullptr;
     PropertyBar *m_propertyBar = nullptr;
+    // 长截图的缩略图，普通截图时隐藏。
+    ScrollPreview *m_preview = nullptr;
     // 准星和它的图片。
     QCursor m_drawingCursor;
     QImage m_drawingCursorImage;

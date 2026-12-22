@@ -45,9 +45,10 @@ public:
     virtual ~Paintable() = default;
     // toTarget 把 sRGB 颜色换算到 painter 目标的色彩空间。
     virtual void paint(QPainter &painter, const QColorTransform &toTarget) const = 0;
+    virtual void translate(const QPointF &offset) = 0;
 };
 
-// 一个标注对象，保存重画它所需的全部数据。坐标是截图窗口的逻辑像素。
+// 一个标注对象，保存重画它所需的全部数据。坐标是截图画面的逻辑像素。
 class Annotation : public Paintable {
 public:
     explicit Annotation(const Style &style)
@@ -68,7 +69,6 @@ public:
     virtual QList<Handle> handles() const = 0;
     // 把 handles() 里的 handle 从 from 拖到 to。constrained 和 dragTo() 的一样。
     virtual void moveHandle(const Handle &handle, const QPointF &from, const QPointF &to, bool constrained) = 0;
-    virtual void translate(const QPointF &offset) = 0;
     // pos 是否在画出来的内容上，或者离它不超过 tolerance。
     virtual bool contains(const QPointF &pos, qreal tolerance) const = 0;
 

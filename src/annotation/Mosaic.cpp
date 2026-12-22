@@ -120,6 +120,12 @@ void MosaicTextures::setSelection(const QRect &selection)
         m_blocks.clear();
 }
 
+void MosaicTextures::setSource(const QImage &source)
+{
+    m_source = source;
+    m_blocks.clear();
+}
+
 QBrush MosaicTextures::pixelBlocks(int size) const
 {
     // 从屏幕原点划分固定方格，选区只决定哪些格子可见。
@@ -188,6 +194,14 @@ QRectF MosaicStroke::append(const QPointF &pos)
     m_parts.last().area.clear();
     const qreal margin = m_style.width / 2.0 + kAntialiasMargin;
     return QRectF(last, pos).normalized().adjusted(-margin, -margin, margin, margin);
+}
+
+void MosaicStroke::translate(const QPointF &offset)
+{
+    for (Part &part : m_parts) {
+        part.path.translate(offset);
+        part.area.translate(offset);
+    }
 }
 
 QPainterPath MosaicStroke::outline(const QPainterPath &path) const

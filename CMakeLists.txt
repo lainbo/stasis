@@ -57,6 +57,8 @@ file(GLOB core_sources CONFIGURE_DEPENDS
 )
 qt_add_library(StasisCore STATIC ${core_sources})
 target_link_libraries(StasisCore PUBLIC StasisAnnotation Qt6::Widgets)
+# 长截图每秒要比较几十帧画面。不优化时慢好几倍，所以 Debug 构建里也优化。
+set_source_files_properties(src/capture/ScrollStitcher.cpp PROPERTIES COMPILE_OPTIONS -O2)
 
 file(GLOB icons CONFIGURE_DEPENDS RELATIVE "${CMAKE_SOURCE_DIR}" resources/icons/*.svg)
 qt_add_resources(StasisCore resources PREFIX / BASE resources FILES ${icons})
@@ -74,8 +76,10 @@ target_link_libraries(Stasis PRIVATE
     "-framework AppKit"
     "-framework Carbon"
     "-framework CoreGraphics"
+    "-framework CoreMedia"
     "-framework CoreText"
     "-framework ScreenCaptureKit"
+    "-framework VideoToolbox"
 )
 
 set_target_properties(Stasis PROPERTIES

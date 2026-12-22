@@ -62,6 +62,8 @@ public:
     QRectF setSelectedStyle(const Style &style, const QRectF &visibleArea);
     QRectF removeSelected();
     void clear();
+    // 截图画面的左上角变了，全部标注跟着移动，留在原来的内容上。
+    void translate(const QPointF &offset);
 
     // 在 area 里画遮罩，聚光灯的范围除外。没有聚光灯时什么也不画。
     // dimming 是遮罩的深浅，见 kMaxDimming。遮罩只压暗截图，要在 paint() 之前画。

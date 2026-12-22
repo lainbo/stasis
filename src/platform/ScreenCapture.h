@@ -6,6 +6,7 @@
 #include <QString>
 
 #include <functional>
+#include <memory>
 
 class QScreen;
 
@@ -33,5 +34,17 @@ void requestScreenCaptureAccess();
 
 // 截取给定的每块显示器，排除本程序自己的窗口。截图在后台完成，done 在主线程调用。
 void captureScreens(const QList<QScreen *> &screens, std::function<void(ScreenCaptureResult)> done);
+
+// 正在进行的连续截取，销毁时停止，之后不再调用回调。
+class ScreenStream {
+public:
+    virtual ~ScreenStream() = default;
+};
+
+// 连续截取屏幕上的一块范围，排除本程序自己的窗口。area 是全局坐标系里的逻辑像素，不能跨显示器。
+// 开始时和每次画面有变化时调用 onFrame，图片和 ScreenFrame::image 一样是带缩放比例和色彩空间的物理像素。
+// 截取失败或者被系统停止时调用 onError，参数是原因。两个回调都在主线程调用。
+std::unique_ptr<ScreenStream> startScreenStream(const QRect &area, std::function<void(const QImage &)> onFrame,
+                                                std::function<void(const QString &)> onError);
 
 } // namespace stasis::platform

@@ -188,6 +188,12 @@ void AnnotationLayer::clear()
     m_items.clear();
 }
 
+void AnnotationLayer::translate(const QPointF &offset)
+{
+    for (const auto &item : m_items)
+        item->translate(offset);
+}
+
 void AnnotationLayer::paintMask(QPainter &painter, const QRectF &area, int dimming) const
 {
     if (!hasMask())

@@ -13,10 +13,11 @@ class QAction;
 namespace stasis {
 
 class CaptureOverlay;
+class ScrollCapture;
 class ToolState;
 
 // 一次截图：每块显示器一个覆盖窗口，同一时间只有一块屏幕上有选区。
-// 选区确定后可以画标注，然后复制或保存，结束截图。
+// 选区确定后可以画标注，然后复制或保存，结束截图。长截图在滚动截取和画标注之间来回切换。
 class CaptureSession : public QObject {
     Q_OBJECT
 
@@ -34,8 +35,13 @@ private:
     QAction *createAction(const QString &iconPath, const QString &text, const QList<QKeySequence> &shortcuts);
     CaptureOverlay *selectedOverlay() const;
     void updateActions();
+    // 开始或停止长截图的滚动截取。停止后在截图窗口里显示拼好的长图。
+    void setScrolling(bool scrolling);
+    // 把拼好的长图交给截图窗口。
+    void takeLongImage();
     void copySelection();
     void saveSelection();
+    void hideWindows();
     void finish();
 
     ToolState *m_tools = nullptr;
@@ -43,6 +49,13 @@ private:
     QAction *m_saveAction = nullptr;
     QAction *m_copyAction = nullptr;
     QAction *m_deleteAction = nullptr;
+    // 勾选表示正在滚动截取。
+    QAction *m_scrollAction = nullptr;
+    // 滚动截取时工具栏里的按钮，比截图窗口多了滚动方向。
+    QList<QList<QAction *>> m_scrollToolbarItems;
+    QAction *m_horizontalAction = nullptr;
+    // 开始过长截图以后才有。
+    std::unique_ptr<ScrollCapture> m_scroll;
     std::vector<std::unique_ptr<CaptureOverlay>> m_overlays;
 };
 

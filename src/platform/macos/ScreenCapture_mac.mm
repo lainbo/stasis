@@ -3,16 +3,49 @@
 #include <QColorSpace>
 #include <QCoreApplication>
 #include <QDesktopServices>
+#include <QGuiApplication>
 #include <QScreen>
 #include <QUrl>
 #include <QtGui/qscreen_platform.h>
 
 #import <AppKit/AppKit.h>
 #import <ScreenCaptureKit/ScreenCaptureKit.h>
+#import <VideoToolbox/VideoToolbox.h>
 
 #include <memory>
 #include <unistd.h>
 #include <vector>
+
+// 接收连续截取的画面。stopped 只在主线程读写，停止以后不再调用回调。
+@interface StasisStreamReceiver : NSObject <SCStreamOutput, SCStreamDelegate>
+@property (nonatomic) BOOL stopped;
+@property (nonatomic) SCStream *stream;
+@property (nonatomic, copy) void (^frameHandler)(CGImageRef image);
+@property (nonatomic, copy) void (^errorHandler)(NSString *reason);
+@end
+
+@implementation StasisStreamReceiver
+
+- (void)stream:(SCStream *)stream didOutputSampleBuffer:(CMSampleBufferRef)sampleBuffer ofType:(SCStreamOutputType)type
+{
+    // 画面没有变化时系统也会通知，这时没有图片。
+    CVPixelBufferRef pixels = CMSampleBufferGetImageBuffer(sampleBuffer);
+    if (!pixels)
+        return;
+    CGImageRef image = nullptr;
+    VTCreateCGImageFromCVPixelBuffer(pixels, nullptr, &image);
+    if (!image)
+        return;
+    self.frameHandler(image);
+    CGImageRelease(image);
+}
+
+- (void)stream:(SCStream *)stream didStopWithError:(NSError *)error
+{
+    self.errorHandler(error.localizedDescription);
+}
+
+@end
 
 namespace stasis::platform {
 
@@ -81,7 +114,18 @@ void finish(const Jobs &jobs, const Done &done)
     done(std::move(result));
 }
 
-void captureDisplays(SCShareableContent *content, Jobs jobs, Done done)
+NSScreen *nativeScreen(QScreen *screen)
+{
+    return screen->nativeInterface<QNativeInterface::QCocoaScreen>()->nativeScreen();
+}
+
+CGDirectDisplayID displayIdOf(NSScreen *screen)
+{
+    return [screen.deviceDescription[@"NSScreenNumber"] unsignedIntValue];
+}
+
+// 截取一块显示器上除本程序以外的内容。找不到这块显示器时返回 nil。
+SCContentFilter *displayFilter(SCShareableContent *content, CGDirectDisplayID displayId)
 {
     const pid_t pid = getpid();
     NSMutableArray<SCRunningApplication *> *ownApp = [NSMutableArray array];
@@ -89,22 +133,23 @@ void captureDisplays(SCShareableContent *content, Jobs jobs, Done done)
         if (app.processID == pid)
             [ownApp addObject:app];
     }
+    for (SCDisplay *display in content.displays) {
+        if (display.displayID == displayId)
+            return [[SCContentFilter alloc] initWithDisplay:display excludingApplications:ownApp exceptingWindows:@[]];
+    }
+    return nil;
+}
 
+void captureDisplays(SCShareableContent *content, Jobs jobs, Done done)
+{
     dispatch_group_t group = dispatch_group_create();
     for (CaptureJob &job : *jobs) {
-        SCDisplay *display = nil;
-        for (SCDisplay *candidate in content.displays) {
-            if (candidate.displayID == job.displayId)
-                display = candidate;
-        }
-        if (!display) {
+        SCContentFilter *filter = displayFilter(content, job.displayId);
+        if (!filter) {
             job.error = tr("找不到要截取的显示器");
             continue;
         }
 
-        SCContentFilter *filter = [[SCContentFilter alloc] initWithDisplay:display
-                                                     excludingApplications:ownApp
-                                                          exceptingWindows:@[]];
         SCStreamConfiguration *config = [[SCStreamConfiguration alloc] init];
         config.width = size_t(filter.contentRect.size.width * filter.pointPixelScale);
         config.height = size_t(filter.contentRect.size.height * filter.pointPixelScale);
@@ -133,6 +178,52 @@ void captureDisplays(SCShareableContent *content, Jobs jobs, Done done)
     dispatch_group_notify(group, dispatch_get_main_queue(), ^{ finish(jobs, done); });
 }
 
+class DisplayStream : public ScreenStream {
+public:
+    explicit DisplayStream(StasisStreamReceiver *receiver)
+        : m_receiver(receiver)
+    {
+    }
+
+    ~DisplayStream() override
+    {
+        m_receiver.stopped = YES;
+        [m_receiver.stream stopCaptureWithCompletionHandler:nil];
+        m_receiver.stream = nil;
+    }
+
+private:
+    StasisStreamReceiver *m_receiver;
+};
+
+// source 是要截取的范围在 filter 的显示器里的位置，单位是逻辑像素。
+void startStream(StasisStreamReceiver *receiver, SCContentFilter *filter, CGRect source)
+{
+    SCStreamConfiguration *config = [[SCStreamConfiguration alloc] init];
+    config.sourceRect = source;
+    config.width = size_t(source.size.width * filter.pointPixelScale);
+    config.height = size_t(source.size.height * filter.pointPixelScale);
+    config.captureResolution = SCCaptureResolutionBest;
+    config.pixelFormat = kCVPixelFormatType_32BGRA;
+    config.showsCursor = NO;
+    // 截得越密，相邻两帧重叠得越多，滚得快时也接得上。
+    config.minimumFrameInterval = CMTimeMake(1, 60);
+
+    SCStream *stream = [[SCStream alloc] initWithFilter:filter configuration:config delegate:receiver];
+    receiver.stream = stream;
+    NSError *error = nil;
+    // 转换像素格式在后台完成，不占用主线程。
+    dispatch_queue_t queue = dispatch_queue_create("com.stasis.stream", DISPATCH_QUEUE_SERIAL);
+    if (![stream addStreamOutput:receiver type:SCStreamOutputTypeScreen sampleHandlerQueue:queue error:&error]) {
+        receiver.errorHandler(error.localizedDescription);
+        return;
+    }
+    [stream startCaptureWithCompletionHandler:^(NSError *startError) {
+        if (startError)
+            receiver.errorHandler(startError.localizedDescription);
+    }];
+}
+
 } // namespace
 
 bool hasScreenCaptureAccess()
@@ -152,10 +243,10 @@ void captureScreens(const QList<QScreen *> &screens, std::function<void(ScreenCa
 {
     auto jobs = std::make_shared<std::vector<CaptureJob>>();
     for (QScreen *screen : screens) {
-        NSScreen *nsScreen = screen->nativeInterface<QNativeInterface::QCocoaScreen>()->nativeScreen();
+        NSScreen *nsScreen = nativeScreen(screen);
         jobs->push_back({
             .geometry = screen->geometry(),
-            .displayId = [nsScreen.deviceDescription[@"NSScreenNumber"] unsignedIntValue],
+            .displayId = displayIdOf(nsScreen),
             .colorSpace = nsScreen.colorSpace,
         });
     }
@@ -173,6 +264,54 @@ void captureScreens(const QList<QScreen *> &screens, std::function<void(ScreenCa
                                                             .arg(QString::fromNSString(error.localizedDescription))});
                                      });
                                  }];
+}
+
+std::unique_ptr<ScreenStream> startScreenStream(const QRect &area, std::function<void(const QImage &)> onFrame,
+                                                std::function<void(const QString &)> onError)
+{
+    QScreen *screen = QGuiApplication::screenAt(area.center());
+    NSScreen *nsScreen = nativeScreen(screen);
+    NSColorSpace *colorSpace = nsScreen.colorSpace;
+    const CGDirectDisplayID displayId = displayIdOf(nsScreen);
+    // block 不会复制引用指向的对象，要先复制到局部变量。
+    const QRect geometry = area;
+    const CGRect source = area.translated(-screen->geometry().topLeft()).toCGRect();
+
+    StasisStreamReceiver *receiver = [[StasisStreamReceiver alloc] init];
+    __weak StasisStreamReceiver *weakReceiver = receiver;
+    receiver.frameHandler = ^(CGImageRef cgImage) {
+        const QImage image = toQImage(cgImage, colorSpace, geometry);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (StasisStreamReceiver *current = weakReceiver; current && !current.stopped)
+                onFrame(image);
+        });
+    };
+    receiver.errorHandler = ^(NSString *reason) {
+        const QString text = tr("截取屏幕画面失败：%1").arg(QString::fromNSString(reason));
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (StasisStreamReceiver *current = weakReceiver; current && !current.stopped)
+                onError(text);
+        });
+    };
+
+    [SCShareableContent
+        getShareableContentExcludingDesktopWindows:YES
+                               onScreenWindowsOnly:YES
+                                 completionHandler:^(SCShareableContent *content, NSError *error) {
+                                     if (!content) {
+                                         receiver.errorHandler(error.localizedDescription);
+                                         return;
+                                     }
+                                     dispatch_async(dispatch_get_main_queue(), ^{
+                                         if (receiver.stopped)
+                                             return;
+                                         if (SCContentFilter *filter = displayFilter(content, displayId))
+                                             startStream(receiver, filter, source);
+                                         else
+                                             receiver.errorHandler(tr("找不到要截取的显示器").toNSString());
+                                     });
+                                 }];
+    return std::make_unique<DisplayStream>(receiver);
 }
 
 } // namespace stasis::platform

@@ -5,7 +5,7 @@ class QWidget;
 namespace stasis::platform {
 
 // 让截图覆盖窗口盖住菜单栏、程序坞和全屏应用，并在每个桌面空间都能显示。
-// 要在窗口显示之前调用。
+// 带有 Qt::WindowTransparentForInput 的窗口不接收鼠标，点击和滚动交给下面的程序。要在窗口显示之前调用。
 void prepareOverlayWindow(QWidget *window);
 
 // 让菜单、选色面板这类弹出窗口始终显示在覆盖窗口上层。

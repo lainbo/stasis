@@ -28,9 +28,9 @@ void prepareOverlayWindow(QWidget *window)
         | NSWindowCollectionBehaviorFullScreenAuxiliary | NSWindowCollectionBehaviorStationary
         | NSWindowCollectionBehaviorIgnoresCycle;
     nsWindow.animationBehavior = NSWindowAnimationBehaviorNone;
-    // 默认值也是 NO，但明确设置过，系统才把整个窗口范围内的点击都交给它。
+    // 接收鼠标的窗口默认值也是 NO，但明确设置过，系统才把整个窗口范围内的点击都交给它。
     // 否则鼠标顶到屏幕最上沿时，点击会穿过 Qt 的窗口，落到下面的菜单栏上。
-    nsWindow.ignoresMouseEvents = NO;
+    nsWindow.ignoresMouseEvents = window->windowFlags().testFlag(Qt::WindowTransparentForInput);
 }
 
 void preparePopupWindow(QWidget *popup)
