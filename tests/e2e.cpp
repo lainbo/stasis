@@ -301,6 +301,7 @@ private slots:
     void wheelChangesWidth_data();
     void wheelChangesWidth();
     void drawingCursorShowsWidthAndColor();
+    void shapesUseCrosshair();
     void cursorIsKeptWhileMoving();
     void onlyOneScreenHasSelection();
     void copyAndSave();
@@ -1033,11 +1034,11 @@ void CaptureTest::shapeCanBeRotated()
     const QImage upright = drawnOnce({250, 100, 100, 200});
     const QImage resized = drawnOnce({230, 100, 120, 230});
 
-    // 中心是 (300, 200)。鼠标在四角外侧时，指针是两端带箭头、弯成直角的线，拐角朝着图形外面；离开后变回准星。
+    // 中心是 (300, 200)。鼠标在四角外侧时，指针是两端带箭头、弯成直角的线，拐角朝着图形外面；离开后变回十字。
     drag(m_overlay, {200, 150}, {400, 250});
     const QImage original = exported();
     hover(m_overlay, {150, 100});
-    const QImage crosshair = m_overlay->cursor().pixmap().toImage();
+    QCOMPARE(m_overlay->cursor().shape(), Qt::CrossCursor);
     // 从左上角开始顺时针排列。
     QList<QImage> rotateCursors;
     for (const QPoint &corner : {QPoint(190, 140), QPoint(410, 140), QPoint(410, 260), QPoint(190, 260)}) {
@@ -1055,13 +1056,13 @@ void CaptureTest::shapeCanBeRotated()
         QVERIFY(!isBlack({4, 4}));
         rotateCursors.append(image);
         hover(m_overlay, {150, 100});
-        QCOMPARE(m_overlay->cursor().pixmap().toImage(), crosshair);
+        QCOMPARE(m_overlay->cursor().shape(), Qt::CrossCursor);
     }
     // 离角更近时调大小，不旋转。
     hover(m_overlay, {405, 255});
     QCOMPARE(m_overlay->cursor().shape(), Qt::SizeFDiagCursor);
     hover(m_overlay, {410, 260});
-    // 改样式时指针不会变回准星。
+    // 改样式时指针不会变回十字。
     QTest::mouseClick(colorButtons()[1], Qt::LeftButton);
     QCOMPARE(m_overlay->cursor().pixmap().toImage(), rotateCursors[2]);
     QTest::mouseClick(colorButtons()[0], Qt::LeftButton);
@@ -1166,26 +1167,13 @@ void CaptureTest::filledShapeHasNoWidth()
         QVERIFY(!slider->isEnabled());
         drag(m_overlay, {200, 150}, {400, 250});
         const QImage drawn = exported();
-        hover(m_overlay, blank);
-        const QImage cursor = m_overlay->cursor().pixmap().toImage();
-        // 指针中间的圆点只用来显示颜色，大小固定。
-        const auto toDisplay = ui::fromSRgb(QColorSpace::DisplayP3);
-        QVERIFY(sameColor(shownWithCursor(blank).pixelColor(blank * kScale),
-                          toDisplay.map(toolSpec(tool).defaultStyle.color)));
         scroll();
         QCOMPARE(exported(), drawn);
-        QCOMPARE(m_overlay->cursor().pixmap().toImage(), cursor);
         // 在不能用的滑块上拖动，不会在滑块下面画出标注。那里在选区外，看原来的图形是不是还选中着。
         const QImage screen = shown();
         drag(slider, {10, 5}, {60, 15});
         QCOMPARE(shown(), screen);
         QTest::keyClick(m_overlay, Qt::Key_Backspace);
-
-        // 空心时的粗细不影响实心的指针。
-        openShape(tool, kFilled, annotation::kMaxWidth);
-        hover(m_overlay, blank);
-        QCOMPARE(m_overlay->cursor().pixmap().toImage(), cursor);
-        openShape(tool, kFilled, 7);
 
         // 换回空心时粗细还在。
         variantButtons()[kOutlined]->click();
@@ -1348,7 +1336,7 @@ void CaptureTest::cornerRadiusCanBeDragged()
     openShape(Tool::Rectangle, kOutlined);
     drag(m_overlay, {200, 150}, {400, 180});
     hover(m_overlay, {212, 162});
-    QCOMPARE(m_overlay->cursor().shape(), Qt::BitmapCursor);
+    QCOMPARE(m_overlay->cursor().shape(), Qt::CrossCursor);
 }
 
 void CaptureTest::cornerRadiusIsSaved()
@@ -1523,11 +1511,6 @@ void CaptureTest::maskComesAndGoesWithSpotlights()
     const QImage original = exported();
     const ToolSpec &spec = toolSpec(Tool::Spotlight);
     QVERIFY(openTool(spec));
-    // 聚光灯没有粗细和颜色，准星只有四条短线。
-    hover(m_overlay, {300, 200});
-    const QPoint center = QPoint(300, 200) * kScale;
-    QCOMPARE(shownWithCursor({300, 200}).pixel(center), shown().pixel(center));
-    QVERIFY(shownWithCursor({300, 200}) != shown());
     // 只点一下没有画出聚光灯，松开后遮罩消失。
     QTest::mousePress(m_overlay, Qt::LeftButton, {}, {300, 200});
     QVERIFY(exported() != original);
@@ -2504,7 +2487,7 @@ void CaptureTest::drawingCursorShowsWidthAndColor()
 
     const QImage withoutCursor = shown();
     for (const ToolSpec &spec : toolSpecs()) {
-        if (!spec.hasColor)
+        if (isShape(spec.tool))
             continue;
         const QColor color = spec.defaultStyle.color;
         const int width = spec.defaultStyle.width;
@@ -2553,6 +2536,42 @@ void CaptureTest::drawingCursorShowsWidthAndColor()
         QTest::mouseRelease(m_overlay, Qt::LeftButton, {}, end);
         QTest::keyClick(m_overlay, Qt::Key_Backspace);
     }
+}
+
+void CaptureTest::shapesUseCrosshair()
+{
+    const auto cursor = [&] { return m_overlay->cursor().shape(); };
+    for (const ToolSpec &spec : toolSpecs()) {
+        if (!isShape(spec.tool))
+            continue;
+        QVERIFY(openTool(spec));
+        for (int variant = 0; variant < spec.variants.size(); ++variant) {
+            variantButtons()[variant]->click();
+            // 选区内外都能开始画，按住鼠标画的时候也不变。
+            for (const QPoint &pos : {QPoint(50, 40), QPoint(200, 150)}) {
+                hover(m_overlay, pos);
+                QCOMPARE(cursor(), Qt::CrossCursor);
+            }
+            QTest::mousePress(m_overlay, Qt::LeftButton, {}, {200, 150});
+            QCOMPARE(cursor(), Qt::CrossCursor);
+            QTest::mouseMove(m_overlay, {400, 250});
+            QCOMPARE(cursor(), Qt::CrossCursor);
+            QTest::mouseRelease(m_overlay, Qt::LeftButton, {}, {400, 250});
+            QTest::keyClick(m_overlay, Qt::Key_Backspace);
+        }
+    }
+    // 涂抹和画线要看到笔触的大小，用准星。换回形状后又是十字。
+    auto *rectangle = propertyBar()->findChild<QToolButton *>("rectangle");
+    auto *brush = propertyBar()->findChild<QToolButton *>("brush");
+    QTest::mouseClick(brush, Qt::LeftButton);
+    hover(m_overlay, {200, 150});
+    QCOMPARE(cursor(), Qt::BitmapCursor);
+    QTest::mouseClick(rectangle, Qt::LeftButton);
+    hover(m_overlay, {200, 150});
+    QCOMPARE(cursor(), Qt::CrossCursor);
+    QVERIFY(openTool(toolSpec(Tool::Line)));
+    hover(m_overlay, {200, 150});
+    QCOMPARE(cursor(), Qt::BitmapCursor);
 }
 
 void CaptureTest::cursorIsKeptWhileMoving()

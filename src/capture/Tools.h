@@ -38,7 +38,9 @@ struct ToolSpec {
     // 下标就是 annotation::Style::variant。只有一种时二级菜单不显示样式按钮。
     QList<ToolVariant> variants;
     annotation::Style defaultStyle;
-    // 鼠标指针中间圆点的不透明度。
+    // 是不是从一个角拖到对角画出来的形状。
+    bool isShape = false;
+    // 鼠标指针中间圆点的不透明度，形状没有圆点。
     qreal cursorDotOpacity = 1;
     // 能不能调圆角。
     bool hasCornerRadius = false;

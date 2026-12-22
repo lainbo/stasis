@@ -74,6 +74,7 @@ const QList<ToolSpec> &toolSpecs()
             .variants = {{tr("空心矩形"), QStringLiteral(":/icons/rectangle.svg")},
                          {tr("实心矩形"), QStringLiteral(":/icons/rectangle-filled.svg"), false}},
             .defaultStyle = {ui::kPrimaryColor, kDefaultWidth, ShapeAnnotation::Outlined},
+            .isShape = true,
             .hasCornerRadius = true,
         },
         {
@@ -85,6 +86,7 @@ const QList<ToolSpec> &toolSpecs()
             .variants = {{tr("空心圆形"), QStringLiteral(":/icons/ellipse.svg")},
                          {tr("实心圆形"), QStringLiteral(":/icons/ellipse-filled.svg"), false}},
             .defaultStyle = {ui::kPrimaryColor, kDefaultWidth, ShapeAnnotation::Outlined},
+            .isShape = true,
         },
         {
             .tool = Tool::Spotlight,
@@ -96,6 +98,7 @@ const QList<ToolSpec> &toolSpecs()
                          {tr("圆形聚光灯"), QStringLiteral(":/icons/ellipse.svg"), false}},
             // 颜色和粗细用不到。
             .defaultStyle = {ui::kPrimaryColor, kDefaultWidth, SpotlightAnnotation::Rectangle},
+            .isShape = true,
             .hasColor = false,
         },
         {
@@ -106,6 +109,7 @@ const QList<ToolSpec> &toolSpecs()
             .variants = {{tr("像素马赛克"), QStringLiteral(":/icons/mosaic.svg"), false},
                          {tr("噪点色块"), QStringLiteral(":/icons/noise.svg"), false}},
             .defaultStyle = {ui::kBlue, 28, annotation::MosaicTextures::Pixels},
+            .isShape = true,
             .hasCornerRadius = true,
             .hasColor = false,
             .presetColors = {ui::kPresetColors[0], ui::kPresetColors[1], ui::kPrimaryColor, Qt::white, Qt::black},

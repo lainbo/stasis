@@ -37,6 +37,8 @@ public:
     void setCornerRadius(int radius);
     void setVariant(int variant);
     bool isBrush() const { return m_tool == Tool::Mosaic && m_brush; }
+    // 接下来画的是不是形状。马赛克用画笔涂抹时不是。
+    bool drawsShape() const { return toolSpec(*m_tool).isShape && !isBrush(); }
     bool hasColor() const;
     bool hasBlockSize() const;
     void setBrush(bool brush);

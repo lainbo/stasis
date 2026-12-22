@@ -38,8 +38,6 @@ constexpr int kPropertyBarGap = 4;
 constexpr int kTouchpadPixelsPerWidth = 10;
 // 滚轮每滚一格，遮罩的深浅改变这么多。
 constexpr int kDimmingPerStep = 5;
-// 样式没有粗细时，准星中间的圆点只用来显示颜色，直径是这么多。
-constexpr int kColorDotSize = 8;
 
 std::array<QPoint, 8> handleCenters(const QRect &rect)
 {
@@ -437,6 +435,12 @@ QCursor CaptureOverlay::handleCursor(const annotation::Handle &handle) const
 // 把鼠标指针换成准星。只在选中了工具时调用。
 void CaptureOverlay::showDrawingCursor()
 {
+    // 画形状时要看清从哪个点拖起，用和框选截图区域时一样的十字。
+    if (m_tools->drawsShape()) {
+        if (cursor() != Qt::CrossCursor)
+            setCursor(Qt::CrossCursor);
+        return;
+    }
     const annotation::Style &style = m_tools->style();
     std::optional<QColor> dotColor;
     // 正在画的线条已经显示了粗细和颜色，圆点会盖住它的末端，这时只显示短线。
@@ -446,21 +450,20 @@ void CaptureOverlay::showDrawingCursor()
     }
 
     const qreal dpr = m_image.devicePixelRatio();
-    const int width = m_tools->variant().hasWidth || m_tools->isBrush() ? style.width : kColorDotSize;
-    const int radius = drawingCursorRadius(width);
+    const int radius = drawingCursorRadius(style.width);
     QImage image(QSize(radius, radius) * 2 * dpr, QImage::Format_ARGB32_Premultiplied);
     image.setDevicePixelRatio(dpr);
     image.setColorSpace(m_image.colorSpace());
     image.fill(Qt::transparent);
     QPainter painter(&image);
     painter.translate(radius, radius);
-    paintDrawingCursor(painter, width, dotColor);
+    paintDrawingCursor(painter, style.width, dotColor);
     if (m_tools->isBrush() && !dotColor) {
         // 空心圆标出笔触边界，不挡住待遮盖的内容。
         painter.setBrush(Qt::NoBrush);
         for (const auto &[color, thickness] : {std::pair(Qt::white, 3), std::pair(Qt::black, 1)}) {
             painter.setPen(QPen(color, thickness));
-            painter.drawEllipse(QPointF(), width / 2.0, width / 2.0);
+            painter.drawEllipse(QPointF(), style.width / 2.0, style.width / 2.0);
         }
     }
     painter.end();
