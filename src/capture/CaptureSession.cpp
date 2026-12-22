@@ -1,6 +1,7 @@
 #include "capture/CaptureSession.h"
 
 #include "capture/CaptureOverlay.h"
+#include "capture/Magnifier.h"
 #include "capture/PinnedImage.h"
 #include "capture/ScrollCapture.h"
 #include "capture/TargetPicker.h"
@@ -67,6 +68,10 @@ CaptureSession::CaptureSession(const QList<platform::ScreenFrame> &frames, const
     const auto afterScroll = toolbarItems.indexOf({m_scrollAction}) + 1;
     m_scrollToolbarItems.insert(afterScroll, {m_horizontalAction});
     m_scrollToolbarItems.insert(afterScroll, {verticalAction});
+    if (Magnifier::isEnabled()) {
+        m_magnifier = std::make_unique<Magnifier>();
+        connect(m_magnifier.get(), &Magnifier::colorCopied, this, &CaptureSession::finish);
+    }
     for (const platform::ScreenFrame &frame : frames) {
         auto &overlay =
             m_overlays.emplace_back(std::make_unique<CaptureOverlay>(frame, toolbarItems, m_tools, m_picker));
@@ -80,6 +85,8 @@ CaptureSession::CaptureSession(const QList<platform::ScreenFrame> &frames, const
         connect(current, &CaptureOverlay::selectionChanged, this, &CaptureSession::updateActions);
         connect(current, &CaptureOverlay::confirmRequested, m_copyAction, &QAction::trigger);
         connect(current, &CaptureOverlay::pinRequested, m_pinAction, &QAction::trigger);
+        if (m_magnifier)
+            m_magnifier->watch(current, frame);
     }
     updateActions();
 }
@@ -100,8 +107,10 @@ void CaptureSession::start()
         std::ranges::find_if(m_overlays, [&](const auto &overlay) { return overlay->geometry().contains(cursor); });
     if (it != m_overlays.end()) {
         (*it)->activateWindow();
-        // 鼠标还没动就显示预览。
+        // 鼠标还没动就显示预览和放大镜。
         m_picker->pointAt(cursor);
+        if (m_magnifier)
+            m_magnifier->pointAt(it->get(), (*it)->mapFromGlobal(cursor));
     }
 }
 
@@ -122,8 +131,11 @@ CaptureOverlay *CaptureSession::selectedOverlay() const
 
 void CaptureSession::updateActions()
 {
-    const bool hasSelection = selectedOverlay() != nullptr;
+    const CaptureOverlay *overlay = selectedOverlay();
+    const bool hasSelection = overlay != nullptr;
     m_picker->setEnabled(!hasSelection);
+    if (m_magnifier)
+        m_magnifier->setActive(!hasSelection || overlay->isResizingSelection());
     m_saveAction->setEnabled(hasSelection);
     m_copyAction->setEnabled(hasSelection);
     m_pinAction->setEnabled(hasSelection);

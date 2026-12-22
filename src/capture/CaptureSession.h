@@ -13,6 +13,7 @@ class QAction;
 namespace stasis {
 
 class CaptureOverlay;
+class Magnifier;
 class ScrollCapture;
 class TargetPicker;
 class ToolState;
@@ -62,6 +63,8 @@ private:
     // 开始过长截图以后才有。
     std::unique_ptr<ScrollCapture> m_scroll;
     std::vector<std::unique_ptr<CaptureOverlay>> m_overlays;
+    // 用户关掉放大镜时为空。它是截图窗口的子控件，要先于截图窗口销毁。
+    std::unique_ptr<Magnifier> m_magnifier;
 };
 
 } // namespace stasis

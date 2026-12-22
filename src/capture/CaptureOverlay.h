@@ -35,6 +35,8 @@ public:
 
     bool hasSelection() const { return m_selector.hasSelection(); }
     QRect selection() const { return m_selector.rect(); }
+    // 正在拖出选区，或者拖动它的边或角。
+    bool isResizingSelection() const { return m_selector.isResizing(); }
     // 一个逻辑像素对应几个截图的像素。
     qreal imageScale() const { return m_image.devicePixelRatio(); }
     // 清除选区和上面的标注。

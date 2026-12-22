@@ -29,6 +29,8 @@ public:
     void setRect(const QRect &rect) { m_rect = rect; }
     bool hasSelection() const { return !m_rect.isEmpty(); }
     bool isDragging() const { return m_drag != Drag::None; }
+    // 正在拖出新选区，或者拖动选区的边或角。
+    bool isResizing() const { return isDragging() && m_handle != Handle::Move; }
 
     // pos 处的可操作部位，用来决定鼠标指针形状。
     Handle handleAt(const QPoint &pos) const;

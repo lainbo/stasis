@@ -247,9 +247,10 @@ public:
         auto *widget = qobject_cast<QWidget *>(object);
         if (!widget)
             return false;
-        const bool overlay = qobject_cast<AnnotationView *>(widget);
-        if (event->type() == QEvent::Paint && overlay)
-            painted |= static_cast<QPaintEvent *>(event)->region();
+        if (event->type() == QEvent::Paint && qobject_cast<AnnotationView *>(widget->window())) {
+            const QPoint offset = widget->mapTo(widget->window(), QPoint());
+            painted |= static_cast<QPaintEvent *>(event)->region().translated(offset);
+        }
         if (event->type() == QEvent::Show && widget->isWindow() && !qobject_cast<QDialog *>(widget)
             && !preparedWindows.remove(widget))
             unprepared.append(widget->metaObject()->className());
@@ -582,6 +583,14 @@ private slots:
     void previewGlidesBetweenTargets();
     void previewIgnoresPassedTargets();
     void clickSelectsWhatIsUnderMouse();
+    void magnifierShowsPixelsUnderMouse_data();
+    void magnifierShowsPixelsUnderMouse();
+    void magnifierStaysOnScreen_data();
+    void magnifierStaysOnScreen();
+    void magnifierIsShownOnlyWhileSelecting();
+    void colorCanBeCopied();
+    void coordinatesCanBeRelative();
+    void magnifierCanBeTurnedOff();
     void longCaptureJoinsPage_data();
     void longCaptureJoinsPage();
     void longCaptureSkipsFixedParts();
@@ -719,6 +728,10 @@ private:
     // 停止滚动截取，回到截图窗口，返回导出的长图。
     QImage stoppedLongCapture() const;
     CaptureOverlay *secondOverlay() const;
+    // overlay 上的放大镜，没有显示时为空。
+    QWidget *magnifier(const CaptureOverlay *overlay) const;
+    // 放大镜里现在显示的一行字，name 是 coordinates 或 color。
+    QString magnifierText(const QString &name) const;
     // 不等目标稳定，跳到预览框过渡动画的 time 毫秒处，默认直接到最后。
     void skipMotion(int time = INT_MAX) const;
     // 截图窗口里现在没有压暗的范围，也就是预览框框住的内容，单位是逻辑像素。只用于白色画面。
@@ -3980,7 +3993,13 @@ void CaptureTest::skipMotion(int time) const
 // 预览框的边框画在范围的内侧，这里从边框里面的亮处往外算回去。
 QRect CaptureTest::shownArea() const
 {
+    // 放大镜里的画面没有压暗，先收起来。
+    QWidget *lens = magnifier(m_overlay);
+    if (lens)
+        lens->hide();
     const QImage screen = shown();
+    if (lens)
+        lens->show();
     QRect bright;
     for (int y = 0; y < screen.height(); ++y) {
         // 尺寸标签里的字也是白色，但是没有这么长的一条。
@@ -4380,7 +4399,8 @@ void CaptureTest::previewIgnoresPassedTargets()
         }
     }
     QCOMPARE(shownArea(), kFrontWindow);
-    // 经过别处又回来，停下以后也没有多余的动作。
+    // 经过别处又回来，停下以后也没有多余的动作。先画完鼠标移动时的变化。
+    QCoreApplication::processEvents();
     m_monitor.painted = {};
     QTest::qWait(200);
     QVERIFY(m_monitor.painted.isEmpty());
@@ -4480,6 +4500,221 @@ QImage CaptureTest::stoppedLongCapture() const
     if (!QTest::qWaitForWindowActive(m_overlay))
         return {};
     return exported();
+}
+
+QWidget *CaptureTest::magnifier(const CaptureOverlay *overlay) const
+{
+    auto *lens = overlay->findChild<QWidget *>("magnifier");
+    return lens && lens->isVisible() ? lens : nullptr;
+}
+
+QString CaptureTest::magnifierText(const QString &name) const
+{
+    const QWidget *lens = magnifier(m_overlay);
+    return lens ? lens->findChild<QLabel *>(name)->text() : QString();
+}
+
+void CaptureTest::magnifierShowsPixelsUnderMouse_data()
+{
+    QTest::addColumn<QPoint>("mouse");
+    QTest::newRow("中间") << QPoint(301, 203);
+    QTest::newRow("左上角") << QPoint(0, 0);
+    QTest::newRow("右下角") << QPoint(kScreenSize.width() - 1, kScreenSize.height() - 1);
+}
+
+void CaptureTest::magnifierShowsPixelsUnderMouse()
+{
+    QFETCH(QPoint, mouse);
+    const auto frame = gradientFrame();
+    open({frame});
+    // 从别处移过来，经过的地方不留下残影。
+    hover(m_overlay, {400, 100});
+    QVERIFY(repaintsEverythingChangedBy([&] {
+        hover(m_overlay, mouse);
+        skipMotion();
+    }));
+    QVERIFY(magnifier(m_overlay));
+
+    // 15×9 个像素放大成方格，鼠标指着的在正中间，屏幕以外是黑色。方格的边上有网格线，所以比较方格的中心。
+    constexpr int cell = 11;
+    constexpr int border = 2;
+    constexpr QPoint middle(7, 4);
+    const QImage screen = shown();
+    const QPoint topLeft = magnifier(m_overlay)->pos() + QPoint(border, border);
+    const QPoint pixel = mouse * kScale;
+    for (int row = 0; row < 9; ++row) {
+        for (int column = 0; column < 15; ++column) {
+            const QPoint source = pixel + QPoint(column, row) - middle;
+            const QColor expected = frame.image.valid(source) ? frame.image.pixelColor(source) : Qt::black;
+            const QPoint center = topLeft + QPoint(column, row) * cell + QPoint(cell / 2, cell / 2);
+            const QColor actual = screen.pixelColor(center * kScale);
+            const bool onCross = column == middle.x() || row == middle.y();
+            // 十字的横竖两条盖着蓝色，正中间的方格露出原来的颜色。
+            if (onCross && QPoint(column, row) != middle)
+                QVERIFY2(actual != expected && actual.blue() > actual.red(), qPrintable(actual.name()));
+            else
+                QCOMPARE(actual, expected);
+        }
+    }
+
+    QCOMPARE(magnifierText("coordinates"), QString("(%1, %2)").arg(pixel.x()).arg(pixel.y()));
+    // 画面是 Display P3，颜色值按 sRGB 显示，和网页、设计稿里的一致。
+    const auto toSRgb = QColorSpace(QColorSpace::DisplayP3).transformationToColorSpace(QColorSpace::SRgb);
+    QCOMPARE(magnifierText("color"), toSRgb.map(frame.image.pixelColor(pixel)).name());
+
+    // 字数变多时马上能看到全部，色块跟着移动。
+    const auto textFits = [this] {
+        return std::ranges::all_of(magnifier(m_overlay)->findChildren<QLabel *>(),
+                                   [](const QLabel *label) { return label->width() >= label->sizeHint().width(); });
+    };
+    hover(m_overlay, {0, 0});
+    hover(m_overlay, mouse);
+    QVERIFY(textFits());
+    QVERIFY(repaintsEverythingChangedBy([&] {
+        QTest::keyClick(m_overlay, Qt::Key_Shift);
+        QVERIFY(textFits());
+    }));
+}
+
+void CaptureTest::magnifierStaysOnScreen_data()
+{
+    QTest::addColumn<QPoint>("mouse");
+    QTest::addColumn<bool>("onRight");
+    QTest::addColumn<bool>("below");
+    QTest::newRow("放得下") << QPoint(300, 200) << true << true;
+    QTest::newRow("右边放不下") << QPoint(790, 200) << false << true;
+    QTest::newRow("下边放不下") << QPoint(300, 590) << true << false;
+    QTest::newRow("两边都放不下") << QPoint(790, 590) << false << false;
+}
+
+void CaptureTest::magnifierStaysOnScreen()
+{
+    QFETCH(QPoint, mouse);
+    QFETCH(bool, onRight);
+    QFETCH(bool, below);
+    open({plainFrame()});
+    hover(m_overlay, mouse);
+    QVERIFY(magnifier(m_overlay));
+    const QRect lens = magnifier(m_overlay)->geometry();
+    QVERIFY(m_overlay->rect().contains(lens));
+    // 不挡住鼠标指着的地方。
+    QVERIFY(!lens.contains(mouse));
+    QCOMPARE(lens.left() > mouse.x(), onRight);
+    QCOMPARE(lens.top() > mouse.y(), below);
+}
+
+void CaptureTest::magnifierIsShownOnlyWhileSelecting()
+{
+    open({plainFrame(), plainFrame({kScreenSize.width(), 0})});
+    CaptureOverlay *second = secondOverlay();
+    const auto move = [](CaptureOverlay *overlay, const QPoint &pos) { QTest::mouseMove(overlay, pos); };
+    // 只在鼠标所在的屏幕上显示。
+    hover(second, {300, 200});
+    QVERIFY(magnifier(second) && !magnifier(m_overlay));
+    hover(m_overlay, {100, 80});
+    QVERIFY(magnifier(m_overlay) && !magnifier(second));
+
+    // 框选时一直显示，跟着鼠标走，松开后消失。
+    QTest::mousePress(m_overlay, Qt::LeftButton, {}, {100, 80});
+    QVERIFY(magnifier(m_overlay));
+    move(m_overlay, {400, 300});
+    QCOMPARE(magnifierText("coordinates"), "(800, 600)");
+    QTest::mouseRelease(m_overlay, Qt::LeftButton, {}, {400, 300});
+    QVERIFY(m_overlay->hasSelection());
+    QVERIFY(!magnifier(m_overlay));
+    hover(m_overlay, {250, 200});
+    QVERIFY(!magnifier(m_overlay));
+    hover(second, {300, 200});
+    QVERIFY(!magnifier(second));
+    // 这时放大镜的按键不起作用。
+    QSignalSpy finished(m_session.get(), &CaptureSession::finished);
+    QTest::keyClick(m_overlay, Qt::Key_C);
+    QCOMPARE(finished.count(), 0);
+
+    // 拖动选区的角时要对准像素，再次显示。移动整个选区时不需要。
+    QTest::mousePress(m_overlay, Qt::LeftButton, {}, {400, 300});
+    QCOMPARE(magnifierText("coordinates"), "(800, 600)");
+    move(m_overlay, {420, 310});
+    QCOMPARE(magnifierText("coordinates"), "(840, 620)");
+    QTest::mouseRelease(m_overlay, Qt::LeftButton, {}, {420, 310});
+    QVERIFY(!magnifier(m_overlay));
+    QTest::mousePress(m_overlay, Qt::LeftButton, {}, {250, 200});
+    move(m_overlay, {260, 210});
+    QVERIFY(!magnifier(m_overlay));
+    QTest::mouseRelease(m_overlay, Qt::LeftButton, {}, {260, 210});
+}
+
+void CaptureTest::colorCanBeCopied()
+{
+    // 这个颜色在 Display P3 里的值和 sRGB 里的不同。
+    const QColor color(0x53, 0x0a, 0x5b);
+    const QRgb pixel = ui::fromSRgb(QColorSpace::DisplayP3).map(color).rgb();
+    QVERIFY(pixel != color.rgb());
+    const auto frame = makeFrame({}, [&](int, int) { return pixel; });
+    const auto copied = [&](const std::function<void()> &press) {
+        QGuiApplication::clipboard()->clear();
+        open({frame});
+        hover(m_overlay, {300, 200});
+        QSignalSpy finished(m_session.get(), &CaptureSession::finished);
+        press();
+        // 和复制截图一样，复制后截图界面关闭。
+        const QString text = QGuiApplication::clipboard()->text();
+        return finished.count() == (text.isEmpty() ? 0 : 1) && m_overlay->isVisible() == text.isEmpty()
+            ? text
+            : "复制和关闭没有同时发生";
+    };
+    const auto parsed = [](const QString &text) { return ui::parseColor(text).value_or(QColor()); };
+
+    const QString hex = copied([&] { QTest::keyClick(m_overlay, Qt::Key_C); });
+    QVERIFY2(hex.startsWith('#') && sameColor(parsed(hex), color), qPrintable(hex));
+    // 按 Shift 换成 RGB，下次截图沿用。
+    const QString rgb = copied([&] {
+        QCOMPARE(magnifierText("color"), hex);
+        QTest::keyClick(m_overlay, Qt::Key_Shift);
+        QTest::keyClick(m_overlay, Qt::Key_C);
+    });
+    QVERIFY2(rgb.startsWith("rgb(") && parsed(rgb) == parsed(hex), qPrintable(rgb));
+    QCOMPARE(copied([&] { QTest::keyClick(m_overlay, Qt::Key_C); }), rgb);
+    QCOMPARE(copied([&] {
+                 QTest::keyClick(m_overlay, Qt::Key_Shift);
+                 QTest::keyClick(m_overlay, Qt::Key_C);
+             }),
+             hex);
+    // ⌘C 是复制截图，还没有选区时什么也不做。
+    QCOMPARE(copied([&] { QTest::keyClick(m_overlay, Qt::Key_C, Qt::ControlModifier); }), "");
+}
+
+void CaptureTest::coordinatesCanBeRelative()
+{
+    const auto openOnSecond = [this] {
+        open({plainFrame({kScreenSize.width(), 0}), plainFrame()});
+        hover(m_overlay, {30, 20});
+    };
+    openOnSecond();
+    // 默认从主屏幕的左上角算起，按 P 后从鼠标所在屏幕的左上角算起。
+    QCOMPARE(magnifierText("coordinates"), "(1660, 40)");
+    // 接收按键的可能是另一块屏幕的窗口。
+    QTest::keyClick(secondOverlay(), Qt::Key_P);
+    QCOMPARE(magnifierText("coordinates"), "(60, 40)");
+    // 下次截图沿用。
+    openOnSecond();
+    QCOMPARE(magnifierText("coordinates"), "(60, 40)");
+    QTest::keyClick(m_overlay, Qt::Key_P);
+    QCOMPARE(magnifierText("coordinates"), "(1660, 40)");
+}
+
+void CaptureTest::magnifierCanBeTurnedOff()
+{
+    QSettings().setValue("magnifier/enabled", false);
+    open({plainFrame()});
+    hover(m_overlay, {300, 200});
+    QVERIFY(!magnifier(m_overlay));
+    QSignalSpy finished(m_session.get(), &CaptureSession::finished);
+    QTest::keyClick(m_overlay, Qt::Key_C);
+    QCOMPARE(finished.count(), 0);
+    // 其他操作照常。
+    drag(m_overlay, {100, 80}, {400, 300});
+    QCOMPARE(exported().size(), QSize(300, 220) * kScale);
 }
 
 void CaptureTest::longCaptureJoinsPage_data()
