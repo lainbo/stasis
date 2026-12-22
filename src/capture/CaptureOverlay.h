@@ -12,9 +12,15 @@
 #include <QList>
 #include <QWidget>
 
+#include <memory>
+
 class QAction;
 
 namespace stasis {
+
+namespace ui {
+class TextEditor;
+} // namespace ui
 
 class CaptureToolbar;
 class PropertyBar;
@@ -28,6 +34,7 @@ public:
     // toolbarItems 显示在选区旁的工具栏里（格式见 CaptureToolbar），这些动作的快捷键在这个窗口里始终可用。
     // tools 是所有截图窗口共用的标注工具状态。
     CaptureOverlay(const platform::ScreenFrame &frame, const QList<QList<QAction *>> &toolbarItems, ToolState *tools);
+    ~CaptureOverlay() override;
 
     bool hasSelection() const { return m_selector.hasSelection(); }
     // 清除选区和上面的标注。
@@ -72,6 +79,10 @@ private:
     void updateCursor(const QPointF &pos);
     QCursor handleCursor(const annotation::Handle &handle) const;
     void showDrawingCursor();
+    // 开始编辑选中的文字，已经在编辑时什么也不做。
+    void startEditing();
+    // 结束编辑，文字仍然选中，没有内容的删掉。没有在编辑时什么也不做。取消选中或删除正在编辑的文字之前都要先调用。
+    void finishEditing();
     void updatePanels();
     void updateAnnotations(const QRectF &area);
     void onSelectionUpdated();
@@ -86,6 +97,8 @@ private:
     RegionSelector m_selector;
     annotation::MosaicTextures m_textures;
     annotation::AnnotationLayer m_annotations;
+    // 编辑文字的输入框。它用着标注里的文档，所以要先于 m_annotations 销毁。
+    std::unique_ptr<ui::TextEditor> m_editor;
     ToolState *m_tools = nullptr;
     CaptureToolbar *m_toolbar = nullptr;
     PropertyBar *m_propertyBar = nullptr;
@@ -93,6 +106,12 @@ private:
     QCursor m_drawingCursor;
     QImage m_drawingCursorImage;
     QRect m_decorationBounds;
+    // 按下鼠标的位置。
+    QPointF m_pressPos;
+    // 按下的是选中的文字或者正在画文字的框，松开时开始编辑。
+    bool m_editOnRelease = false;
+    // 按下之前已经有选中的标注，这时点一下只是取消选中，不放置文字。
+    bool m_clickDeselects = false;
     // 滚轮或触摸板还不够调整一级粗细的滚动量。
     int m_wheelRemainder = 0;
 };

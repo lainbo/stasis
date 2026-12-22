@@ -37,6 +37,11 @@ protected:
     QRectF box() const;
     // 从 box() 的坐标换算到截图窗口的坐标。
     QTransform toCanvas() const;
+    // 把方框放到 rect，坐标是截图窗口的逻辑像素。只用于没有旋转的图形。
+    void setBox(const QRectF &rect);
+    // 第 index 个 Resize 手柄在方框的哪个角或哪条边上：x 是 -1 表示左边，1 表示右边，y 是 -1 表示上边，1 表示下边，
+    // 0 表示在这个方向的正中。
+    static QPoint handleSide(int index);
     // 中间有没有空隙。
     bool isHollow() const;
     // 画出来的部分，坐标和 box() 一样。

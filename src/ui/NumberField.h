@@ -4,6 +4,9 @@
 
 namespace stasis::ui {
 
+// 按键 event 是不是回车或 Esc。面板里的输入框用它们结束输入。
+bool endsInput(const QEvent *event);
+
 // 面板里输入整数的小框，范围从 0 到 maximum。每输入一个数字就生效。
 // 点击后才接收键盘输入，按回车、Esc 或者调用 clearFocus() 结束输入，其余时候按键仍然属于截图窗口。
 class NumberField : public QLineEdit {

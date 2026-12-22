@@ -32,8 +32,16 @@ public:
     const ToolVariant &variant() const { return toolSpec(*m_tool).variants[style().variant]; }
     void setStyle(const annotation::Style &style);
     void setColor(const QColor &color);
+    // 粗细的范围。文字是字号，马赛克是画笔的笔宽。
+    int minWidth() const;
+    int maxWidth() const;
     // 超出粗细范围时取最近的边界值。当前样式没有粗细时什么也不做。
     void setWidth(int width);
+    // family 为空时用系统默认字体。
+    void setFontFamily(const QString &family);
+    // 改文字的描边。选的是无描边时换成有描边。
+    void setOutlineWidth(int width);
+    void setOutlineColor(const QColor &color);
     void setCornerRadius(int radius);
     void setVariant(int variant);
     bool isBrush() const { return m_tool == Tool::Mosaic && m_brush; }

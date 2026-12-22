@@ -11,6 +11,7 @@
 namespace stasis::annotation {
 
 class MosaicStroke;
+class TextAnnotation;
 
 // 一块屏幕上的全部标注，以及画新标注、选中、拖动和删除的过程。与界面控件无关。
 // 修改标注的函数返回需要重绘的范围。
@@ -21,11 +22,19 @@ public:
     // pos 处有没有标注。标注只显示在 visibleArea 里，在它外面只能点中已选中的标注，因为骨架在外面也显示。
     bool hasItemAt(const QPointF &pos, const QRectF &visibleArea) const { return itemAt(pos, visibleArea); }
 
+    // pos 处是不是选中的标注。
+    bool isSelectedAt(const QPointF &pos, const QRectF &visibleArea) const
+    {
+        return m_selected && itemAt(pos, visibleArea) == m_selected;
+    }
+
     // 是不是正在用聚光灯工具。用的时候，亮的地方都能拖动聚光灯。
     void setSpotlightActive(bool active) { m_spotlightActive = active; }
 
     // 正在画新标注或拖动已有的标注。dragTo()、setConstrained() 和 finish() 只在这时调用。
     bool isDragging() const { return m_drag != Drag::None; }
+    // 正在画新标注，不包括画笔。
+    bool isDrawing() const { return m_drag == Drag::Draw; }
     // 正在拖动的 Rotate 手柄，位置和方向是转过之后的。没有在旋转时返回空。
     std::optional<Handle> rotatingHandle() const;
 
@@ -39,14 +48,18 @@ public:
     QRectF dragTo(const QPointF &pos, bool constrained);
     // 拖动时鼠标没动，只是按下或松开了 Shift。
     QRectF setConstrained(bool constrained) { return dragTo(m_lastPos, constrained); }
-    // 松开鼠标。新画的标注太小时直接丢弃。
-    QRectF finish();
+    // 松开鼠标。新画的标注太小时直接丢弃。文字的框要放在 visibleArea 里。
+    QRectF finish(const QRectF &visibleArea);
 
     // 选中的标注，没有时为空。正在画的标注也算。
     const Annotation *selected() const { return m_selected; }
+    // 选中的文字，选中的是别的标注或者没有选中时为空。
+    TextAnnotation *selectedText() const;
+    // 选中的文字内容变了，在 visibleArea 里重新换行和摆放。
+    QRectF layoutSelectedText(const QRectF &visibleArea);
     QRectF deselect();
-    // 下面两个函数在没有选中的标注时什么也不做。
-    QRectF setSelectedStyle(const Style &style);
+    // 下面两个函数在没有选中的标注时什么也不做。字体、字号或描边宽度变了的文字在 visibleArea 里重新摆放。
+    QRectF setSelectedStyle(const Style &style, const QRectF &visibleArea);
     QRectF removeSelected();
     void clear();
 
@@ -55,7 +68,7 @@ public:
     void paintMask(QPainter &painter, const QRectF &area, int dimming) const;
     // toTarget 把 sRGB 颜色换算到 painter 目标的色彩空间。
     void paint(QPainter &painter, const QColorTransform &toTarget) const;
-    // 画选中标注的骨架和手柄。正在画新标注时不显示。
+    // 画选中标注的骨架和手柄。正在画新标注时不显示，文字除外：它还没有内容，只有框能看。
     void paintSkeleton(QPainter &painter, const QColor &color) const;
 
 private:

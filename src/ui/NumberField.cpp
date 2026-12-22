@@ -12,13 +12,13 @@ namespace {
 // 样式表给输入框留的左右内边距和边框，加上光标的位置。
 constexpr int kHorizontalPadding = 20;
 
+} // namespace
+
 bool endsInput(const QEvent *event)
 {
     const int key = static_cast<const QKeyEvent *>(event)->key();
     return key == Qt::Key_Return || key == Qt::Key_Enter || key == Qt::Key_Escape;
 }
-
-} // namespace
 
 NumberField::NumberField(int maximum, QWidget *parent)
     : QLineEdit(QString::number(0), parent)

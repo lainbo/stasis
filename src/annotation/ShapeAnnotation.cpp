@@ -14,7 +14,7 @@ namespace stasis::annotation {
 
 namespace {
 
-// Resize 和 Rotate 手柄在方框的哪个角或哪条边上，下标就是 Handle::index。0 表示在这个方向的正中。
+// Resize 和 Rotate 手柄在方框的哪个角或哪条边上，下标就是 Handle::index。取值见 ShapeAnnotation::handleSide()。
 constexpr std::array<QPoint, 8> kDirections{{{1, 1}, {-1, -1}, {1, -1}, {-1, 1}, {1, 0}, {-1, 0}, {0, 1}, {0, -1}}};
 // 画新图形时鼠标拖动的是右下角。
 constexpr int kDrawnCorner = 0;
@@ -140,6 +140,17 @@ QRectF ShapeAnnotation::box() const
 QTransform ShapeAnnotation::toCanvas() const
 {
     return QTransform::fromTranslate(m_center.x(), m_center.y()).rotate(m_rotation);
+}
+
+void ShapeAnnotation::setBox(const QRectF &rect)
+{
+    m_center = rect.center();
+    m_extent = {rect.width(), rect.height()};
+}
+
+QPoint ShapeAnnotation::handleSide(int index)
+{
+    return kDirections[index];
 }
 
 bool ShapeAnnotation::isHollow() const

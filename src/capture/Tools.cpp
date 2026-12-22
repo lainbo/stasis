@@ -3,6 +3,7 @@
 #include "annotation/LineAnnotation.h"
 #include "annotation/Mosaic.h"
 #include "annotation/ShapeAnnotation.h"
+#include "annotation/TextAnnotation.h"
 #include "ui/Colors.h"
 
 #include <QCoreApplication>
@@ -16,6 +17,7 @@ namespace {
 constexpr int kDefaultWidth = 4;
 // 能盖住一行正文大小的文字。
 constexpr int kDefaultHighlighterWidth = 16;
+constexpr int kDefaultFontSize = 20;
 
 QString tr(const char *text)
 {
@@ -30,6 +32,7 @@ const QList<ToolSpec> &toolSpecs()
     using annotation::LineAnnotation;
     using annotation::ShapeAnnotation;
     using annotation::SpotlightAnnotation;
+    using annotation::TextAnnotation;
 
     // 第一次调用时才建立，这时已经有 QApplication，界面文字可以翻译。
     static const QList<ToolSpec> specs{
@@ -114,6 +117,16 @@ const QList<ToolSpec> &toolSpecs()
             .hasColor = false,
             .presetColors = {ui::kPresetColors[0], ui::kPresetColors[1], ui::kPrimaryColor, Qt::white, Qt::black},
         },
+        {
+            .tool = Tool::Text,
+            .name = tr("文字"),
+            .icon = QStringLiteral(":/icons/text.svg"),
+            .settingsKey = QStringLiteral("text"),
+            // 顺序和 TextAnnotation::Variant 一致。
+            .variants = {{tr("描边文字"), QStringLiteral(":/icons/text-outlined.svg"), true, true},
+                         {tr("无描边文字"), QStringLiteral(":/icons/text.svg")}},
+            .defaultStyle = {ui::kPrimaryColor, kDefaultFontSize, TextAnnotation::WithOutline},
+        },
     };
     return specs;
 }
@@ -142,6 +155,8 @@ std::unique_ptr<annotation::Annotation> createAnnotation(Tool tool, const annota
         return std::make_unique<annotation::MosaicRectangle>(style, start, textures);
     case Tool::Spotlight:
         return std::make_unique<annotation::SpotlightAnnotation>(style, start);
+    case Tool::Text:
+        return std::make_unique<annotation::TextAnnotation>(style, start);
     }
     Q_UNREACHABLE_RETURN(nullptr);
 }
@@ -163,6 +178,8 @@ Tool toolOf(const annotation::Annotation &annotation)
         return Tool::Ellipse;
     if (dynamic_cast<const annotation::SpotlightAnnotation *>(&annotation))
         return Tool::Spotlight;
+    if (dynamic_cast<const annotation::TextAnnotation *>(&annotation))
+        return Tool::Text;
     Q_UNREACHABLE_RETURN({});
 }
 

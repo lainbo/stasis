@@ -1,9 +1,11 @@
 #include "capture/ToolState.h"
 
 #include "annotation/Mosaic.h"
+#include "annotation/TextAnnotation.h"
 
 #include <QAction>
 #include <QActionGroup>
+#include <QFontDatabase>
 #include <QIcon>
 #include <QSettings>
 
@@ -19,6 +21,9 @@ constexpr auto kVariantKey = "variant";
 constexpr auto kCornerRadiusKey = "cornerRadius";
 constexpr auto kBlockSizeKey = "blockSize";
 constexpr auto kBrushKey = "brush";
+constexpr auto kFontFamilyKey = "fontFamily";
+constexpr auto kOutlineWidthKey = "outlineWidth";
+constexpr auto kOutlineColorKey = "outlineColor";
 constexpr auto kDimmingKey = "dimming";
 
 constexpr int kDefaultDimming = 35;
@@ -28,8 +33,15 @@ QString settingsGroup(const ToolSpec &spec)
     return QStringLiteral("annotation/") + spec.settingsKey;
 }
 
-int maxWidth(Tool tool)
+int minWidthOf(Tool tool)
 {
+    return tool == Tool::Text ? annotation::kMinFontSize : annotation::kMinWidth;
+}
+
+int maxWidthOf(Tool tool)
+{
+    if (tool == Tool::Text)
+        return annotation::kMaxFontSize;
     return tool == Tool::Mosaic ? annotation::kMaxBrushWidth : annotation::kMaxWidth;
 }
 
@@ -44,12 +56,19 @@ annotation::Style loadStyle(const ToolSpec &spec)
     const int blockSize = settings.value(kBlockSizeKey, defaults.blockSize).toInt();
     const int variant = settings.value(kVariantKey, defaults.variant).toInt();
     const int cornerRadius = settings.value(kCornerRadiusKey, defaults.cornerRadius).toInt();
+    const QString fontFamily = settings.value(kFontFamilyKey).toString();
+    const int outlineWidth = settings.value(kOutlineWidthKey, defaults.outlineWidth).toInt();
+    const QColor outlineColor = QColor::fromString(settings.value(kOutlineColorKey).toString());
     return {
         .color = color.isValid() ? color : defaults.color,
-        .width = std::clamp(width, annotation::kMinWidth, maxWidth(spec.tool)),
+        .width = std::clamp(width, minWidthOf(spec.tool), maxWidthOf(spec.tool)),
         .variant = variant >= 0 && variant < spec.variants.size() ? variant : defaults.variant,
         .cornerRadius = std::clamp(cornerRadius, 0, annotation::kMaxCornerRadius),
         .blockSize = std::clamp(blockSize, annotation::kMinBlockSize, annotation::kMaxBlockSize),
+        // 以前选的字体可能已经卸载。
+        .fontFamily = QFontDatabase::hasFamily(fontFamily) ? fontFamily : QString(),
+        .outlineWidth = std::clamp(outlineWidth, annotation::kMinOutlineWidth, annotation::kMaxOutlineWidth),
+        .outlineColor = outlineColor.isValid() ? outlineColor : defaults.outlineColor,
     };
 }
 
@@ -62,6 +81,11 @@ void saveStyle(const ToolSpec &spec, const annotation::Style &style)
     settings.setValue(kVariantKey, style.variant);
     if (spec.tool == Tool::Mosaic)
         settings.setValue(kBlockSizeKey, style.blockSize);
+    if (spec.tool == Tool::Text) {
+        settings.setValue(kFontFamilyKey, style.fontFamily);
+        settings.setValue(kOutlineWidthKey, style.outlineWidth);
+        settings.setValue(kOutlineColorKey, style.outlineColor.name());
+    }
     if (spec.hasCornerRadius)
         settings.setValue(kCornerRadiusKey, style.cornerRadius);
 }
@@ -128,12 +152,45 @@ void ToolState::setColor(const QColor &color)
     setStyle(style);
 }
 
+int ToolState::minWidth() const
+{
+    return minWidthOf(*m_tool);
+}
+
+int ToolState::maxWidth() const
+{
+    return maxWidthOf(*m_tool);
+}
+
 void ToolState::setWidth(int width)
 {
     if (!variant().hasWidth && !isBrush())
         return;
     annotation::Style style = this->style();
-    style.width = std::clamp(width, annotation::kMinWidth, maxWidth(*m_tool));
+    style.width = std::clamp(width, minWidth(), maxWidth());
+    setStyle(style);
+}
+
+void ToolState::setFontFamily(const QString &family)
+{
+    annotation::Style style = this->style();
+    style.fontFamily = family;
+    setStyle(style);
+}
+
+void ToolState::setOutlineWidth(int width)
+{
+    annotation::Style style = this->style();
+    style.variant = annotation::TextAnnotation::WithOutline;
+    style.outlineWidth = width;
+    setStyle(style);
+}
+
+void ToolState::setOutlineColor(const QColor &color)
+{
+    annotation::Style style = this->style();
+    style.variant = annotation::TextAnnotation::WithOutline;
+    style.outlineColor = color;
     setStyle(style);
 }
 

@@ -48,6 +48,33 @@ QLineEdit {
 QLineEdit[invalid="true"] {
     border-color: %1;
 }
+QListView {
+    padding: 3px;
+}
+QListView::item {
+    border-radius: 5px;
+    padding: 4px 2px;
+}
+QListView::item:hover:enabled {
+    background: rgba(0, 0, 0, 0.08);
+}
+QListView::item:selected {
+    background: rgba(0, 0, 0, 0.16);
+    color: palette(text);
+}
+QScrollBar:vertical {
+    background: transparent;
+    width: 8px;
+}
+QScrollBar::handle:vertical {
+    background: rgba(0, 0, 0, 0.25);
+    border-radius: 3px;
+    margin-left: 2px;
+    min-height: 24px;
+}
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
+    height: 0;
+}
 *[stasisSeparator="true"] {
     border-left: 1px solid rgba(0, 0, 0, 0.12);
     margin: 0 4px;

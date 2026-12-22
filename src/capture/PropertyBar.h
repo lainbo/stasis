@@ -12,12 +12,13 @@ namespace stasis {
 
 namespace ui {
 class ColorControl;
+class FontBox;
 class NumberField;
 } // namespace ui
 
 class ToolState;
 
-// 标注工具的二级菜单：当前工具的样式、粗细、圆角、颜色，或者聚光灯的遮罩。
+// 标注工具的二级菜单：当前工具的样式、字体、粗细、圆角、颜色，或者聚光灯的遮罩。
 // 改动写回 ToolState，作用于选中的标注和之后画的标注。
 // 选中工具后显示在工具栏下面，按当前工具的样式选项换按钮。
 class PropertyBar : public QWidget {
@@ -29,8 +30,16 @@ public:
 
     // 让当前工具的滑杆接收方向键。只在选中了工具时调用。
     void focusSlider();
+    // 正在编辑文字时，点粗细和描边的滑杆后按键仍然交给 editor。为空时恢复。
+    void setEditor(QWidget *editor);
+
+protected:
+    bool eventFilter(QObject *object, QEvent *event) override;
+    void hideEvent(QHideEvent *event) override;
 
 private:
+    class OutlineMenu;
+
     void rebuildVariants();
     void syncWithStyle();
     void syncWithDimming();
@@ -41,7 +50,11 @@ private:
     QWidget *m_variantSeparator = nullptr;
     QWidget *m_modes = nullptr;
     QButtonGroup *m_modeButtons = nullptr;
-    QLabel *m_brushLabel = nullptr;
+    ui::FontBox *m_font = nullptr;
+    // 调描边的三级菜单，平时收起。
+    OutlineMenu *m_outline = nullptr;
+    // 滑杆调的是笔宽或字号时，写在它左边。
+    QLabel *m_widthName = nullptr;
     QSlider *m_width = nullptr;
     QLabel *m_widthLabel = nullptr;
     // 圆角的名称和输入框，只在工具能调圆角时显示。

@@ -3,16 +3,22 @@
 #include "annotation/Style.h"
 #include "capture/ToolState.h"
 #include "ui/ColorControl.h"
+#include "ui/Colors.h"
+#include "ui/FontBox.h"
 #include "ui/NumberField.h"
 #include "ui/Panel.h"
 
+#include <QApplication>
 #include <QButtonGroup>
+#include <QCursor>
 #include <QHBoxLayout>
 #include <QIcon>
 #include <QLabel>
 #include <QSignalBlocker>
 #include <QSlider>
+#include <QTimer>
 #include <QToolButton>
+#include <QWheelEvent>
 
 #include <algorithm>
 #include <memory>
@@ -29,6 +35,11 @@ constexpr int kPadding = 4;
 constexpr int kSidePadding = 12;
 // 色块四周自带的空白。
 constexpr int kSwatchPadding = 4;
+
+// 三级菜单和二级菜单的间距。
+constexpr int kOutlineMenuGap = 4;
+// 鼠标离开三级菜单多少毫秒后收起，够从图标穿过空隙移到菜单上。
+constexpr int kOutlineMenuDelay = 300;
 
 // 滑杆。用鼠标很难调准，点过或拖过以后可以用方向键每次加减 1。
 class Slider : public QSlider {
@@ -62,6 +73,92 @@ QLabel *createValueLabel(int maximum, QWidget *parent)
 
 } // namespace
 
+// 调描边粗细和颜色的三级菜单。它是二级菜单的兄弟控件，这样才能显示在二级菜单外面。
+class PropertyBar::OutlineMenu : public QWidget {
+public:
+    OutlineMenu(ToolState *tools, const QColorTransform &toDisplay, QWidget *parent)
+        : QWidget(parent)
+        , m_width(new Slider(annotation::kMinOutlineWidth, annotation::kMaxOutlineWidth,
+                             PropertyBar::tr("描边的粗细，单位是像素"), this))
+        , m_widthLabel(createValueLabel(annotation::kMaxOutlineWidth, this))
+        , m_color(new ui::ColorControl(toDisplay, this))
+    {
+        setObjectName(QStringLiteral("outlineMenu"));
+        ui::applyPanelStyle(this);
+        setCursor(Qt::ArrowCursor);
+        m_color->setPresets(QList<QColor>{Qt::white, Qt::black, ui::kPrimaryColor} + ui::kPresetColors);
+
+        auto *layout = new QHBoxLayout(this);
+        layout->setContentsMargins(kSidePadding, kPadding, kSidePadding - kSwatchPadding, kPadding);
+        layout->setSpacing(4);
+        layout->addWidget(new QLabel(PropertyBar::tr("描边"), this));
+        layout->addWidget(m_width);
+        layout->addWidget(m_widthLabel);
+        layout->addWidget(ui::createPanelSeparator(this));
+        layout->addWidget(m_color);
+        hide();
+
+        connect(m_width, &QSlider::valueChanged, tools, &ToolState::setOutlineWidth);
+        connect(m_color, &ui::ColorControl::colorChanged, tools, &ToolState::setOutlineColor);
+        m_closeTimer.setSingleShot(true);
+        m_closeTimer.setInterval(kOutlineMenuDelay);
+        connect(&m_closeTimer, &QTimer::timeout, this, [this] {
+            // 拖滑杆时鼠标可以在菜单外面，选自定义颜色时鼠标在选色面板上，都不算离开。
+            if (isHovered(this) || isHovered(m_button) || QApplication::mouseButtons() != Qt::NoButton
+                || QApplication::activePopupWidget())
+                m_closeTimer.start();
+            else
+                hide();
+        });
+    }
+
+    void setStyle(const annotation::Style &style)
+    {
+        const QSignalBlocker blocker(m_width);
+        m_width->setValue(style.outlineWidth);
+        m_widthLabel->setNum(style.outlineWidth);
+        m_color->setColor(style.outlineColor);
+    }
+
+    // button 是 bar 里的描边按钮。在 bar 下面展开并和它左边对齐，下面放不下时展开到上面。
+    void open(const QWidget *button, const QWidget *bar)
+    {
+        m_button = button;
+        adjustSize();
+        int y = bar->y() + bar->height() + kOutlineMenuGap;
+        if (y + height() > parentWidget()->height())
+            y = bar->y() - kOutlineMenuGap - height();
+        move(bar->x(), y);
+        show();
+    }
+
+    // 鼠标离开了按钮或菜单，过一会儿再看要不要收起。已经收起时不看，按钮可能马上要删掉。
+    void closeLater()
+    {
+        if (isVisible())
+            m_closeTimer.start();
+    }
+    QWidget *slider() const { return m_width; }
+
+protected:
+    void leaveEvent(QEvent *) override { closeLater(); }
+    void hideEvent(QHideEvent *) override { m_closeTimer.stop(); }
+    // 不传给截图窗口，否则会改字号。
+    void wheelEvent(QWheelEvent *event) override { event->accept(); }
+
+private:
+    static bool isHovered(const QWidget *widget)
+    {
+        return widget->rect().contains(widget->mapFromGlobal(QCursor::pos()));
+    }
+
+    Slider *m_width = nullptr;
+    QLabel *m_widthLabel = nullptr;
+    ui::ColorControl *m_color = nullptr;
+    const QWidget *m_button = nullptr;
+    QTimer m_closeTimer;
+};
+
 PropertyBar::PropertyBar(ToolState *tools, const QColorTransform &toDisplay, QWidget *parent)
     : QWidget(parent)
     , m_tools(tools)
@@ -70,9 +167,10 @@ PropertyBar::PropertyBar(ToolState *tools, const QColorTransform &toDisplay, QWi
     , m_variantSeparator(ui::createPanelSeparator(this))
     , m_modes(new QWidget(this))
     , m_modeButtons(new QButtonGroup(this))
-    , m_brushLabel(new QLabel(tr("笔宽"), this))
-    , m_width(new Slider(annotation::kMinWidth, annotation::kMaxWidth,
-                         tr("粗细。可以用滚轮或触摸板双指上下滑动调整，再按方向键微调"), this))
+    , m_font(new ui::FontBox(this))
+    , m_outline(new OutlineMenu(tools, toDisplay, parent))
+    , m_widthName(new QLabel(this))
+    , m_width(new Slider(annotation::kMinWidth, annotation::kMaxWidth, {}, this))
     , m_widthLabel(createValueLabel(annotation::kMaxWidth, this))
     , m_cornerRadiusGroup(new QWidget(this))
     , m_cornerRadius(new ui::NumberField(annotation::kMaxCornerRadius, m_cornerRadiusGroup))
@@ -110,6 +208,8 @@ PropertyBar::PropertyBar(ToolState *tools, const QColorTransform &toDisplay, QWi
     addMode(1, QStringLiteral("brush"), QStringLiteral(":/icons/brush.svg"),
             tr("画笔涂抹，滚轮调整笔宽，画完后不能编辑或删除"));
 
+    m_font->setToolTip(tr("字体"));
+
     m_blockSize->setObjectName(QStringLiteral("blockSize"));
     auto *blocks = new QHBoxLayout(m_blockGroup);
     blocks->setContentsMargins(0, 0, kSwatchPadding, 0);
@@ -141,7 +241,8 @@ PropertyBar::PropertyBar(ToolState *tools, const QColorTransform &toDisplay, QWi
     layout->addLayout(m_variantLayout);
     layout->addWidget(m_variantSeparator);
     layout->addWidget(m_modes);
-    layout->addWidget(m_brushLabel);
+    layout->addWidget(m_font);
+    layout->addWidget(m_widthName);
     layout->addWidget(m_width);
     layout->addWidget(m_widthLabel);
     layout->addWidget(m_cornerRadiusGroup);
@@ -158,6 +259,8 @@ PropertyBar::PropertyBar(ToolState *tools, const QColorTransform &toDisplay, QWi
     connect(m_tools, &ToolState::brushChanged, this, &PropertyBar::syncWithStyle);
     connect(m_blockSize, &QSlider::valueChanged, m_tools, &ToolState::setBlockSize);
     connect(m_width, &QSlider::valueChanged, m_tools, &ToolState::setWidth);
+    connect(m_font, &ui::FontBox::opened, m_outline, &QWidget::hide);
+    connect(m_font, &ui::FontBox::familyChosen, m_tools, &ToolState::setFontFamily);
     connect(m_cornerRadius, &ui::NumberField::valueEdited, m_tools, &ToolState::setCornerRadius);
     connect(m_color, &ui::ColorControl::colorChanged, m_tools, &ToolState::setColor);
     connect(m_dimming, &QSlider::valueChanged, m_tools, &ToolState::setDimming);
@@ -173,6 +276,7 @@ void PropertyBar::rebuildVariants()
     if (!tool)
         return;
 
+    m_outline->hide();
     // 每种工具的样式选项不同，换工具时重建样式按钮。
     qDeleteAll(m_variantButtons->buttons());
     const ToolSpec &spec = toolSpec(*tool);
@@ -181,7 +285,11 @@ void PropertyBar::rebuildVariants()
     for (qsizetype i = 0; i < variants.size(); ++i) {
         QToolButton *button = ui::createPanelButton(this);
         button->setIcon(QIcon(variants[i].icon));
-        button->setToolTip(variants[i].name);
+        // 三级菜单紧挨着按钮展开，文字提示会盖住它。
+        if (variants[i].hasOutline)
+            button->installEventFilter(this);
+        else
+            button->setToolTip(variants[i].name);
         button->setCheckable(true);
         m_variantButtons->addButton(button, int(i));
         m_variantLayout->addWidget(button);
@@ -207,7 +315,11 @@ void PropertyBar::syncWithStyle()
     const ToolSpec &spec = toolSpec(*m_tools->tool());
     const bool brush = m_tools->isBrush();
     m_modeButtons->button(brush ? 1 : 0)->setChecked(true);
-    m_brushLabel->setVisible(brush);
+    const bool text = spec.tool == Tool::Text;
+    m_font->setVisible(text);
+    m_font->setFamily(style.fontFamily);
+    m_widthName->setVisible(brush || text);
+    m_widthName->setText(text ? tr("字号") : tr("笔宽"));
     const bool hasWidth = brush || std::ranges::any_of(spec.variants, &ToolVariant::hasWidth);
     m_width->setVisible(hasWidth);
     m_widthLabel->setVisible(hasWidth);
@@ -219,13 +331,16 @@ void PropertyBar::syncWithStyle()
     m_blockSize->setValue(style.blockSize);
     m_blockLabel->setNum(style.blockSize);
     const QSignalBlocker blocker(m_width);
-    m_width->setMaximum(brush ? annotation::kMaxBrushWidth : annotation::kMaxWidth);
+    m_width->setToolTip(text ? tr("字号。可以用滚轮或触摸板双指上下滑动调整")
+                             : tr("粗细。可以用滚轮或触摸板双指上下滑动调整，再按方向键微调"));
+    m_width->setRange(m_tools->minWidth(), m_tools->maxWidth());
     m_width->setValue(style.width);
     m_widthLabel->setNum(style.width);
     m_width->setEnabled(brush || m_tools->variant().hasWidth);
     m_widthLabel->setEnabled(brush || m_tools->variant().hasWidth);
     m_cornerRadius->setValue(style.cornerRadius);
     m_color->setColor(style.color);
+    m_outline->setStyle(style);
     if (spec.tool == Tool::Mosaic)
         adjustSize();
 }
@@ -238,6 +353,29 @@ void PropertyBar::focusSlider()
         m_blockSize->setFocus();
     else if (m_width->isVisible())
         m_width->setFocus();
+}
+
+void PropertyBar::setEditor(QWidget *editor)
+{
+    m_width->setFocusProxy(editor);
+    m_outline->slider()->setFocusProxy(editor);
+}
+
+// 只监听有描边的样式按钮。
+bool PropertyBar::eventFilter(QObject *object, QEvent *event)
+{
+    // 正在选字体时不展开，免得盖住字体列表。
+    if (event->type() == QEvent::Enter && !m_font->hasFocus())
+        m_outline->open(qobject_cast<QWidget *>(object), this);
+    else if (event->type() == QEvent::Leave)
+        m_outline->closeLater();
+    return QWidget::eventFilter(object, event);
+}
+
+void PropertyBar::hideEvent(QHideEvent *event)
+{
+    QWidget::hideEvent(event);
+    m_outline->hide();
 }
 
 void PropertyBar::syncWithDimming()

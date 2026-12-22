@@ -2,6 +2,7 @@
 
 #include "annotation/Mosaic.h"
 #include "annotation/ShapeAnnotation.h"
+#include "annotation/TextAnnotation.h"
 
 #include <QImage>
 #include <QLineF>
@@ -123,13 +124,30 @@ QRectF AnnotationLayer::dragTo(const QPointF &pos, bool constrained)
     return before | paintedArea(*m_selected);
 }
 
-QRectF AnnotationLayer::finish()
+QRectF AnnotationLayer::finish(const QRectF &visibleArea)
 {
     if (m_stroke)
         return deselect();
-    const bool discard = m_drag == Drag::Draw && m_selected->isEmpty();
-    m_drag = Drag::None;
-    return discard ? removeSelected() : paintedArea(*m_selected);
+    const bool drawn = std::exchange(m_drag, Drag::None) == Drag::Draw;
+    if (drawn && m_selected->isEmpty())
+        return removeSelected();
+    const QRectF before = paintedArea(*m_selected);
+    if (TextAnnotation *text = selectedText(); drawn && text)
+        text->place(visibleArea);
+    return before | paintedArea(*m_selected);
+}
+
+TextAnnotation *AnnotationLayer::selectedText() const
+{
+    return dynamic_cast<TextAnnotation *>(m_selected);
+}
+
+QRectF AnnotationLayer::layoutSelectedText(const QRectF &visibleArea)
+{
+    TextAnnotation *text = selectedText();
+    const QRectF before = paintedArea(*text);
+    text->layoutIn(visibleArea);
+    return before | paintedArea(*text);
 }
 
 QRectF AnnotationLayer::deselect()
@@ -141,12 +159,17 @@ QRectF AnnotationLayer::deselect()
     return area;
 }
 
-QRectF AnnotationLayer::setSelectedStyle(const Style &style)
+QRectF AnnotationLayer::setSelectedStyle(const Style &style, const QRectF &visibleArea)
 {
     if (!m_selected)
         return {};
     const QRectF before = paintedArea(*m_selected);
+    const Style old = m_selected->style();
     m_selected->setStyle(style);
+    // 正在拖出的框还没有内容，松开鼠标时再摆放。
+    if (selectedText() && m_drag != Drag::Draw
+        && (style.width != old.width || style.fontFamily != old.fontFamily || style.outlineWidth != old.outlineWidth))
+        return before | layoutSelectedText(visibleArea);
     return before | paintedArea(*m_selected);
 }
 
@@ -202,7 +225,7 @@ void AnnotationLayer::paint(QPainter &painter, const QColorTransform &toTarget) 
 
 void AnnotationLayer::paintSkeleton(QPainter &painter, const QColor &color) const
 {
-    if (!m_selected || m_drag == Drag::Draw)
+    if (!m_selected || (m_drag == Drag::Draw && !selectedText()))
         return;
     painter.save();
     painter.setRenderHint(QPainter::Antialiasing);
@@ -228,6 +251,9 @@ Annotation *AnnotationLayer::itemAt(const QPointF &pos, const QRectF &visibleAre
     const bool visible = visibleArea.contains(pos);
     const auto hit = [&](Annotation *item) {
         if (item->contains(pos, kBodyTolerance))
+            return true;
+        // 选中的文字看得见框，框里的空白也算。没选中时框是看不见的，只有文字算。
+        if (item == m_selected && selectedText() && selectedText()->frameContains(pos, kBodyTolerance))
             return true;
         const auto *spotlight = dynamic_cast<const SpotlightAnnotation *>(item);
         return m_spotlightActive && spotlight && spotlight->litArea().contains(pos);

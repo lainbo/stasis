@@ -74,6 +74,7 @@ target_link_libraries(Stasis PRIVATE
     "-framework AppKit"
     "-framework Carbon"
     "-framework CoreGraphics"
+    "-framework CoreText"
     "-framework ScreenCaptureKit"
 )
 

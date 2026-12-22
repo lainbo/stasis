@@ -8,12 +8,15 @@
 #include "capture/CaptureToolbar.h"
 #include "capture/PropertyBar.h"
 #include "capture/Tools.h"
+#include "platform/FontNames.h"
 #include "platform/Windowing.h"
 #include "ui/ColorControl.h"
 #include "ui/Colors.h"
+#include "ui/FontBox.h"
 #include "ui/NumberField.h"
 
 #include <QAbstractButton>
+#include <QAbstractItemView>
 #include <QAction>
 #include <QApplication>
 #include <QClipboard>
@@ -21,11 +24,15 @@
 #include <QColorTransform>
 #include <QCursor>
 #include <QFileDialog>
+#include <QFontDatabase>
 #include <QHash>
+#include <QInputMethodEvent>
 #include <QLabel>
 #include <QLineEdit>
+#include <QListWidget>
 #include <QMenu>
 #include <QMessageBox>
+#include <QMimeData>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QScreen>
@@ -35,6 +42,8 @@
 #include <QSlider>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QTextCharFormat>
+#include <QTextEdit>
 #include <QTimer>
 #include <QToolButton>
 #include <QWheelEvent>
@@ -86,6 +95,19 @@ void restorePreviousApp()
 void refreshCursor()
 {
     ++cursorRefreshes;
+}
+
+// 系统语言是简体中文时的几个名字，测试的结果和运行它的机器的语言无关。
+QString localizedFontFamily(const QString &family)
+{
+    static const QHash<QString, QString> names{
+        {"PingFang SC", "苹方-简"},
+        {"Songti SC", "宋体-简"},
+        {"Songti TC", "宋体-繁"},
+        // 有的字体在系统语言下的名字也是英文，只是写法不同。
+        {"Courier New", "Courier N"},
+    };
+    return names.value(family, family);
 }
 
 } // namespace stasis::platform
@@ -241,14 +263,14 @@ private slots:
     void doubleClickCopies();
     void everyVariantCanBeDrawnAndEdited_data();
     void everyVariantCanBeDrawnAndEdited();
-    void selectedAnnotationCanBeChanged_data() { everyVariantCanBeDrawnAndEdited_data(); }
+    void selectedAnnotationCanBeChanged_data() { draggedVariants_data(); }
     void selectedAnnotationCanBeChanged();
     void annotationOutsideSelectionCanBeMoved();
     void endpointsCanMeet();
     void highlighterKeepsTextReadable();
     void shiftLocksDirection_data();
     void shiftLocksDirection();
-    void shiftCanChangeWhileDragging_data() { everyVariantCanBeDrawnAndEdited_data(); }
+    void shiftCanChangeWhileDragging_data() { draggedVariants_data(); }
     void shiftCanChangeWhileDragging();
     void clickDrawsNothing();
     void shapeFillsDraggedArea_data();
@@ -303,11 +325,36 @@ private slots:
     void drawingCursorShowsWidthAndColor();
     void shapesUseCrosshair();
     void cursorIsKeptWhileMoving();
+    void textIsTypedAtClick();
+    void textInDraggedBoxWraps();
+    void textStaysInsideSelection_data();
+    void textStaysInsideSelection();
+    void draggedBoxIsKeptInsideSelection();
+    void textMakesRoomAsItGrows();
+    void textCanBeSelectedAndEditedAgain();
+    void clickAfterTextOnlyDeselects();
+    void blankTextIsDiscarded();
+    void textBoxCanBeResized();
+    void textKeepsEditingWhileStyleChanges();
+    void outlineMenuOpensOnHover();
+    void outlineMenuStaysWhileInUse();
+    void outlineCanBeChanged();
+    void fontCanBeChosen();
+    void fontSearchIsFuzzy_data();
+    void fontSearchIsFuzzy();
+    void fontsHaveChineseNames();
+    void fontListClosesWithoutChange();
+    void fontListFitsOnScreen();
+    void textKeysStayInEditor();
+    void composingTextIsShown();
+    void textEditingEndsWithSelection();
     void onlyOneScreenHasSelection();
     void copyAndSave();
     void saveCanBeCanceledOrFail();
 
 private:
+    // 拖动就能画出内容的工具的每种样式，不包括要输入内容的文字。
+    void draggedVariants_data();
     void open(const QList<platform::ScreenFrame> &frames);
     // 默认用白色屏幕，测试像素马赛克时用渐变色，便于检查取色位置。
     void openWithSelection(const platform::ScreenFrame &frame = plainFrame());
@@ -324,6 +371,23 @@ private:
     void saveWith(const std::function<void(QFileDialog *)> &finish);
     // 像用户那样从工具栏打开工具。工具栏里没有这个工具时返回 false。
     bool openTool(const ToolSpec &spec);
+    // 用打开的工具从 from 拖到 to 画一个标注。文字工具拖出的是空的框，还要输入内容再结束编辑。
+    void draw(const ToolSpec &spec, const QPoint &from, const QPoint &to);
+    // 正在编辑文字时的输入框，没有在编辑时为空。
+    QTextEdit *textEditor() const;
+    // 描边的三级菜单，没有展开时为空。
+    QWidget *outlineMenu() const;
+    ui::FontBox *fontBox() const { return propertyBar()->findChild<ui::FontBox *>(); }
+    // 字体框展开的列表，没有展开时为空。
+    QListWidget *fontList() const;
+    // 把鼠标移到 widget 的正中，不点击。
+    void pointAt(const QWidget *widget) const;
+    // 逐个按下 text 里的键，交给当前接收按键的控件。
+    void typeKeys(const QString &text) const;
+    // 用输入法输入 text，可以是中文。
+    void typeText(const QString &text);
+    // 打开文字工具，点一下 pos，输入 text。
+    void clickAndType(const QPoint &pos, const QString &text);
     // 打开矩形或圆形工具，选空心或实心，用一样的粗细。
     void openShape(Tool tool, int variant, int width = 4);
     // 用现在的工具拖出 rect，返回导出的图片，再删掉它。
@@ -421,6 +485,37 @@ void CaptureTest::openShape(Tool tool, int variant, int width)
     variantButtons()[kOutlined]->click();
     propertyBar()->findChild<QSlider *>()->setValue(width);
     variantButtons()[variant]->click();
+}
+
+void CaptureTest::draw(const ToolSpec &spec, const QPoint &from, const QPoint &to)
+{
+    drag(m_overlay, from, to);
+    if (spec.tool != Tool::Text)
+        return;
+    typeText("文字标注文字标注文字标注");
+    QTest::keyClick(textEditor(), Qt::Key_Escape);
+}
+
+QTextEdit *CaptureTest::textEditor() const
+{
+    auto *editor = m_overlay->findChild<QTextEdit *>();
+    return editor && editor->isVisible() ? editor : nullptr;
+}
+
+void CaptureTest::typeText(const QString &text)
+{
+    QInputMethodEvent event;
+    event.setCommitString(text);
+    QApplication::sendEvent(QApplication::focusWidget(), &event);
+}
+
+void CaptureTest::clickAndType(const QPoint &pos, const QString &text)
+{
+    QVERIFY(openTool(toolSpec(Tool::Text)));
+    QTest::mouseClick(m_overlay, Qt::LeftButton, {}, pos);
+    QVERIFY(textEditor());
+    QVERIFY(textEditor()->hasFocus());
+    typeText(text);
 }
 
 void CaptureTest::closeTool()
@@ -627,6 +722,18 @@ void CaptureTest::everyVariantCanBeDrawnAndEdited_data()
     }
 }
 
+void CaptureTest::draggedVariants_data()
+{
+    QTest::addColumn<int>("tool");
+    QTest::addColumn<int>("variant");
+    for (int tool = 0; tool < toolSpecs().size(); ++tool) {
+        if (toolSpecs()[tool].tool == Tool::Text)
+            continue;
+        for (int variant = 0; variant < toolSpecs()[tool].variants.size(); ++variant)
+            QTest::addRow("%s-%d", qPrintable(toolSpecs()[tool].settingsKey), variant) << tool << variant;
+    }
+}
+
 // 每种工具的每种样式都要满足的要求。新工具加进 toolSpecs() 后自动检查。
 void CaptureTest::everyVariantCanBeDrawnAndEdited()
 {
@@ -644,7 +751,7 @@ void CaptureTest::everyVariantCanBeDrawnAndEdited()
     propertyBar()->findChild<QSlider *>()->setValue(annotation::kMaxWidth);
 
     // 用最粗的线条，接近水平，漏算粗细或起伏时超出得最明显。
-    QVERIFY2(repaintsEverythingChangedBy([&] { drag(m_overlay, {200, 200}, {420, 210}); }),
+    QVERIFY2(repaintsEverythingChangedBy([&] { draw(spec, {200, 200}, {420, 210}); }),
              "bounds() 没有包住画出来的全部内容");
 
     // 颜色换算到显示器的色彩空间后，看起来和设定值一样。
@@ -804,7 +911,7 @@ void CaptureTest::shiftLocksDirection_data()
     QTest::addColumn<int>("tool");
     QTest::addColumn<int>("variant");
     for (int tool = 0; tool < toolSpecs().size(); ++tool) {
-        if (isShape(toolSpecs()[tool].tool))
+        if (isShape(toolSpecs()[tool].tool) || toolSpecs()[tool].tool == Tool::Text)
             continue;
         for (int variant = 0; variant < toolSpecs()[tool].variants.size(); ++variant)
             QTest::addRow("%s-%d", qPrintable(toolSpecs()[tool].settingsKey), variant) << tool << variant;
@@ -2097,6 +2204,7 @@ void CaptureTest::savedStylesStayReadable()
         {"ellipse", {":/icons/ellipse.svg", ":/icons/ellipse-filled.svg"}},
         {"spotlight", {":/icons/rectangle.svg", ":/icons/ellipse.svg"}},
         {"mosaic", {":/icons/mosaic.svg", ":/icons/noise.svg"}},
+        {"text", {":/icons/text-outlined.svg", ":/icons/text.svg"}},
     };
     QCOMPARE(toolSpecs().size(), published.size());
     for (const auto &[key, icons] : published) {
@@ -2164,7 +2272,7 @@ void CaptureTest::panelsFitAfterSwitchingTools()
     for (int i = 0; i < toolSpecs().size(); ++i) {
         QVERIFY(openTool(toolSpecs()[i]));
         propertyBar()->findChild<QSlider *>()->setValue(5 + i);
-        drag(m_overlay, start(i), start(i) + QPoint(200, 10));
+        draw(toolSpecs()[i], start(i), start(i) + QPoint(200, 10));
     }
     // 点选另一种标注时，二级菜单一直开着，原地换成另一种工具的按钮。宽度随内容变化，高度都一样。
     QSet<int> heights;
@@ -2285,7 +2393,7 @@ void CaptureTest::defaultColorCanBeChosenAgain()
              {std::pair(1, QColor(0xff, 0x7d, 0x00)), std::pair(0, spec.defaultStyle.color)}) {
             QTest::mouseClick(colorButtons()[button], Qt::LeftButton);
             QCOMPARE(colorButtons()[button]->toolTip(), expected.name());
-            drag(m_overlay, {200, 150}, {420, 260});
+            draw(spec, {200, 150}, {420, 260});
             const QColor color = mainColor(exported(), changedPixels(blank, exported()));
             QVERIFY2(sameColor(color, expected), qPrintable("导出的颜色是 " + color.name()));
             QTest::keyClick(m_overlay, Qt::Key_Backspace);
@@ -2487,7 +2595,7 @@ void CaptureTest::drawingCursorShowsWidthAndColor()
 
     const QImage withoutCursor = shown();
     for (const ToolSpec &spec : toolSpecs()) {
-        if (isShape(spec.tool))
+        if (isShape(spec.tool) || spec.tool == Tool::Text)
             continue;
         const QColor color = spec.defaultStyle.color;
         const int width = spec.defaultStyle.width;
@@ -2588,6 +2696,922 @@ void CaptureTest::cursorIsKeptWhileMoving()
     QTest::mouseMove(m_overlay, {300, 200});
     QVERIFY(cursorRefreshes > before);
     QTest::mouseRelease(m_overlay, Qt::LeftButton, {}, {300, 200});
+}
+
+// 和 kSelection 一样大的选区里，文字画出来的范围，坐标是截图窗口的逻辑像素，往外取整。
+QRect changedArea(const QImage &before, const QImage &after)
+{
+    QRect area;
+    for (const QPoint &pixel : changedPixels(before, after))
+        area |= QRect(pixel / kScale, QSize(1, 1));
+    return area.translated(kSelection.topLeft());
+}
+
+// 灰色的画面，红字和白色描边都看得出来。
+platform::ScreenFrame grayFrame()
+{
+    return makeFrame({}, [](int, int) { return qRgb(128, 128, 128); });
+}
+
+const QString kLongText = QStringLiteral("这一段文字很长，一行放不下，到了边上要自动换行 and long words wrap too");
+
+void CaptureTest::textIsTypedAtClick()
+{
+    openWithSelection(grayFrame());
+    const QImage blank = exported();
+    QSignalSpy finished(m_session.get(), &CaptureSession::finished);
+    const QPoint point(250, 200);
+    QVERIFY(openTool(toolSpec(Tool::Text)));
+    // 默认字号是 20，鼠标在能输入的地方是文字指针。
+    QCOMPARE(propertyBar()->findChild<QSlider *>()->value(), 20);
+    hover(m_overlay, point);
+    QCOMPARE(m_overlay->cursor().shape(), Qt::IBeamCursor);
+
+    const QImage untouched = shown();
+    QTest::mouseClick(m_overlay, Qt::LeftButton, {}, point);
+    QTextEdit *editor = textEditor();
+    QVERIFY(editor && editor->hasFocus());
+    // 还没输入时看得到框和手柄，截图里没有它们。光标在点击的位置。
+    QVERIFY(shown() != untouched);
+    QCOMPARE(exported(), blank);
+    const QPoint caret = editor->viewport()->mapTo(m_overlay, editor->cursorRect().center());
+    QVERIFY2((caret - point).manhattanLength() <= 4, qPrintable(QStringLiteral("%1,%2").arg(caret.x()).arg(caret.y())));
+
+    // 回车换行，不会复制截图。
+    typeText("第一行");
+    const QRect oneLine = changedArea(blank, exported());
+    QTest::keyClick(editor, Qt::Key_Return);
+    QTest::keyClicks(editor, "line 2");
+    QCOMPARE(finished.count(), 0);
+    const QImage typing = exported();
+    QVERIFY(changedArea(blank, typing).height() > oneLine.height() * 3 / 2);
+
+    // 第一次按 Esc 只结束输入，画出来的内容不变，文字仍然选中，按 delete 删除。
+    QTest::keyClick(editor, Qt::Key_Escape);
+    QVERIFY(!textEditor());
+    QCOMPARE(finished.count(), 0);
+    QCOMPARE(exported(), typing);
+    const auto count = [&](const QColor &wanted) {
+        const QColor color = ui::fromSRgb(QColorSpace::DisplayP3).map(wanted);
+        return std::ranges::count_if(changedPixels(blank, typing),
+                                     [&](const QPoint &pixel) { return sameColor(typing.pixelColor(pixel), color); });
+    };
+    // 红字，四周有白色描边。
+    QVERIFY(count(ui::kPrimaryColor) > 200);
+    QVERIFY(count(Qt::white) > 200);
+    QTest::keyClick(m_overlay, Qt::Key_Backspace);
+    QCOMPARE(exported(), blank);
+    QTest::keyClick(m_overlay, Qt::Key_Escape);
+    QCOMPARE(finished.count(), 1);
+}
+
+void CaptureTest::textInDraggedBoxWraps()
+{
+    const QImage blank = exported();
+    QVERIFY(openTool(toolSpec(Tool::Text)));
+    const QRect box(250, 120, 200, 200);
+    // 拖的时候就看得到框。
+    const QImage untouched = shown();
+    QTest::mousePress(m_overlay, Qt::LeftButton, {}, box.topLeft());
+    QTest::mouseMove(m_overlay, box.topLeft() + QPoint(200, 200));
+    QVERIFY(shown() != untouched);
+    QTest::mouseRelease(m_overlay, Qt::LeftButton, {}, box.topLeft() + QPoint(200, 200));
+    QVERIFY(textEditor());
+
+    typeText(kLongText);
+    const QRect wrapped = changedArea(blank, exported());
+    QVERIFY(box.contains(wrapped));
+    QVERIFY(wrapped.width() > box.width() * 3 / 4);
+    QVERIFY(wrapped.height() > 60);
+    // 没有空格的长串也换行。
+    typeText(QString(60, 'w'));
+    QVERIFY(changedArea(blank, exported()).right() <= box.right());
+    // 内容比框高时框往下长，宽度不变。
+    typeText(kLongText);
+    const QRect taller = changedArea(blank, exported());
+    QVERIFY(taller.bottom() > box.bottom());
+    QVERIFY(taller.left() >= box.left() && taller.right() <= box.right());
+    QTest::keyClick(textEditor(), Qt::Key_Escape);
+    QTest::keyClick(m_overlay, Qt::Key_Backspace);
+
+    // 拖的过程中滚动滚轮改字号，框还是拖动的范围。
+    QTest::mousePress(m_overlay, Qt::LeftButton, {}, box.topLeft());
+    QTest::mouseMove(m_overlay, box.center());
+    QTest::wheelEvent(m_overlay->windowHandle(), box.center(), {0, QWheelEvent::DefaultDeltasPerStep});
+    QTest::mouseMove(m_overlay, box.topLeft() + QPoint(200, 200));
+    QTest::mouseRelease(m_overlay, Qt::LeftButton, {}, box.topLeft() + QPoint(200, 200));
+    typeText(kLongText);
+    const QRect scrolled = changedArea(blank, exported());
+    QVERIFY(box.contains(scrolled) && scrolled.left() < box.left() + 20 && scrolled.top() < box.top() + 30);
+}
+
+void CaptureTest::textStaysInsideSelection_data()
+{
+    QTest::addColumn<QPoint>("point");
+    const int right = kSelection.x() + kSelection.width();
+    const int bottom = kSelection.y() + kSelection.height();
+    QTest::newRow("左边") << QPoint(kSelection.x() + 10, 200);
+    QTest::newRow("中间") << kSelection.center();
+    QTest::newRow("右边缘") << QPoint(right - 12, 200);
+    QTest::newRow("下边缘") << QPoint(200, bottom - 10);
+    QTest::newRow("右下角") << QPoint(right - 10, bottom - 10);
+    QTest::newRow("上边缘") << QPoint(200, kSelection.y() + 8);
+    QTest::newRow("选区外") << QPoint(right + 100, 200);
+}
+
+void CaptureTest::textStaysInsideSelection()
+{
+    QFETCH(QPoint, point);
+    const QImage blank = exported();
+    clickAndType(point, {});
+    // 一个字一个字输入，输入框始终整个在选区里。
+    for (const QChar &character : kLongText) {
+        typeText(character);
+        const QRect editor(textEditor()->mapTo(m_overlay, QPoint()), textEditor()->size());
+        QVERIFY(kSelection.contains(editor));
+    }
+    const QRect text = changedArea(blank, exported());
+    // 贴着边缘时也不会挤成一列，至少能放下 8 个字。
+    QVERIFY2(text.width() >= 160, qPrintable(QString::number(text.width())));
+
+    // 把选区拖大，露不出被截掉的部分：文字本来就完整。
+    closeTool();
+    const QImage before = exported();
+    const QPoint corner(kSelection.x() + kSelection.width(), kSelection.y() + kSelection.height());
+    drag(m_overlay, corner, corner + QPoint(80, 80));
+    QCOMPARE(exported().copy(before.rect()), before);
+    QImage plain(exported().size(), exported().format());
+    plain.fill(Qt::white);
+    plain.setColorSpace(exported().colorSpace());
+    QCOMPARE(changedArea(plain, exported()), text);
+}
+
+void CaptureTest::draggedBoxIsKeptInsideSelection()
+{
+    const QImage blank = exported();
+    const int right = kSelection.x() + kSelection.width();
+    QVERIFY(openTool(toolSpec(Tool::Text)));
+    // 大部分在选区里：左边不动，在选区的边上换行。
+    drag(m_overlay, {right - 300, 150}, {right + 100, 200});
+    typeText(kLongText);
+    QRect text = changedArea(blank, exported());
+    QVERIFY(text.left() >= right - 300 && text.left() < right - 280);
+    QVERIFY(text.right() < right && text.width() > 240);
+    QTest::keyClick(textEditor(), Qt::Key_Escape);
+    QTest::keyClick(m_overlay, Qt::Key_Backspace);
+
+    // 只有窄窄一条在选区里：整个框往里挪，宽度够输入。
+    drag(m_overlay, {right - 20, 150}, {right + 200, 200});
+    typeText(kLongText);
+    text = changedArea(blank, exported());
+    QVERIFY(text.right() < right && text.width() >= 160);
+}
+
+void CaptureTest::textMakesRoomAsItGrows()
+{
+    const QImage blank = exported();
+    const int right = kSelection.x() + kSelection.width();
+    clickAndType({right - 120, 200}, "一二");
+    const int left = changedArea(blank, exported()).left();
+    // 右边放得下时位置不动，放不下以后往左让，删短了又回到点击的地方。
+    typeText("三四五六七八");
+    QVERIFY(changedArea(blank, exported()).left() < left);
+    for (int i = 0; i < 6; ++i)
+        QTest::keyClick(textEditor(), Qt::Key_Backspace);
+    QCOMPARE(changedArea(blank, exported()).left(), left);
+    // 行尾的空格也占位置，光标不会跑到框外面。
+    QTest::keyClicks(textEditor(), "          ");
+    QVERIFY(textEditor()->viewport()->rect().contains(textEditor()->cursorRect()));
+    QCOMPARE(textEditor()->toPlainText(), "一二          ");
+    QVERIFY(textEditor()->width() > 80);
+}
+
+void CaptureTest::textCanBeSelectedAndEditedAgain()
+{
+    const QImage blank = exported();
+    clickAndType({200, 150}, "可以修改");
+    QTest::keyClick(textEditor(), Qt::Key_Escape);
+    const QImage typed = exported();
+    const QPoint onText = changedArea(blank, typed).center();
+    closeTool();
+
+    // 没有选工具时点一下选中，拖动移动，都不会进入编辑。
+    drag(m_overlay, onText, onText + QPoint(60, 40));
+    QVERIFY(!textEditor());
+    QCOMPARE(changedArea(blank, exported()), changedArea(blank, typed).translated(60, 40));
+    drag(m_overlay, onText + QPoint(60, 40), onText);
+    QCOMPARE(exported(), typed);
+
+    // 选中后再点一下进入编辑，手抖一点也算点击，文字不会跟着挪。
+    drag(m_overlay, onText, onText + QPoint(2, 1));
+    QVERIFY(textEditor());
+    QCOMPARE(exported(), typed);
+    QTest::keyClick(textEditor(), Qt::Key_End, Qt::ControlModifier);
+    typeText("了");
+    QVERIFY(changedArea(blank, exported()).width() > changedArea(blank, typed).width());
+    // 编辑时按住框的边拖动，整个框移动，接着还能输入。
+    const QRect editor(textEditor()->mapTo(m_overlay, QPoint()), textEditor()->size());
+    const QPoint edge(editor.left() + editor.width() / 4, editor.top() - 5);
+    const QRect before = changedArea(blank, exported());
+    drag(m_overlay, edge, edge + QPoint(30, 20));
+    QCOMPARE(changedArea(blank, exported()), before.translated(30, 20));
+    QVERIFY(textEditor() && textEditor()->hasFocus());
+    QCOMPARE(textEditor()->mapTo(m_overlay, QPoint()), editor.topLeft() + QPoint(30, 20));
+    // 只是点一下框的边也不影响输入。
+    QTest::mouseClick(m_overlay, Qt::LeftButton, {}, edge + QPoint(30, 20));
+    QVERIFY(textEditor() && textEditor()->hasFocus());
+
+    // 没选工具时，在空白处点一下只结束编辑，选区还在。
+    QTest::mouseClick(m_overlay, Qt::LeftButton, {}, {40, 500});
+    QVERIFY(!textEditor());
+    QVERIFY(m_overlay->hasSelection());
+    QCOMPARE(changedArea(blank, exported()), before.translated(30, 20));
+
+    // 再次编辑时光标还是文字的颜色，选中的文字透过底色看得清。
+    QTest::mouseClick(m_overlay, Qt::LeftButton, {}, onText + QPoint(30, 20));
+    QTest::mouseClick(m_overlay, Qt::LeftButton, {}, onText + QPoint(30, 20));
+    QVERIFY(textEditor());
+    const QImage image = exported();
+    const QList<QPoint> glyphs = changedPixels(blank, image);
+    const auto solid = std::ranges::find_if(glyphs, [&](const QPoint &pixel) {
+        const auto color = ui::fromSRgb(QColorSpace::DisplayP3).map(ui::kPrimaryColor);
+        return sameColor(image.pixelColor(pixel), color);
+    });
+    QVERIFY(solid != glyphs.end());
+    const QPoint onGlyph = *solid + kSelection.topLeft() * kScale;
+    const QPoint beside = QPoint(onGlyph.x(), textEditor()->mapTo(m_overlay, QPoint(0, 1)).y() * kScale);
+    QTest::keySequence(textEditor(), QKeySequence::SelectAll);
+    const QImage highlighted = shown();
+    QVERIFY(highlighted.pixelColor(beside) != QColor(Qt::white));
+    QVERIFY2(highlighted.pixelColor(beside).green() - highlighted.pixelColor(onGlyph).green() > 60,
+             qPrintable(highlighted.pixelColor(beside).name() + highlighted.pixelColor(onGlyph).name()));
+    QTest::mouseClick(m_overlay, Qt::LeftButton, {}, {40, 500});
+
+    // 双击直接进入编辑，不会复制截图。
+    QSignalSpy finished(m_session.get(), &CaptureSession::finished);
+    doubleClick(m_overlay, onText + QPoint(30, 20));
+    QVERIFY(textEditor());
+    QCOMPARE(finished.count(), 0);
+}
+
+void CaptureTest::clickAfterTextOnlyDeselects()
+{
+    const QImage blank = exported();
+    clickAndType({200, 150}, "第一段");
+    const QImage first = exported();
+    // 点空白处结束编辑，不会冒出第二个输入框。
+    QTest::mouseClick(m_overlay, Qt::LeftButton, {}, {400, 300});
+    QVERIFY(!textEditor());
+    QCOMPARE(exported(), first);
+    // 再点一下才放下一段。
+    QTest::mouseClick(m_overlay, Qt::LeftButton, {}, {400, 300});
+    QVERIFY(textEditor());
+    typeText("第二段");
+    const QImage second = exported();
+    // 正在编辑时可以直接拖出下一个框。
+    drag(m_overlay, {150, 200}, {350, 260});
+    QVERIFY(textEditor());
+    QCOMPARE(exported(), second);
+    typeText("第三段");
+    QVERIFY(exported() != second);
+
+    // 点另一段文字，选中它，三段都还在。
+    const QImage all = exported();
+    QTest::mouseClick(m_overlay, Qt::LeftButton, {}, changedArea(blank, first).center());
+    QVERIFY(!textEditor());
+    QCOMPARE(exported(), all);
+    // 直接点进第三段时先选中，再点才编辑。
+    QTest::mouseClick(m_overlay, Qt::LeftButton, {}, {180, 218});
+    QVERIFY(!textEditor());
+}
+
+void CaptureTest::blankTextIsDiscarded()
+{
+    clickAndType({200, 150}, "  ");
+    QTest::keyClick(textEditor(), Qt::Key_Escape);
+    // 没有内容的框不留下看不见的标注。
+    closeTool();
+    const QImage untouched = shown();
+    QTest::mouseClick(m_overlay, Qt::LeftButton, {}, {205, 150});
+    QCOMPARE(shown(), untouched);
+
+    // 换工具时也一样，有内容的留下。
+    const QImage blank = exported();
+    clickAndType({200, 150}, "留下");
+    const QImage typed = exported();
+    QVERIFY(typed != blank);
+    QVERIFY(openTool(toolSpec(Tool::Line)));
+    QVERIFY(!textEditor());
+    QCOMPARE(exported(), typed);
+}
+
+void CaptureTest::textBoxCanBeResized()
+{
+    const QImage blank = exported();
+    QVERIFY(openTool(toolSpec(Tool::Text)));
+    drag(m_overlay, {200, 120}, {500, 220});
+    typeText(kLongText);
+    QTest::keyClick(textEditor(), Qt::Key_Escape);
+    const QImage wide = exported();
+    const QRect wideArea = changedArea(blank, wide);
+
+    // 四角和四边都有手柄，没有旋转。
+    const QList<std::pair<QPoint, Qt::CursorShape>> cursors{
+        {{200, 120}, Qt::SizeFDiagCursor}, {{500, 120}, Qt::SizeBDiagCursor}, {{350, 120}, Qt::SizeVerCursor},
+        {{500, 170}, Qt::SizeHorCursor},   {{500, 220}, Qt::SizeFDiagCursor}, {{192, 112}, Qt::IBeamCursor},
+    };
+    for (const auto &[pos, shape] : cursors) {
+        hover(m_overlay, pos);
+        QCOMPARE(m_overlay->cursor().shape(), shape);
+    }
+
+    // 框的高度随内容变，左右两边的手柄在边的正中，先找到它再拖。
+    const auto dragSide = [&](int from, int to) {
+        QPoint handle(from, 130);
+        for (hover(m_overlay, handle); m_overlay->cursor().shape() != Qt::SizeHorCursor; hover(m_overlay, handle))
+            QVERIFY(++handle.ry() < kSelection.bottom());
+        drag(m_overlay, handle, {to, handle.y()});
+    };
+    // 拖右边改变换行的宽度，拖回来恢复原样。
+    dragSide(500, 360);
+    const QRect narrow = changedArea(blank, exported());
+    QVERIFY(narrow.right() < 360 && narrow.height() > wideArea.height());
+    dragSide(360, 500);
+    QCOMPARE(exported(), wide);
+    // 拖左边时右边不动，拖过头时停在一个字的宽度。
+    dragSide(200, 260);
+    QVERIFY(changedArea(blank, exported()).left() >= 260);
+    dragSide(260, 200);
+    QCOMPARE(exported(), wide);
+    dragSide(500, 100);
+    QVERIFY(changedArea(blank, exported()).left() >= 200);
+    QTest::keyClick(m_overlay, Qt::Key_Backspace);
+
+    // 拖上边把框拉高，文字跟着框的上边走；拉不到比文字还矮。
+    drag(m_overlay, {200, 200}, {400, 260});
+    typeText("一行");
+    QTest::keyClick(textEditor(), Qt::Key_Escape);
+    const QRect line = changedArea(blank, exported());
+    drag(m_overlay, {300, 200}, {300, 160});
+    QCOMPARE(changedArea(blank, exported()), line.translated(0, -40));
+    drag(m_overlay, {300, 160}, {300, 400});
+    const QRect lowest = changedArea(blank, exported());
+    QVERIFY(lowest.bottom() < 260 && lowest.top() > line.top());
+    drag(m_overlay, {400, 260}, {450, 300});
+    QCOMPARE(changedArea(blank, exported()), lowest);
+}
+
+void CaptureTest::textKeepsEditingWhileStyleChanges()
+{
+    openWithSelection(grayFrame());
+    const QImage blank = exported();
+    clickAndType({200, 200}, "字号");
+    const QRect small = changedArea(blank, exported());
+    // 拖滑块、滚滚轮、换颜色和样式以后，键盘仍然属于正在输入的文字。
+    auto *slider = propertyBar()->findChild<QSlider *>();
+    QTest::mouseClick(slider, Qt::LeftButton, {}, slider->rect().center());
+    QVERIFY(textEditor()->hasFocus());
+    slider->setValue(40);
+    const QRect large = changedArea(blank, exported());
+    QVERIFY(large.width() > small.width() * 3 / 2 && large.height() > small.height() * 3 / 2);
+    QTest::wheelEvent(m_overlay->windowHandle(), textEditor()->mapTo(m_overlay, QPoint(20, 20)),
+                      {0, QWheelEvent::DefaultDeltasPerStep});
+    QCOMPARE(slider->value(), 41);
+    QVERIFY(textEditor()->hasFocus());
+    QTest::mouseClick(colorButtons()[3], Qt::LeftButton);
+    QVERIFY(sameColor(mainColor(exported(), changedPixels(blank, exported())), ui::kBlue)
+            || sameColor(mainColor(exported(), changedPixels(blank, exported())), Qt::white));
+    const QImage outlined = exported();
+    QTest::mouseClick(variantButtons()[1], Qt::LeftButton);
+    QVERIFY(changedArea(blank, exported()).width() < changedArea(blank, outlined).width());
+    QVERIFY(sameColor(mainColor(exported(), changedPixels(blank, exported())), ui::kBlue));
+    const QImage before = exported();
+    typeText("继续");
+    QVERIFY(exported() != before);
+
+    // 放大到右边放不下时，文字在选区里换行。
+    typeText(kLongText);
+    slider->setValue(annotation::kMaxFontSize);
+    QVERIFY(changedArea(blank, exported()).right() < kSelection.right());
+}
+
+QWidget *CaptureTest::outlineMenu() const
+{
+    auto *menu = m_overlay->findChild<QWidget *>("outlineMenu");
+    return menu && menu->isVisible() ? menu : nullptr;
+}
+
+void CaptureTest::pointAt(const QWidget *widget) const
+{
+    QCursor::setPos(widget->mapToGlobal(widget->rect().center()));
+    QCoreApplication::processEvents();
+}
+
+void CaptureTest::outlineMenuOpensOnHover()
+{
+    QVERIFY(openTool(toolSpec(Tool::Text)));
+    // 默认不展开，鼠标停在描边的图标上才展开，停在别的地方不会。
+    pointAt(variantButtons()[1]);
+    QVERIFY(!outlineMenu());
+    pointAt(variantButtons()[0]);
+    QVERIFY(outlineMenu());
+    // 在二级菜单下面，和二级菜单左边对齐，大小正好放下内容。
+    QCOMPARE(outlineMenu()->x(), propertyBar()->x());
+    QVERIFY(outlineMenu()->y() > propertyBar()->geometry().bottom());
+    QCOMPARE(outlineMenu()->size(), outlineMenu()->sizeHint());
+
+    // 穿过中间的空隙移到三级菜单上，菜单还在，点它的空白处、滚动滚轮都不影响截图。
+    const QImage blank = exported();
+    pointAt(outlineMenu());
+    QTest::qWait(500);
+    QVERIFY(outlineMenu());
+    const int fontSize = propertyBar()->findChild<QSlider *>()->value();
+    QTest::mouseClick(outlineMenu(), Qt::LeftButton, {}, {3, 3});
+    QTest::wheelEvent(m_overlay->windowHandle(), outlineMenu()->mapTo(m_overlay, QPoint(3, 3)),
+                      {0, QWheelEvent::DefaultDeltasPerStep});
+    QCOMPARE(exported(), blank);
+    QVERIFY(!textEditor());
+    QCOMPARE(propertyBar()->findChild<QSlider *>()->value(), fontSize);
+    // 移开以后收起。
+    pointAt(toolbar());
+    QVERIFY(QTest::qWaitFor([&] { return !outlineMenu(); }));
+
+    // 展开时换工具或收起工具，菜单一起收起。
+    pointAt(variantButtons()[0]);
+    QVERIFY(outlineMenu());
+    QVERIFY(openTool(toolSpec(Tool::Highlighter)));
+    QVERIFY(!outlineMenu());
+    QVERIFY(openTool(toolSpec(Tool::Text)));
+    pointAt(toolbar());
+    pointAt(variantButtons()[0]);
+    QVERIFY(outlineMenu());
+    closeTool();
+    QVERIFY(!outlineMenu());
+
+    // 下面放不下时在二级菜单上面展开，左右也不超出屏幕。
+    for (const QRect &selection : {QRect(5, 100, 300, 400), QRect(1, 1, 798, 598)}) {
+        open({plainFrame()});
+        drag(m_overlay, selection.topLeft(), selection.bottomRight());
+        QVERIFY(openTool(toolSpec(Tool::Text)));
+        pointAt(toolbar());
+        pointAt(variantButtons()[0]);
+        QVERIFY(outlineMenu());
+        QVERIFY(m_overlay->rect().contains(outlineMenu()->geometry()));
+        QVERIFY(outlineMenu()->geometry().bottom() < propertyBar()->y());
+        QCOMPARE(outlineMenu()->x(), propertyBar()->x());
+    }
+}
+
+void CaptureTest::outlineMenuStaysWhileInUse()
+{
+    QVERIFY(openTool(toolSpec(Tool::Text)));
+    pointAt(toolbar());
+    pointAt(variantButtons()[0]);
+    // 拖滑块时鼠标离开了菜单，松开之前不收起。
+    auto *slider = outlineMenu()->findChild<QSlider *>();
+    QWindow *window = m_overlay->windowHandle();
+    pointAt(slider);
+    QTest::mousePress(window, Qt::LeftButton, {}, slider->mapTo(m_overlay, slider->rect().center()));
+    const QPoint away(700, 560);
+    QCursor::setPos(m_overlay->mapToGlobal(away));
+    QTest::qWait(800);
+    QVERIFY(outlineMenu());
+    QTest::mouseRelease(window, Qt::LeftButton, {}, away);
+    QVERIFY(QTest::qWaitFor([&] { return !outlineMenu(); }));
+
+    // 选自定义颜色时鼠标在选色面板上，三级菜单也留着，关掉面板后才收起。
+    pointAt(variantButtons()[0]);
+    pointAt(outlineMenu());
+    QList<QAbstractButton *> colors = outlineMenu()->findChildren<QAbstractButton *>();
+    std::ranges::sort(colors, {}, &QWidget::x);
+    QTest::mouseClick(colors.last(), Qt::LeftButton);
+    QWidget *picker = QApplication::activePopupWidget();
+    QVERIFY(picker);
+    QCursor::setPos(m_overlay->mapToGlobal(away));
+    QTest::qWait(800);
+    QVERIFY(outlineMenu());
+    picker->close();
+    QVERIFY(QTest::qWaitFor([&] { return !outlineMenu(); }));
+}
+
+void CaptureTest::outlineCanBeChanged()
+{
+    openWithSelection(grayFrame());
+    const QImage blank = exported();
+    clickAndType({200, 200}, "描边");
+    const auto has = [&](const QColor &color) {
+        const QImage image = exported();
+        const QColor shown = ui::fromSRgb(QColorSpace::DisplayP3).map(color);
+        return std::ranges::any_of(changedPixels(blank, image),
+                                   [&](const QPoint &pixel) { return sameColor(image.pixelColor(pixel), shown); });
+    };
+    pointAt(toolbar());
+    pointAt(variantButtons()[0]);
+    auto *slider = outlineMenu()->findChild<QSlider *>();
+    QList<QAbstractButton *> colors = outlineMenu()->findChildren<QAbstractButton *>();
+    std::ranges::sort(colors, {}, &QWidget::x);
+
+    // 默认是 2 像素的白色。
+    QCOMPARE(slider->value(), 2);
+    QCOMPARE(colors.first()->toolTip(), "#ffffff");
+    QVERIFY(has(Qt::white));
+    const QRect two = changedArea(blank, exported());
+    // 粗细按像素计算，四周各多出这么多，和字号无关。调的时候键盘仍然属于正在输入的文字。
+    QTest::mouseClick(slider, Qt::LeftButton, {}, slider->rect().center());
+    QVERIFY(textEditor()->hasFocus());
+    slider->setValue(5);
+    QCOMPARE(changedArea(blank, exported()), two.adjusted(-3, -3, 3, 3));
+
+    // 换描边的颜色，文字的颜色不变；换文字的颜色，描边不变。
+    QTest::mouseClick(colors[1], Qt::LeftButton);
+    QVERIFY(has(Qt::black) && !has(Qt::white) && has(ui::kPrimaryColor));
+    QTest::mouseClick(colorButtons()[4], Qt::LeftButton);
+    QVERIFY(has(Qt::black) && has(Qt::white));
+    QTest::mouseClick(colors[0], Qt::LeftButton);
+    QVERIFY(has(Qt::white) && !has(Qt::black));
+    QTest::mouseClick(colors[1], Qt::LeftButton);
+
+    // 选了无描边时调描边的参数，描边跟着打开。
+    QTest::mouseClick(variantButtons()[1], Qt::LeftButton);
+    QVERIFY(!has(Qt::black));
+    slider->setValue(3);
+    QVERIFY(variantButtons()[0]->isChecked());
+    QVERIFY(has(Qt::black));
+
+    // 下次截图沿用。
+    openWithSelection(grayFrame());
+    clickAndType({200, 200}, "描边");
+    QVERIFY(has(Qt::black));
+    pointAt(toolbar());
+    pointAt(variantButtons()[0]);
+    slider = outlineMenu()->findChild<QSlider *>();
+    QCOMPARE(slider->value(), 3);
+
+    // 文字贴着选区的边时，最粗的描边也完整地在选区里。
+    openWithSelection(grayFrame());
+    clickAndType({kSelection.x() - 50, 200}, "描边");
+    pointAt(toolbar());
+    pointAt(variantButtons()[0]);
+    slider = outlineMenu()->findChild<QSlider *>();
+    slider->setValue(slider->maximum());
+    const QRect thick = changedArea(blank, exported());
+    QVERIFY(thick.left() > kSelection.left() && thick.left() < kSelection.left() + 10);
+}
+
+void CaptureTest::typeKeys(const QString &text) const
+{
+    for (const QChar character : text)
+        QTest::keyClick(m_overlay->windowHandle(), character.toLatin1());
+}
+
+QListWidget *CaptureTest::fontList() const
+{
+    auto *list = m_overlay->findChild<QListWidget *>();
+    return list && list->isVisible() ? list : nullptr;
+}
+
+void CaptureTest::fontCanBeChosen()
+{
+    const QImage blank = exported();
+    clickAndType({200, 200}, "Font");
+    const QImage standard = exported();
+    QWindow *window = m_overlay->windowHandle();
+    QCOMPARE(fontBox()->text(), "系统默认");
+    QVERIFY(!fontList());
+
+    // 点开后列出全部字体，标出现在用的，直接输入就开始筛选。
+    QTest::mouseClick(fontBox(), Qt::LeftButton);
+    QVERIFY(fontList());
+    const int all = fontList()->count();
+    QVERIFY(all > 50);
+    QCOMPARE(fontList()->currentRow(), 0);
+    const QString family("Courier New");
+    typeKeys("courier n");
+    QVERIFY(fontList()->count() < all);
+    QCOMPARE(fontList()->currentItem()->text(), family);
+    QCOMPARE(exported(), standard);
+    QTest::keyClick(window, Qt::Key_Return);
+    QVERIFY(!fontList());
+    QCOMPARE(fontBox()->text(), family);
+    const QImage courier = exported();
+    QVERIFY(courier != standard && courier != blank);
+    // 筛选时打的字没有进到标注里，选完字体接着输入。滚轮调的是字号，不会换字体。
+    QCOMPARE(textEditor()->toPlainText(), "Font");
+    QVERIFY(textEditor()->hasFocus());
+    const int size = propertyBar()->findChild<QSlider *>()->value();
+    QTest::wheelEvent(window, fontBox()->mapTo(m_overlay, fontBox()->rect().center()),
+                      {0, QWheelEvent::DefaultDeltasPerStep});
+    QCOMPARE(fontBox()->text(), family);
+    QCOMPARE(propertyBar()->findChild<QSlider *>()->value(), size + 1);
+    propertyBar()->findChild<QSlider *>()->setValue(size);
+
+    // 也可以用方向键移动，或者用鼠标点。再点开时标出的是现在的字体。
+    QTest::mouseClick(fontBox(), Qt::LeftButton);
+    QCOMPARE(fontList()->currentItem()->text(), family);
+    QVERIFY(fontList()->viewport()->rect().contains(fontList()->visualItemRect(fontList()->currentItem())));
+    const int row = fontList()->currentRow();
+    QTest::keyClick(window, Qt::Key_Down);
+    QCOMPARE(fontList()->currentRow(), row + 1);
+    QTest::keyClick(window, Qt::Key_Up);
+    QTest::keyClick(window, Qt::Key_Up);
+    QCOMPARE(fontList()->currentRow(), row - 1);
+    const QString other = fontList()->currentItem()->text();
+    QTest::keyClick(window, Qt::Key_Return);
+    QCOMPARE(fontBox()->text(), other);
+    QTest::mouseClick(fontBox(), Qt::LeftButton);
+    typeKeys(family);
+    QTest::mouseClick(fontList()->viewport(), Qt::LeftButton, {},
+                      fontList()->visualItemRect(fontList()->item(0)).center());
+    QVERIFY(!fontList());
+    QCOMPARE(fontBox()->text(), family);
+    QCOMPARE(exported(), courier);
+
+    // 下次截图沿用。
+    openWithSelection();
+    clickAndType({200, 200}, "Font");
+    QCOMPARE(fontBox()->text(), family);
+    QCOMPARE(changedArea(blank, exported()).size(), changedArea(blank, courier).size());
+    // 可以换回系统默认。
+    QTest::mouseClick(fontBox(), Qt::LeftButton);
+    QTest::keyClick(m_overlay->windowHandle(), Qt::Key_Backspace);
+    QCOMPARE(fontList()->count(), all);
+    QCOMPARE(fontList()->currentRow(), 0);
+    QTest::keyClick(m_overlay->windowHandle(), Qt::Key_Return);
+    QCOMPARE(fontBox()->text(), "系统默认");
+    // 框是按原来字体的高度摆放的，位置可以差一点。
+    const auto cropped = [&](const QImage &image) {
+        const QRect area = changedArea(blank, image).translated(-kSelection.topLeft());
+        return image.copy(QRect(area.topLeft() * kScale, area.size() * kScale));
+    };
+    QCOMPARE(cropped(exported()), cropped(standard));
+    // 设置里的字体没有安装时用默认的。
+    QSettings settings;
+    settings.setValue("annotation/text/fontFamily", "No Such Font");
+    settings.sync();
+    openWithSelection();
+    clickAndType({200, 200}, "Font");
+    QCOMPARE(exported(), standard);
+}
+
+void CaptureTest::fontSearchIsFuzzy_data()
+{
+    QTest::addColumn<QString>("query");
+    QTest::addColumn<QString>("best");
+    // 用的都是 macOS 自带的字体。
+    QTest::newRow("开头，不分大小写") << "HELV" << "Helvetica";
+    QTest::newRow("开头的排在前面") << "times" << "Times New Roman";
+    QTest::newRow("单词的开头") << "roman" << "Times New Roman";
+    QTest::newRow("单词的中间") << "elvetica n" << "Helvetica Neue";
+    QTest::newRow("漏掉空格") << "timesnewroman" << "Times New Roman";
+    QTest::newRow("只打几个字母") << "helneu" << "Helvetica Neue";
+    QTest::newRow("多打空格") << "cour  new" << "Courier New";
+}
+
+void CaptureTest::fontSearchIsFuzzy()
+{
+    QFETCH(QString, query);
+    QFETCH(QString, best);
+    QVERIFY(openTool(toolSpec(Tool::Text)));
+    QTest::mouseClick(fontBox(), Qt::LeftButton);
+    typeKeys(query);
+    QCOMPARE(fontList()->currentRow(), 0);
+    QCOMPARE(fontList()->currentItem()->text(), best);
+}
+
+void CaptureTest::fontsHaveChineseNames()
+{
+    const QImage blank = exported();
+    clickAndType({200, 200}, "字体");
+    const QImage standard = exported();
+    // 一种字体只占一行。有中文名的显示中文名，右边是英文名；其他的只显示英文名。
+    QTest::mouseClick(fontBox(), Qt::LeftButton);
+    const auto rows = [&](const QString &name) { return fontList()->findItems(name, Qt::MatchExactly); };
+    const auto hasTextOnRight = [&](const QString &name) {
+        fontList()->scrollToItem(rows(name).first());
+        const QRect row = fontList()->visualItemRect(rows(name).first());
+        const QImage image = fontList()->viewport()->grab(row.adjusted(row.width() * 3 / 5, 0, -6, 0)).toImage();
+        for (int y = 0; y < image.height(); ++y) {
+            for (int x = 0; x < image.width(); ++x) {
+                if (image.pixel(x, y) != image.pixel(0, 0))
+                    return true;
+            }
+        }
+        return false;
+    };
+    QCOMPARE(rows("宋体-简").size(), 1);
+    QVERIFY(rows("Songti SC").isEmpty());
+    QVERIFY(hasTextOnRight("宋体-简"));
+    for (const QString name : {"Courier New", "Helvetica"}) {
+        QCOMPARE(rows(name).size(), 1);
+        QVERIFY(!hasTextOnRight(name));
+    }
+
+    // 中文名和英文名都能搜到同一行，中文用输入法输入。
+    typeKeys("songti");
+    QCOMPARE(fontList()->item(0)->text(), "宋体-简");
+    QCOMPARE(fontList()->item(1)->text(), "宋体-繁");
+    fontBox()->selectAll();
+    typeText("宋简");
+    QCOMPARE(fontList()->count(), 1);
+    fontBox()->selectAll();
+    typeText("宋体");
+    QCOMPARE(fontList()->count(), 2);
+    QCOMPARE(fontList()->currentItem()->text(), "宋体-简");
+    QTest::keyClick(m_overlay->windowHandle(), Qt::Key_Return);
+    QCOMPARE(fontBox()->text(), "宋体-简");
+    const QImage songti = exported();
+    QVERIFY(songti != standard && songti != blank);
+
+    // 下次截图沿用，再点开时标出的是它。
+    openWithSelection();
+    clickAndType({200, 200}, "字体");
+    QCOMPARE(fontBox()->text(), "宋体-简");
+    QCOMPARE(changedArea(blank, exported()).size(), changedArea(blank, songti).size());
+    QTest::mouseClick(fontBox(), Qt::LeftButton);
+    QCOMPARE(fontList()->currentItem()->text(), "宋体-简");
+}
+
+void CaptureTest::fontListClosesWithoutChange()
+{
+    clickAndType({200, 200}, "Font");
+    const QImage before = exported();
+    QWindow *window = m_overlay->windowHandle();
+    const auto openAndType = [&](const QString &query) {
+        QTest::mouseClick(fontBox(), Qt::LeftButton);
+        typeKeys(query);
+    };
+    const auto unchanged = [&] {
+        return !fontList() && fontBox()->text() == "系统默认" && textEditor() && textEditor()->hasFocus()
+            && exported() == before;
+    };
+    // 没有匹配的字体时给出提示，回车和点这行提示都不起作用。
+    openAndType("zzqqzz");
+    QCOMPARE(fontList()->count(), 1);
+    QCOMPARE(fontList()->item(0)->text(), "没有匹配的字体");
+    QTest::keyClick(window, Qt::Key_Return);
+    QTest::mouseClick(fontList()->viewport(), Qt::LeftButton, {},
+                      fontList()->visualItemRect(fontList()->item(0)).center());
+    QVERIFY(fontList());
+    // Esc 只收起列表，不结束编辑，也不退出截图。
+    QTest::keyClick(window, Qt::Key_Escape);
+    QVERIFY(unchanged());
+
+    // 展开列表时三级菜单立即收起，之后鼠标经过描边的图标也不展开，两个菜单不会叠在一起。
+    pointAt(toolbar());
+    pointAt(variantButtons()[0]);
+    QVERIFY(outlineMenu());
+    openAndType("cour");
+    QVERIFY(!outlineMenu());
+    pointAt(toolbar());
+    pointAt(variantButtons()[0]);
+    QVERIFY(!outlineMenu());
+    // 在列表里滚动到头以后，也不会改字号。
+    const int size = propertyBar()->findChild<QSlider *>()->value();
+    for (int i = 0; i < 3; ++i) {
+        QTest::wheelEvent(window, fontList()->mapTo(m_overlay, fontList()->rect().center()),
+                          {0, QWheelEvent::DefaultDeltasPerStep});
+    }
+    QVERIFY(fontList());
+    QCOMPARE(propertyBar()->findChild<QSlider *>()->value(), size);
+    // 点二级菜单的空白处、点正在编辑的文字，都收起列表，接着输入。
+    QTest::mouseClick(propertyBar(), Qt::LeftButton, {}, {1, 1});
+    QVERIFY(unchanged());
+    openAndType("cour");
+    QTest::mouseClick(textEditor()->viewport(), Qt::LeftButton, {}, {5, 5});
+    QVERIFY(unchanged());
+    // 点右边的箭头展开，再点一次收起。
+    auto *arrow = fontBox()->findChild<QToolButton *>();
+    QTest::mouseClick(arrow, Qt::LeftButton);
+    QVERIFY(fontList());
+    QTest::mouseClick(arrow, Qt::LeftButton);
+    QVERIFY(unchanged());
+    // 用滚轮改字号时也收起。
+    openAndType("cour");
+    QTest::wheelEvent(window, {200, 300}, {0, QWheelEvent::DefaultDeltasPerStep});
+    QVERIFY(!fontList());
+    QVERIFY(textEditor()->hasFocus());
+
+    // 没有在编辑文字时，收起后按键回到截图窗口。换工具时列表一起收起。
+    QTest::keyClick(window, Qt::Key_Escape);
+    QVERIFY(!textEditor());
+    openAndType("cour");
+    QTest::keyClick(window, Qt::Key_Escape);
+    QVERIFY(!fontList() && !m_overlay->focusWidget());
+    openAndType("cour");
+    QVERIFY(openTool(toolSpec(Tool::Highlighter)));
+    QVERIFY(!fontList() && !m_overlay->focusWidget());
+}
+
+void CaptureTest::fontListFitsOnScreen()
+{
+    // 下面放得下时在二级菜单下面展开，放不下时在上面。左边都和字体框对齐。
+    for (const auto &[selection, below] :
+         {std::pair(QRect(100, 50, 600, 150), true), std::pair(QRect(100, 100, 600, 400), false)}) {
+        open({plainFrame()});
+        drag(m_overlay, selection.topLeft(), selection.bottomRight());
+        QVERIFY(openTool(toolSpec(Tool::Text)));
+        QTest::mouseClick(fontBox(), Qt::LeftButton);
+        const auto check = [&, below = below] {
+            const QRect list = fontList()->geometry();
+            QCOMPARE(list.x(), fontBox()->mapTo(m_overlay, QPoint()).x());
+            QVERIFY(m_overlay->rect().contains(list));
+            const int gap = below ? list.top() - propertyBar()->geometry().bottom()
+                                  : propertyBar()->geometry().top() - list.bottom();
+            QCOMPARE(gap, 5);
+        };
+        check();
+        const int height = fontList()->height();
+        QVERIFY(height < 260);
+        // 露出来的都是完整的行。
+        QCOMPARE(fontList()->visualItemRect(fontList()->item(7)).bottom(), fontList()->viewport()->rect().bottom());
+        // 匹配的字体少时列表跟着变矮，仍然贴着二级菜单。
+        typeKeys("timesnewroman");
+        QVERIFY(fontList()->height() < height);
+        check();
+    }
+}
+
+void CaptureTest::textKeysStayInEditor()
+{
+    clickAndType({200, 200}, "abc");
+    QTextEdit *editor = textEditor();
+    // 编辑时的按键属于输入框。
+    QTest::keyClick(editor, Qt::Key_Backspace);
+    QCOMPARE(editor->toPlainText(), "ab");
+    QTest::keySequence(editor, QKeySequence::Undo);
+    QCOMPARE(editor->toPlainText(), "abc");
+    // 选了一段文字时 ⌘C 复制这段文字，粘贴只要文字，不带格式。
+    QSignalSpy finished(m_session.get(), &CaptureSession::finished);
+    QTest::keySequence(editor, QKeySequence::SelectAll);
+    QTest::keySequence(editor, QKeySequence::Copy);
+    QCOMPARE(finished.count(), 0);
+    QCOMPARE(QGuiApplication::clipboard()->text(), "abc");
+    QTest::keyClick(editor, Qt::Key_Right);
+    const QImage image = exported();
+    auto *rich = new QMimeData;
+    rich->setHtml("<b style='font-size:60px'>X</b>");
+    rich->setText("X");
+    QGuiApplication::clipboard()->setMimeData(rich);
+    QTest::keySequence(editor, QKeySequence::Paste);
+    QCOMPARE(editor->toPlainText(), "abcX");
+    QTest::keyClick(editor, Qt::Key_Backspace);
+    QCOMPARE(exported(), image);
+    // 没有选文字时 ⌘C 复制截图，正在输入的文字也在里面。
+    QTest::keySequence(editor, QKeySequence::Copy);
+    QCOMPARE(finished.count(), 1);
+    QCOMPARE(QGuiApplication::clipboard()->image(), image);
+}
+
+void CaptureTest::composingTextIsShown()
+{
+    const QImage blank = exported();
+    clickAndType({200, 200}, {});
+    const auto compose = [&](const QString &text) {
+        QTextCharFormat format;
+        format.setFontUnderline(true);
+        QInputMethodEvent event(text,
+                                {{QInputMethodEvent::TextFormat, 0, int(text.size()), format},
+                                 {QInputMethodEvent::Cursor, int(text.size()), 1, {}}});
+        QApplication::sendEvent(QApplication::focusWidget(), &event);
+    };
+    // 还没上屏的拼音跟着显示，框随它变宽，下面有横线。
+    compose("ni");
+    const QRect two = changedArea(blank, exported());
+    const QImage plain = shown();
+    compose("ni hao ya zai zhe li");
+    QVERIFY(changedArea(blank, exported()).width() > two.width() * 3);
+    QVERIFY(shown() != plain);
+    QVERIFY(textEditor()->width() >= changedArea(blank, exported()).width() - 4);
+    // 候选框跟着光标走。
+    const QRect caret = textEditor()->inputMethodQuery(Qt::ImCursorRectangle).toRect();
+    QVERIFY(caret.x() > two.width());
+    compose({});
+    QCOMPARE(exported(), blank);
+    typeText("你好");
+    QCOMPARE(textEditor()->toPlainText(), "你好");
+}
+
+void CaptureTest::textEditingEndsWithSelection()
+{
+    // 在另一块屏幕上重新框选，正在编辑的文字和选区一起清除。
+    open({plainFrame(), plainFrame({kScreenSize.width(), 0})});
+    drag(m_overlay, kSelection.topLeft(), kSelection.bottomRight());
+    clickAndType({200, 200}, "清除");
+    closeTool();
+    QTest::mouseClick(m_overlay, Qt::LeftButton, {}, {210, 200});
+    QTest::mouseClick(m_overlay, Qt::LeftButton, {}, {210, 200});
+    QVERIFY(textEditor());
+    for (QWidget *window : QApplication::topLevelWidgets()) {
+        if (auto *overlay = qobject_cast<CaptureOverlay *>(window); overlay && overlay != m_overlay)
+            drag(overlay, {100, 80}, {400, 300});
+    }
+    QVERIFY(!textEditor());
+    QVERIFY(!m_overlay->hasSelection());
+
+    // 正在编辑时关闭截图界面。
+    openWithSelection();
+    clickAndType({200, 200}, "关闭");
+    m_session.reset();
 }
 
 void CaptureTest::onlyOneScreenHasSelection()

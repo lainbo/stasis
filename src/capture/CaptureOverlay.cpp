@@ -1,12 +1,15 @@
 #include "capture/CaptureOverlay.h"
 
+#include "annotation/TextAnnotation.h"
 #include "capture/CaptureToolbar.h"
 #include "capture/DrawingCursor.h"
 #include "capture/PropertyBar.h"
 #include "capture/ToolState.h"
 #include "platform/Windowing.h"
 #include "ui/Colors.h"
+#include "ui/TextEditor.h"
 
+#include <QApplication>
 #include <QColorSpace>
 #include <QFontMetrics>
 #include <QKeyEvent>
@@ -93,6 +96,12 @@ CaptureOverlay::CaptureOverlay(const platform::ScreenFrame &frame, const QList<Q
     m_labelFont = font();
     m_labelFont.setPixelSize(12);
 
+    // 先于工具栏和二级菜单创建，重叠时它们在上面。
+    m_editor = std::make_unique<ui::TextEditor>(this);
+    connect(m_editor.get(), &ui::TextEditor::edited, this,
+            [this] { updateAnnotations(m_annotations.layoutSelectedText(m_selector.rect())); });
+    connect(m_editor.get(), &ui::TextEditor::finishRequested, this, &CaptureOverlay::finishEditing);
+
     m_toolbar = new CaptureToolbar(toolbarItems, this);
     m_toolbar->hide();
     // 二级菜单先于本窗口连接工具切换的信号：换好按钮、算好尺寸后，本窗口再摆放它。
@@ -110,8 +119,11 @@ CaptureOverlay::CaptureOverlay(const platform::ScreenFrame &frame, const QList<Q
     connect(tools, &ToolState::dimmingChanged, this, qOverload<>(&QWidget::update));
 }
 
+CaptureOverlay::~CaptureOverlay() = default;
+
 void CaptureOverlay::clearSelection()
 {
+    finishEditing();
     m_selector.clear();
     m_annotations.clear();
     onSelectionUpdated();
@@ -218,13 +230,21 @@ void CaptureOverlay::mousePressEvent(QMouseEvent *event)
 {
     if (event->button() != Qt::LeftButton || isOnPanel(event->position()))
         return;
-    // 二级菜单里的输入框或滑杆正在接收按键时，点截图后按键回到截图窗口。
-    if (QWidget *control = focusWidget())
-        control->clearFocus();
-
     const QPointF pos = event->position();
     const auto tool = m_tools->tool();
     const Target target = targetAt(pos);
+    const bool onSelected = m_annotations.isSelectedAt(pos, m_selector.rect());
+    m_pressPos = pos;
+    m_clickDeselects = m_annotations.selected();
+    m_editOnRelease = target == Target::AnnotationBody && onSelected && m_annotations.selectedText();
+    // 拖动正在编辑的框或它的手柄时继续编辑，点别的地方就结束。
+    const bool wasEditing = m_editor->isActive();
+    if (target != Target::AnnotationHandle && !m_editOnRelease)
+        finishEditing();
+    // 二级菜单里的输入框或滑杆正在接收按键时，点截图后按键回到截图窗口。
+    if (QWidget *control = focusWidget(); control && !m_editor->isActive())
+        control->clearFocus();
+
     if (target == Target::AnnotationHandle || target == Target::AnnotationBody) {
         updateAnnotations(m_annotations.press(pos, m_selector.rect()));
         // 工具换成选中标注的类型和样式，二级菜单显示的就是它，之后的调整也从它现在的样式开始。
@@ -241,11 +261,15 @@ void CaptureOverlay::mousePressEvent(QMouseEvent *event)
                 updateAnnotations(m_annotations.beginStroke(std::move(stroke), pos));
             } else {
                 updateAnnotations(m_annotations.begin(createAnnotation(*tool, m_tools->style(), pos, m_textures), pos));
+                m_editOnRelease = tool == Tool::Text;
             }
             showDrawingCursor();
             return;
         }
         updateAnnotations(m_annotations.deselect());
+        // 只是要结束编辑，不移动选区，也不重新框选。
+        if (wasEditing)
+            return;
     }
 
     m_selector.press(pos.toPoint());
@@ -262,6 +286,12 @@ void CaptureOverlay::mouseMoveEvent(QMouseEvent *event)
     platform::refreshCursor();
     const QPointF pos = event->position();
     if (m_annotations.isDragging()) {
+        // 点选中的文字时，手抖了一两个像素不算拖动。
+        if (m_editOnRelease && !m_annotations.isDrawing()) {
+            if ((pos - m_pressPos).manhattanLength() < QApplication::startDragDistance())
+                return;
+            m_editOnRelease = false;
+        }
         updateAnnotations(m_annotations.dragTo(pos, event->modifiers().testFlag(Qt::ShiftModifier)));
         if (const auto handle = m_annotations.rotatingHandle())
             setCursor(handleCursor(*handle));
@@ -285,7 +315,12 @@ void CaptureOverlay::mouseReleaseEvent(QMouseEvent *event)
     if (m_annotations.isDragging()) {
         if (m_tools->isBrush())
             updateAnnotations(m_annotations.dragTo(event->position(), false));
-        updateAnnotations(m_annotations.finish());
+        const bool drawing = m_annotations.isDrawing();
+        updateAnnotations(m_annotations.finish(m_selector.rect()));
+        if (m_editOnRelease && drawing && m_clickDeselects && m_annotations.selectedText()->hasAutoWidth())
+            deleteSelectedAnnotation();
+        else if (m_editOnRelease)
+            startEditing();
         updateCursor(event->position());
         return;
     }
@@ -333,7 +368,7 @@ void CaptureOverlay::wheelEvent(QWheelEvent *event)
         m_tools->setBlockSize(m_tools->style().blockSize + steps);
     else
         m_tools->setWidth(m_tools->style().width + steps);
-    // 滚轮调的就是滑杆的数值，接着也可以用方向键微调。
+    // 滚轮调的就是滑杆的数值，接着也可以用方向键微调。正在编辑文字时，滑杆会把焦点让给输入框。
     m_propertyBar->focusSlider();
 }
 
@@ -435,6 +470,11 @@ QCursor CaptureOverlay::handleCursor(const annotation::Handle &handle) const
 // 把鼠标指针换成准星。只在选中了工具时调用。
 void CaptureOverlay::showDrawingCursor()
 {
+    if (m_tools->tool() == Tool::Text) {
+        if (cursor() != Qt::IBeamCursor)
+            setCursor(Qt::IBeamCursor);
+        return;
+    }
     // 画形状时要看清从哪个点拖起，用和框选截图区域时一样的十字。
     if (m_tools->drawsShape()) {
         if (cursor() != Qt::CrossCursor)
@@ -496,9 +536,33 @@ void CaptureOverlay::updatePanels()
     m_propertyBar->setVisible(showProperties);
 }
 
+void CaptureOverlay::startEditing()
+{
+    if (m_editor->isActive())
+        return;
+    m_editor->start(&m_annotations.selectedText()->document());
+    m_propertyBar->setEditor(m_editor.get());
+    updateAnnotations({});
+}
+
+void CaptureOverlay::finishEditing()
+{
+    if (!m_editor->isActive())
+        return;
+    m_propertyBar->setEditor(nullptr);
+    m_editor->stop();
+    if (m_annotations.selectedText()->isBlank())
+        deleteSelectedAnnotation();
+}
+
 void CaptureOverlay::updateAnnotations(const QRectF &area)
 {
     update(area.toAlignedRect());
+    // 正在编辑的文字移动、换行或改了颜色，输入框跟着变。
+    if (m_editor->isActive()) {
+        m_editor->setGeometry(m_annotations.selectedText()->textRect());
+        m_editor->setCaretColor(m_toDisplay.map(m_annotations.selected()->style().color));
+    }
 }
 
 void CaptureOverlay::onSelectionUpdated()
@@ -520,6 +584,7 @@ void CaptureOverlay::onToolChanged()
             m_tools->setBrush(false);
         m_tools->setStyle(selected->style());
     } else {
+        finishEditing();
         updateAnnotations(m_annotations.deselect());
     }
     m_annotations.setSpotlightActive(m_tools->tool() == Tool::Spotlight);
@@ -531,7 +596,7 @@ void CaptureOverlay::onToolChanged()
 void CaptureOverlay::onStyleChanged()
 {
     // 工具的样式同时作用于选中的标注。刚画完的标注就是选中的。
-    updateAnnotations(m_annotations.setSelectedStyle(m_tools->style()));
+    updateAnnotations(m_annotations.setSelectedStyle(m_tools->style(), m_selector.rect()));
     if (m_tools->tool() == Tool::Mosaic)
         updatePanels();
     if (cursor() == m_drawingCursor)
