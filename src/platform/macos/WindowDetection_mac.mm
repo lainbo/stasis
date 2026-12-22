@@ -1,5 +1,7 @@
 #include "platform/WindowDetection.h"
 
+#include "platform/macos/WindowLevels.h"
+
 #include <QDeadlineTimer>
 
 #import <AppKit/AppKit.h>
@@ -160,8 +162,13 @@ QList<ScreenWindow> visibleWindows()
         const int layer = [info[(__bridge id)kCGWindowLayer] intValue];
         CGRect bounds = CGRectZero;
         CGRectMakeWithDictionaryRepresentation((__bridge CFDictionaryRef)info[(__bridge id)kCGWindowBounds], &bounds);
+        if (pid == getpid()) {
+            if (layer == kPinnedLevel)
+                windows.append({QRectF::fromCGRect(bounds).toAlignedRect()});
+            continue;
+        }
         // 鼠标指针也是窗口。有的程序在屏幕角落放着只有一个像素的窗口。
-        if (pid == getpid() || layer < kCGNormalWindowLevel || layer >= CGWindowLevelForKey(kCGCursorWindowLevelKey) ||
+        if (layer < kCGNormalWindowLevel || layer >= CGWindowLevelForKey(kCGCursorWindowLevelKey) ||
             [info[(__bridge id)kCGWindowAlpha] doubleValue] == 0 || bounds.size.width <= 1 || bounds.size.height <= 1
             || (layer > kCGNormalWindowLevel && coversDisplay(bounds)))
             continue;

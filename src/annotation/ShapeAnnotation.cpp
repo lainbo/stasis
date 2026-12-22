@@ -19,6 +19,7 @@ constexpr std::array<QPoint, 8> kDirections{{{1, 1}, {-1, -1}, {1, -1}, {-1, 1},
 // 画新图形时鼠标拖动的是右下角。
 constexpr int kDrawnCorner = 0;
 
+// 下面三个是屏幕上看到的长度。
 // 长边不到这么多逻辑像素时不显示四边的手柄，否则边上全是手柄，没有地方可以按住移动整个图形。
 constexpr qreal kMinLengthForEdgeHandles = 48;
 
@@ -59,7 +60,7 @@ QPolygonF ShapeAnnotation::skeleton() const
 QList<Handle> ShapeAnnotation::handles() const
 {
     const QTransform transform = toCanvas();
-    const bool hasEdgeHandles = std::max(box().width(), box().height()) >= kMinLengthForEdgeHandles;
+    const bool hasEdgeHandles = std::max(box().width(), box().height()) * zoom() >= kMinLengthForEdgeHandles;
     QList<Handle> handles;
     for (int index = 0; index < int(kDirections.size()); ++index) {
         const QPoint direction = kDirections[index];
@@ -71,7 +72,7 @@ QList<Handle> ShapeAnnotation::handles() const
         handles.append({.kind = Handle::Kind::Resize, .pos = transform.map(pos), .index = index, .angle = angle});
         // 旋转的范围在角的外侧，边缘正好经过这个角，不占用图形里面的地方。
         if (isCorner(direction)) {
-            const QPointF outside = pos + outward * (kRotateRadius / std::numbers::sqrt2);
+            const QPointF outside = pos + outward * (kRotateRadius / zoom() / std::numbers::sqrt2);
             handles.append(
                 {.kind = Handle::Kind::Rotate, .pos = transform.map(outside), .index = index, .angle = angle});
         }
@@ -162,10 +163,11 @@ QList<Handle> RectangleAnnotation::handles() const
 {
     QList<Handle> handles = ShapeAnnotation::handles();
     const qreal maxRadius = maxCornerRadius();
-    if (maxRadius * 2 < kMinLengthForRadiusHandles)
+    if (maxRadius * 2 * zoom() < kMinLengthForRadiusHandles)
         return handles;
     // 半径从 0 到最大时，手柄从角的内侧均匀地移到离两条边都是最大半径的位置。
-    const qreal inset = kRadiusHandleInset + cornerRadius() * (1 - kRadiusHandleInset / maxRadius);
+    const qreal minInset = kRadiusHandleInset / zoom();
+    const qreal inset = minInset + cornerRadius() * (1 - minInset / maxRadius);
     const QTransform transform = toCanvas();
     const QPolygonF corners(box().adjusted(inset, inset, -inset, -inset));
     // 多边形的最后一个点和第一个重合。
@@ -184,7 +186,8 @@ void RectangleAnnotation::moveHandle(const Handle &handle, const QPointF &from, 
     const QPointF local = toCanvas().inverted().map(to);
     const qreal inset = (box().right() - std::abs(local.x()) + box().bottom() - std::abs(local.y())) / 2;
     const qreal maxRadius = maxCornerRadius();
-    const qreal radius = (inset - kRadiusHandleInset) / (1 - kRadiusHandleInset / maxRadius);
+    const qreal minInset = kRadiusHandleInset / zoom();
+    const qreal radius = (inset - minInset) / (1 - minInset / maxRadius);
     Style changed = style();
     changed.cornerRadius = qRound(std::clamp(radius, 0.0, maxRadius));
     setStyle(changed);

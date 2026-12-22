@@ -1,6 +1,7 @@
 #pragma once
 
 #include "capture/ScrollStitcher.h"
+#include "platform/MiddleClicks.h"
 #include "platform/ScreenCapture.h"
 
 #include <QImage>
@@ -57,6 +58,10 @@ public:
     // 还没有截到画面时返回空。
     std::optional<LongImage> result() const;
 
+signals:
+    // 在这块屏幕上按了鼠标中键。
+    void pinRequested();
+
 private:
     class Frame;
     class EdgeHandle;
@@ -91,6 +96,8 @@ private:
     // 按下把手时的选区。
     QRect m_pressSelection;
     std::unique_ptr<platform::ScreenStream> m_stream;
+    // 滚动时鼠标直接操作下面的页面，这里的窗口收不到中键。
+    std::unique_ptr<platform::MiddleClickWatcher> m_middleClicks;
 };
 
 } // namespace stasis

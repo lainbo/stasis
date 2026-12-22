@@ -8,6 +8,13 @@ namespace stasis::platform {
 // 带有 Qt::WindowTransparentForInput 的窗口不接收鼠标，点击和滚动交给下面的程序。要在窗口显示之前调用。
 void prepareOverlayWindow(QWidget *window);
 
+// 让贴图显示在普通窗口和全屏应用上层，并在每个桌面空间都能显示。菜单栏、程序坞和系统的对话框仍然在它上面。
+// 点击贴图不会把本程序切到前台，鼠标在贴图上时仍然显示它自己的指针。显示之前和改了窗口标志之后都要调用。
+void preparePinnedWindow(QWidget *window);
+
+// 贴图不再接收键盘输入，把按键还给用户正在使用的程序。
+void releaseKeyboard(QWidget *window);
+
 // 让菜单、选色面板这类弹出窗口始终显示在覆盖窗口上层。
 // Qt 可能在每次弹出时重建原生窗口，所以每次显示之前都要调用。
 void preparePopupWindow(QWidget *popup);

@@ -1,0 +1,132 @@
+#pragma once
+
+#include "annotation/AnnotationLayer.h"
+#include "annotation/Mosaic.h"
+#include "ui/WheelSteps.h"
+
+#include <QColorTransform>
+#include <QCursor>
+#include <QImage>
+#include <QList>
+#include <QWidget>
+
+#include <memory>
+
+class QAction;
+
+namespace stasis {
+
+namespace ui {
+class TextEditor;
+} // namespace ui
+
+class CaptureToolbar;
+class PropertyBar;
+class ToolState;
+
+// 可以在图片上画标注的窗口：标注的绘制和鼠标、键盘操作，以及工具栏和二级菜单。
+// 截图窗口和贴图都从它派生，标注功能改在这里，两边同时生效。
+// 图片放在窗口的哪里、鼠标不操作标注时做什么，由派生类决定。
+class AnnotationView : public QWidget {
+    Q_OBJECT
+
+public:
+    ~AnnotationView() override;
+
+protected:
+    // 按下鼠标时操作的对象。Canvas 是其余的地方：选了标注工具就画新标注，否则交给派生类。
+    enum class Target { AnnotationHandle, AnnotationBody, FrameEdge, Canvas };
+
+    // image 的缩放比例就是所在显示器的。windowType 是窗口的类型，窗口总是没有边框，显示在其他窗口上面。
+    AnnotationView(const QImage &image, ToolState *tools, Qt::WindowFlags windowType);
+
+    // items 见 CaptureToolbar，这些动作的快捷键在这个窗口里始终可用。只在构造时调用一次。
+    void setToolbarItems(const QList<QList<QAction *>> &items);
+
+    // 窗口里显示图片的范围，没有时为空。
+    virtual QRect frame() const = 0;
+    // 图片的左上角在窗口里的位置。标注的坐标都从图片的左上角算起。
+    virtual QPoint imageOffset() const = 0;
+    // pos 是否在图片范围的边上，在那里拖动时调整范围，不画标注。
+    virtual bool isFrameEdge(const QPoint &pos) const = 0;
+    // 没有选工具，鼠标也不在标注上时的指针。pos 从图片的左上角算起。
+    virtual QCursor frameCursor(const QPoint &pos) const = 0;
+    // 没有操作标注的鼠标左键事件。dragFrame() 返回是否正在拖动。
+    virtual void pressFrame(QMouseEvent *event) = 0;
+    virtual bool dragFrame(QMouseEvent *event) = 0;
+    virtual void releaseFrame(QMouseEvent *event) = 0;
+    // 选中的标注或者它的手柄变了，并且没有在拖动。
+    virtual void handlesChanged() { }
+    // 显示、隐藏或重新摆放工具栏和二级菜单。
+    virtual void updatePanels() = 0;
+
+    void mousePressEvent(QMouseEvent *event) override;
+    void mouseMoveEvent(QMouseEvent *event) override;
+    void mouseReleaseEvent(QMouseEvent *event) override;
+    void mouseDoubleClickEvent(QMouseEvent *event) override;
+    void wheelEvent(QWheelEvent *event) override;
+    void keyPressEvent(QKeyEvent *event) override;
+    void keyReleaseEvent(QKeyEvent *event) override;
+
+    // 看得见的画面，坐标从图片的左上角算起。
+    QRect visibleArea() const { return frame().translated(-imageOffset()); }
+    // pos 是否在工具栏或二级菜单上。面板里按钮之间的空白、分隔线和禁用的控件不处理鼠标，
+    // 点击会传到这个窗口，不能当成点在图片上。
+    bool isOnPanel(const QPointF &pos) const;
+    virtual Target targetAt(const QPointF &pos) const;
+    // 工具栏连同二级菜单的大小。
+    QSize panelsSize() const;
+    // 把工具栏和二级菜单显示在 topLeft。
+    void placePanels(const QPoint &topLeft);
+    void hidePanels();
+    // windowPos 是鼠标在窗口里的位置。
+    void updateCursor(const QPointF &windowPos);
+    // 图片的 pixels 范围加上标注，pixels 是图片的像素。
+    QImage annotatedImage(const QRect &pixels) const;
+    // 画 area 里的遮罩和标注。坐标从图片的左上角算起。
+    void paintAnnotations(QPainter &painter, const QRect &area) const;
+    // 画选中标注的骨架和手柄。骨架在图片外也显示，标注的端点落在外面时仍然可以拖动。
+    void paintSkeleton(QPainter &painter) const;
+    // 结束编辑，取消选中，收起工具。
+    void finishAnnotating();
+    // area 里的标注变了，坐标从图片的左上角算起。重绘这个范围，正在编辑的文字和手柄跟着更新。
+    void updateAnnotations(const QRectF &area);
+    // 结束编辑，文字仍然选中，没有内容的删掉。没有在编辑时什么也不做。取消选中或删除正在编辑的文字之前都要先调用。
+    void finishEditing();
+
+    QImage m_image;
+    // 新画的马赛克用的纹理。
+    std::shared_ptr<annotation::MosaicTextures> m_textures;
+    annotation::AnnotationLayer m_annotations;
+    ToolState *m_tools = nullptr;
+    CaptureToolbar *m_toolbar = nullptr;
+    PropertyBar *m_propertyBar = nullptr;
+    // 按下鼠标的位置，从图片的左上角算起。
+    QPointF m_pressPos;
+    ui::WheelSteps m_wheel;
+
+private:
+    // 删除选中的标注，没有选中的标注时什么也不做。
+    void deleteSelectedAnnotation();
+    QCursor handleCursor(const annotation::Handle &handle) const;
+    void showDrawingCursor();
+    // 开始编辑选中的文字，已经在编辑时什么也不做。
+    void startEditing();
+    void onToolChanged();
+    void onStyleChanged();
+
+    qreal m_displayScale = 1;
+    // 把 sRGB 颜色换算到图片的色彩空间，也就是所在显示器的色彩空间。
+    QColorTransform m_toDisplay;
+    // 编辑文字的输入框。它用着标注里的文档，所以要先于 m_annotations 销毁。
+    std::unique_ptr<ui::TextEditor> m_editor;
+    // 准星和它的图片。
+    QCursor m_drawingCursor;
+    QImage m_drawingCursorImage;
+    // 按下的是选中的文字或者正在画文字的框，松开时开始编辑。
+    bool m_editOnRelease = false;
+    // 按下之前已经有选中的标注，这时点一下只是取消选中，不放置文字。
+    bool m_clickDeselects = false;
+};
+
+} // namespace stasis

@@ -135,6 +135,17 @@ void ToolState::setTool(std::optional<Tool> tool)
     emit toolChanged();
 }
 
+QList<QList<QAction *>> ToolState::toolbarItems() const
+{
+    return {
+        {action(Tool::Arrow), action(Tool::Line)},
+        {action(Tool::Rectangle), action(Tool::Ellipse), action(Tool::Spotlight)},
+        {action(Tool::Text)},
+        {action(Tool::Highlighter)},
+        {action(Tool::Mosaic)},
+    };
+}
+
 void ToolState::setStyle(const annotation::Style &style)
 {
     annotation::Style &current = m_styles.at(*m_tool);

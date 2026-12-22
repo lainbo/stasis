@@ -9,6 +9,7 @@
 #include <QCoreApplication>
 
 #include <algorithm>
+#include <utility>
 
 namespace stasis {
 
@@ -138,7 +139,7 @@ const ToolSpec &toolSpec(Tool tool)
 
 std::unique_ptr<annotation::Annotation> createAnnotation(Tool tool, const annotation::Style &style,
                                                          const QPointF &start,
-                                                         const annotation::MosaicTextures &textures)
+                                                         std::shared_ptr<const annotation::MosaicTextures> textures)
 {
     switch (tool) {
     case Tool::Arrow:
@@ -152,7 +153,7 @@ std::unique_ptr<annotation::Annotation> createAnnotation(Tool tool, const annota
     case Tool::Ellipse:
         return std::make_unique<annotation::EllipseAnnotation>(style, start);
     case Tool::Mosaic:
-        return std::make_unique<annotation::MosaicRectangle>(style, start, textures);
+        return std::make_unique<annotation::MosaicRectangle>(style, start, std::move(textures));
     case Tool::Spotlight:
         return std::make_unique<annotation::SpotlightAnnotation>(style, start);
     case Tool::Text:

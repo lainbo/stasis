@@ -1,5 +1,7 @@
 #include "platform/ScreenCapture.h"
 
+#include "platform/macos/WindowLevels.h"
+
 #include <QColorSpace>
 #include <QCoreApplication>
 #include <QDesktopServices>
@@ -125,8 +127,20 @@ CGDirectDisplayID displayIdOf(NSScreen *screen)
     return [screen.deviceDescription[@"NSScreenNumber"] unsignedIntValue];
 }
 
-// 截取一块显示器上除本程序以外的内容。找不到这块显示器时返回 nil。
-SCContentFilter *displayFilter(SCShareableContent *content, CGDirectDisplayID displayId)
+// 本程序的贴图。
+NSArray<SCWindow *> *pinnedWindows(SCShareableContent *content)
+{
+    NSMutableArray<SCWindow *> *pinned = [NSMutableArray array];
+    for (SCWindow *window in content.windows) {
+        if (window.owningApplication.processID == getpid() && window.windowLayer == kPinnedLevel)
+            [pinned addObject:window];
+    }
+    return pinned;
+}
+
+// 截取一块显示器上的内容，本程序的窗口里只截取 ownWindows。找不到这块显示器时返回 nil。
+SCContentFilter *displayFilter(SCShareableContent *content, CGDirectDisplayID displayId,
+                               NSArray<SCWindow *> *ownWindows)
 {
     const pid_t pid = getpid();
     NSMutableArray<SCRunningApplication *> *ownApp = [NSMutableArray array];
@@ -136,7 +150,9 @@ SCContentFilter *displayFilter(SCShareableContent *content, CGDirectDisplayID di
     }
     for (SCDisplay *display in content.displays) {
         if (display.displayID == displayId)
-            return [[SCContentFilter alloc] initWithDisplay:display excludingApplications:ownApp exceptingWindows:@[]];
+            return [[SCContentFilter alloc] initWithDisplay:display
+                                      excludingApplications:ownApp
+                                           exceptingWindows:ownWindows];
     }
     return nil;
 }
@@ -144,9 +160,10 @@ SCContentFilter *displayFilter(SCShareableContent *content, CGDirectDisplayID di
 void captureDisplays(SCShareableContent *content, Jobs jobs, Done done)
 {
     const QList<ScreenWindow> windows = visibleWindows();
+    NSArray<SCWindow *> *pinned = pinnedWindows(content);
     dispatch_group_t group = dispatch_group_create();
     for (CaptureJob &job : *jobs) {
-        SCContentFilter *filter = displayFilter(content, job.displayId);
+        SCContentFilter *filter = displayFilter(content, job.displayId, pinned);
         if (!filter) {
             job.error = tr("找不到要截取的显示器");
             continue;
@@ -307,7 +324,7 @@ std::unique_ptr<ScreenStream> startScreenStream(const QRect &area, std::function
                                      dispatch_async(dispatch_get_main_queue(), ^{
                                          if (receiver.stopped)
                                              return;
-                                         if (SCContentFilter *filter = displayFilter(content, displayId))
+                                         if (SCContentFilter *filter = displayFilter(content, displayId, @[]))
                                              startStream(receiver, filter, source);
                                          else
                                              receiver.errorHandler(tr("找不到要截取的显示器").toNSString());

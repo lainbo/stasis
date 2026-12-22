@@ -1,6 +1,7 @@
 #include "capture/CaptureSession.h"
 
 #include "capture/CaptureOverlay.h"
+#include "capture/PinnedImage.h"
 #include "capture/ScrollCapture.h"
 #include "capture/TargetPicker.h"
 #include "capture/ToolState.h"
@@ -34,10 +35,9 @@ CaptureSession::CaptureSession(const QList<platform::ScreenFrame> &frames, const
     connect(m_saveAction, &QAction::triggered, this, &CaptureSession::saveSelection);
     connect(m_copyAction, &QAction::triggered, this, &CaptureSession::copySelection);
 
-    // 只有快捷键，不放进工具栏。Mac 键盘上的 delete 键在 Qt 里是 Backspace。
-    m_deleteAction = new QAction(tr("删除标注"), this);
-    m_deleteAction->setShortcuts({Qt::Key_Backspace, Qt::Key_Delete});
-    connect(m_deleteAction, &QAction::triggered, this, [this] { selectedOverlay()->deleteSelectedAnnotation(); });
+    m_pinAction = new QAction(QIcon(QStringLiteral(":/icons/pin.svg")), tr("固定在屏幕"), this);
+    m_pinAction->setToolTip(tr("固定在屏幕：图片一直显示在其他窗口上面。也可以按鼠标中键"));
+    connect(m_pinAction, &QAction::triggered, this, &CaptureSession::pinSelection);
 
     m_scrollAction = new QAction(QIcon(QStringLiteral(":/icons/scroll-capture.svg")), tr("长截图"), this);
     m_scrollAction->setToolTip(tr("长截图：滚动页面，拼成一张长图"));
@@ -59,19 +59,10 @@ CaptureSession::CaptureSession(const QList<platform::ScreenFrame> &frames, const
     connect(m_horizontalAction, &QAction::toggled, this,
             [this](bool checked) { m_scroll->setDirection(checked ? Qt::Horizontal : Qt::Vertical); });
 
-    const QList<QList<QAction *>> toolbarItems{
-        {m_tools->action(Tool::Arrow), m_tools->action(Tool::Line)},
-        {m_tools->action(Tool::Rectangle), m_tools->action(Tool::Ellipse), m_tools->action(Tool::Spotlight)},
-        {m_tools->action(Tool::Text)},
-        {m_tools->action(Tool::Highlighter)},
-        {m_tools->action(Tool::Mosaic)},
-        {},
-        {m_scrollAction},
-        {},
-        {m_cancelAction},
-        {m_saveAction},
-        {m_copyAction},
-    };
+    const QList<QList<QAction *>> toolbarItems = m_tools->toolbarItems()
+        + QList<QList<QAction *>>{
+            {}, {m_scrollAction}, {}, {m_cancelAction}, {m_pinAction}, {m_saveAction}, {m_copyAction},
+        };
     m_scrollToolbarItems = toolbarItems;
     const auto afterScroll = toolbarItems.indexOf({m_scrollAction}) + 1;
     m_scrollToolbarItems.insert(afterScroll, {m_horizontalAction});
@@ -80,7 +71,6 @@ CaptureSession::CaptureSession(const QList<platform::ScreenFrame> &frames, const
         auto &overlay =
             m_overlays.emplace_back(std::make_unique<CaptureOverlay>(frame, toolbarItems, m_tools, m_picker));
         CaptureOverlay *current = overlay.get();
-        current->addAction(m_deleteAction);
         connect(current, &CaptureOverlay::selectionStarted, this, [this, current] {
             for (const auto &other : m_overlays) {
                 if (other.get() != current)
@@ -89,6 +79,7 @@ CaptureSession::CaptureSession(const QList<platform::ScreenFrame> &frames, const
         });
         connect(current, &CaptureOverlay::selectionChanged, this, &CaptureSession::updateActions);
         connect(current, &CaptureOverlay::confirmRequested, m_copyAction, &QAction::trigger);
+        connect(current, &CaptureOverlay::pinRequested, m_pinAction, &QAction::trigger);
     }
     updateActions();
 }
@@ -135,7 +126,7 @@ void CaptureSession::updateActions()
     m_picker->setEnabled(!hasSelection);
     m_saveAction->setEnabled(hasSelection);
     m_copyAction->setEnabled(hasSelection);
-    m_deleteAction->setEnabled(hasSelection);
+    m_pinAction->setEnabled(hasSelection);
 }
 
 void CaptureSession::setScrolling(bool scrolling)
@@ -154,6 +145,7 @@ void CaptureSession::setScrolling(bool scrolling)
     if (!m_scroll) {
         m_scroll = std::make_unique<ScrollCapture>(overlay->geometry(), overlay->selection(), overlay->imageScale(),
                                                    m_scrollToolbarItems);
+        connect(m_scroll.get(), &ScrollCapture::pinRequested, m_pinAction, &QAction::trigger);
     }
     m_scroll->start();
     for (const auto &other : m_overlays)
@@ -172,6 +164,18 @@ void CaptureSession::copySelection()
     if (m_scrollAction->isChecked())
         takeLongImage();
     output::copyImage(selectedOverlay()->selectedImage());
+    finish();
+}
+
+void CaptureSession::pinSelection()
+{
+    if (m_scrollAction->isChecked())
+        takeLongImage();
+    const CaptureOverlay *overlay = selectedOverlay();
+    const QRect screen = overlay->geometry();
+    // 关闭后自己销毁，截图结束后仍然留在屏幕上。
+    auto *pin = new PinnedImage(overlay->selectedImage(), screen.topLeft() + overlay->selection().topLeft(), screen);
+    pin->showPinned();
     finish();
 }
 

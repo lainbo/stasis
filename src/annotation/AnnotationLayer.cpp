@@ -7,8 +7,11 @@
 #include <QImage>
 #include <QLineF>
 #include <QPainter>
+#include <QPainterPathStroker>
+#include <QtMath>
 
 #include <algorithm>
+#include <cmath>
 #include <ranges>
 #include <utility>
 
@@ -35,7 +38,38 @@ constexpr QRectF kEverywhere(-1e5, -1e5, 2e5, 2e5);
 QRectF paintedArea(const Annotation &item)
 {
     constexpr qreal margin = kHandleRadius + 2;
-    return item.bounds().adjusted(-margin, -margin, margin, margin);
+    return item.placement().mapRect(item.bounds()).adjusted(-margin, -margin, margin, margin);
+}
+
+// 换算到 item 保存的坐标。
+QPointF toItem(const Paintable &item, const QPointF &pos)
+{
+    return item.placement().inverted().map(pos);
+}
+
+QRectF toItem(const Paintable &item, const QRectF &area)
+{
+    return item.placement().inverted().mapRect(area);
+}
+
+// item 的手柄在现在画面里的位置和方向。
+QList<Handle> placedHandles(const Annotation &item)
+{
+    QList<Handle> handles = item.handles();
+    for (Handle &handle : handles) {
+        const qreal angle = qDegreesToRadians(handle.angle);
+        const QLineF outward =
+            item.placement().map(QLineF(handle.pos, handle.pos + QPointF(std::cos(angle), std::sin(angle))));
+        handle.pos = outward.p1();
+        handle.angle = qRadiansToDegrees(std::atan2(outward.dy(), outward.dx()));
+    }
+    return handles;
+}
+
+// 按在离 handle 多近的地方算按住了它。
+qreal grabRadius(const Handle &handle)
+{
+    return handle.kind == Handle::Kind::Rotate ? kRotateRadius : kHandleGrabRadius;
 }
 
 } // namespace
@@ -45,10 +79,8 @@ std::optional<Handle> AnnotationLayer::handleAt(const QPointF &pos) const
     if (!m_selected)
         return std::nullopt;
     const auto distance = [&pos](const Handle &handle) { return QLineF(pos, handle.pos).length(); };
-    QList<Handle> near = m_selected->handles();
-    near.removeIf([&](const Handle &handle) {
-        return distance(handle) > (handle.kind == Handle::Kind::Rotate ? kRotateRadius : kHandleGrabRadius);
-    });
+    QList<Handle> near = placedHandles(*m_selected);
+    near.removeIf([&](const Handle &handle) { return distance(handle) > grabRadius(handle); });
     if (near.isEmpty())
         return std::nullopt;
     // 几个手柄挨在一起时取最近的。旋转的范围和看得见的手柄重叠时，取看得见的。
@@ -61,7 +93,7 @@ std::optional<Handle> AnnotationLayer::rotatingHandle() const
 {
     if (m_drag != Drag::Handle || m_handle.kind != Handle::Kind::Rotate)
         return std::nullopt;
-    const QList<Handle> handles = m_selected->handles();
+    const QList<Handle> handles = placedHandles(*m_selected);
     return *std::ranges::find_if(handles, [this](const Handle &handle) {
         return handle.kind == Handle::Kind::Rotate && handle.index == m_handle.index;
     });
@@ -114,12 +146,13 @@ QRectF AnnotationLayer::dragTo(const QPointF &pos, bool constrained)
         return m_stroke->append(pos);
     }
     const QRectF before = paintedArea(*m_selected);
+    const auto local = [this](const QPointF &point) { return toItem(*m_selected, point); };
     if (m_drag == Drag::Draw)
         m_selected->dragTo(pos, constrained);
     else if (m_drag == Drag::Handle)
-        m_selected->moveHandle(m_handle, m_lastPos + m_handleOffset, pos + m_handleOffset, constrained);
+        m_selected->moveHandle(m_handle, local(m_lastPos + m_handleOffset), local(pos + m_handleOffset), constrained);
     else
-        m_selected->translate(pos - m_lastPos);
+        m_selected->translate(local(pos) - local(m_lastPos));
     m_lastPos = pos;
     return before | paintedArea(*m_selected);
 }
@@ -146,7 +179,7 @@ QRectF AnnotationLayer::layoutSelectedText(const QRectF &visibleArea)
 {
     TextAnnotation *text = selectedText();
     const QRectF before = paintedArea(*text);
-    text->layoutIn(visibleArea);
+    text->layoutIn(toItem(*text, visibleArea));
     return before | paintedArea(*text);
 }
 
@@ -194,6 +227,28 @@ void AnnotationLayer::translate(const QPointF &offset)
         item->translate(offset);
 }
 
+void AnnotationLayer::transform(const QTransform &change)
+{
+    for (const auto &item : m_items)
+        item->transform(change);
+}
+
+QRegion AnnotationLayer::handleArea() const
+{
+    if (!m_selected)
+        return {};
+    QPainterPath skeleton;
+    skeleton.addPolygon(m_selected->placement().map(m_selected->skeleton()));
+    QPainterPathStroker stroker;
+    stroker.setWidth(kBodyTolerance * 2);
+    QRegion area(stroker.createStroke(skeleton).toFillPolygon().toPolygon(), Qt::WindingFill);
+    for (const Handle &handle : placedHandles(*m_selected)) {
+        const qreal radius = grabRadius(handle);
+        area += QRectF(handle.pos - QPointF(radius, radius), QSizeF(radius, radius) * 2).toAlignedRect();
+    }
+    return area;
+}
+
 void AnnotationLayer::paintMask(QPainter &painter, const QRectF &area, int dimming) const
 {
     if (!hasMask())
@@ -209,7 +264,7 @@ void AnnotationLayer::paintMask(QPainter &painter, const QRectF &area, int dimmi
     maskPainter.translate(-area.topLeft());
     for (const auto &item : m_items) {
         if (const auto *spotlight = asSpotlight(item))
-            maskPainter.fillPath(spotlight->litArea(), Qt::black);
+            maskPainter.fillPath(spotlight->placement().map(spotlight->litArea()), Qt::black);
     }
     maskPainter.end();
     painter.drawImage(area.topLeft(), mask);
@@ -224,8 +279,12 @@ void AnnotationLayer::paint(QPainter &painter, const QColorTransform &toTarget) 
 {
     painter.save();
     painter.setRenderHint(QPainter::Antialiasing);
-    for (const auto &item : m_items)
+    for (const auto &item : m_items) {
+        painter.save();
+        painter.setTransform(item->placement(), true);
         item->paint(painter, toTarget);
+        painter.restore();
+    }
     painter.restore();
 }
 
@@ -236,9 +295,9 @@ void AnnotationLayer::paintSkeleton(QPainter &painter, const QColor &color) cons
     painter.save();
     painter.setRenderHint(QPainter::Antialiasing);
     painter.setPen(QPen(color, 1));
-    painter.drawPolyline(m_selected->skeleton());
+    painter.drawPolyline(m_selected->placement().map(m_selected->skeleton()));
     painter.setPen(QPen(color, 1.5));
-    for (const Handle &handle : m_selected->handles()) {
+    for (const Handle &handle : placedHandles(*m_selected)) {
         if (handle.kind == Handle::Kind::Rotate)
             continue;
         painter.setBrush(Qt::white);
@@ -256,13 +315,15 @@ Annotation *AnnotationLayer::itemAt(const QPointF &pos, const QRectF &visibleAre
 {
     const bool visible = visibleArea.contains(pos);
     const auto hit = [&](Annotation *item) {
-        if (item->contains(pos, kBodyTolerance))
+        const QPointF local = toItem(*item, pos);
+        const qreal tolerance = kBodyTolerance / item->zoom();
+        if (item->contains(local, tolerance))
             return true;
         // 选中的文字看得见框，框里的空白也算。没选中时框是看不见的，只有文字算。
-        if (item == m_selected && selectedText() && selectedText()->frameContains(pos, kBodyTolerance))
+        if (item == m_selected && selectedText() && selectedText()->frameContains(local, tolerance))
             return true;
         const auto *spotlight = dynamic_cast<const SpotlightAnnotation *>(item);
-        return m_spotlightActive && spotlight && spotlight->litArea().contains(pos);
+        return m_spotlightActive && spotlight && spotlight->litArea().contains(local);
     };
     // 从最上层开始找。
     for (const auto &item : m_items | std::views::reverse) {

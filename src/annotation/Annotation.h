@@ -6,6 +6,9 @@
 #include <QPointF>
 #include <QPolygonF>
 #include <QRectF>
+#include <QTransform>
+
+#include <cmath>
 
 class QColorTransform;
 class QPainter;
@@ -46,9 +49,19 @@ public:
     // toTarget 把 sRGB 颜色换算到 painter 目标的色彩空间。
     virtual void paint(QPainter &painter, const QColorTransform &toTarget) const = 0;
     virtual void translate(const QPointF &offset) = 0;
+
+    // 从保存的坐标换算到现在的画面。画好以后画面翻转、旋转或缩放过，两者才不同。
+    const QTransform &placement() const { return m_placement; }
+    // 画面按 change 变了，跟着变。
+    void transform(const QTransform &change) { m_placement *= change; }
+    // 保存的一个单位，在现在的画面里有多长。
+    qreal zoom() const { return std::sqrt(std::abs(m_placement.determinant())); }
+
+private:
+    QTransform m_placement;
 };
 
-// 一个标注对象，保存重画它所需的全部数据。坐标是截图画面的逻辑像素。
+// 一个标注对象，保存重画它所需的全部数据。坐标是画它的时候画面的逻辑像素，用 placement() 换算到现在的画面。
 class Annotation : public Paintable {
 public:
     explicit Annotation(const Style &style)

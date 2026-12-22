@@ -3,6 +3,7 @@
 #include "annotation/Style.h"
 #include "capture/Tools.h"
 
+#include <QList>
 #include <QObject>
 
 #include <map>
@@ -26,6 +27,9 @@ public:
 
     // 工具栏按钮用的动作：勾选就选中这个工具，再点一次取消。
     QAction *action(Tool tool) const { return m_actions.at(tool); }
+
+    // 全部工具按工具栏里的顺序分组，格式见 CaptureToolbar。截图和贴图的工具栏都用它。
+    QList<QList<QAction *>> toolbarItems() const;
 
     // 下面这些只在选中了工具时调用，读写的是当前工具的样式。
     const annotation::Style &style() const { return m_styles.at(*m_tool); }

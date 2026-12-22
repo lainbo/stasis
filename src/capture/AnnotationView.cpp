@@ -1,0 +1,463 @@
+#include "capture/AnnotationView.h"
+
+#include "annotation/TextAnnotation.h"
+#include "capture/CaptureToolbar.h"
+#include "capture/DrawingCursor.h"
+#include "capture/PanelLayout.h"
+#include "capture/PropertyBar.h"
+#include "capture/ToolState.h"
+#include "platform/Windowing.h"
+#include "ui/Colors.h"
+#include "ui/TextEditor.h"
+
+#include <QAction>
+#include <QApplication>
+#include <QColorSpace>
+#include <QKeyEvent>
+#include <QMouseEvent>
+#include <QPainter>
+#include <QPixmap>
+#include <QWheelEvent>
+
+#include <algorithm>
+#include <array>
+#include <optional>
+
+namespace stasis {
+
+namespace {
+
+// 工具栏和下面二级菜单的间距。
+constexpr int kPropertyBarGap = 4;
+// 触摸板每滑动这么多像素，粗细改变 1。
+constexpr int kTouchpadPixelsPerWidth = 10;
+// 滚轮每滚一格，遮罩的深浅改变这么多。
+constexpr int kDimmingPerStep = 5;
+// 绘图引擎一次最多画 32767 像素宽或高的图片，更大的长图分块画。
+constexpr int kPaintBlock = 8192;
+
+} // namespace
+
+AnnotationView::AnnotationView(const QImage &image, ToolState *tools, Qt::WindowFlags windowType)
+    : QWidget(nullptr, windowType | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint)
+    , m_image(image)
+    , m_textures(std::make_shared<annotation::MosaicTextures>(image))
+    , m_tools(tools)
+    , m_displayScale(image.devicePixelRatio())
+    , m_toDisplay(ui::fromSRgb(image.colorSpace()))
+{
+    setMouseTracking(true);
+
+    // 只有快捷键，不放进工具栏。Mac 键盘上的 delete 键在 Qt 里是 Backspace。
+    auto *deleteAction = new QAction(tr("删除标注"), this);
+    deleteAction->setShortcuts({Qt::Key_Backspace, Qt::Key_Delete});
+    connect(deleteAction, &QAction::triggered, this, &AnnotationView::deleteSelectedAnnotation);
+    addAction(deleteAction);
+
+    // 先于工具栏和二级菜单创建，重叠时它们在上面。
+    m_editor = std::make_unique<ui::TextEditor>(this);
+    connect(m_editor.get(), &ui::TextEditor::edited, this,
+            [this] { updateAnnotations(m_annotations.layoutSelectedText(visibleArea())); });
+    connect(m_editor.get(), &ui::TextEditor::finishRequested, this, &AnnotationView::finishEditing);
+
+    // 二级菜单先于本窗口连接工具切换的信号：换好按钮、算好尺寸后，本窗口再摆放它。
+    m_propertyBar = new PropertyBar(tools, m_toDisplay, this);
+    m_propertyBar->hide();
+    connect(tools, &ToolState::toolChanged, this, &AnnotationView::onToolChanged);
+    connect(tools, &ToolState::styleChanged, this, &AnnotationView::onStyleChanged);
+    connect(tools, &ToolState::brushChanged, this, [this] {
+        if (m_tools->isBrush())
+            updateAnnotations(m_annotations.deselect());
+        m_wheel.reset();
+        updateCursor(mapFromGlobal(QCursor::pos()));
+        updatePanels();
+    });
+    connect(tools, &ToolState::dimmingChanged, this, qOverload<>(&QWidget::update));
+}
+
+AnnotationView::~AnnotationView() = default;
+
+void AnnotationView::setToolbarItems(const QList<QList<QAction *>> &items)
+{
+    for (const QList<QAction *> &item : items)
+        addActions(item);
+    m_toolbar = new CaptureToolbar(items, this);
+    m_toolbar->hide();
+}
+
+void AnnotationView::paintSkeleton(QPainter &painter) const
+{
+    painter.save();
+    painter.translate(imageOffset());
+    m_annotations.paintSkeleton(painter, kAccent);
+    painter.restore();
+}
+
+void AnnotationView::mouseDoubleClickEvent(QMouseEvent *event)
+{
+    // Qt 只把双击的第二次按下作为双击事件发送，要按普通按下处理，否则快速连点会丢掉一次。
+    mousePressEvent(event);
+}
+
+bool AnnotationView::isOnPanel(const QPointF &pos) const
+{
+    return childAt(pos.toPoint());
+}
+
+AnnotationView::Target AnnotationView::targetAt(const QPointF &pos) const
+{
+    const auto annotationHandle = m_annotations.handleAt(pos);
+    if (annotationHandle && annotationHandle->kind != annotation::Handle::Kind::Rotate)
+        return Target::AnnotationHandle;
+    // 标注可以从别处拖动或旋转，和图片范围的边重叠的地方留给边。
+    if (isFrameEdge(pos.toPoint() + imageOffset()))
+        return Target::FrameEdge;
+    // 涂抹时即使从已有标注上起笔，也要画出新的一笔。
+    if (m_tools->isBrush())
+        return Target::Canvas;
+    if (annotationHandle)
+        return Target::AnnotationHandle;
+    return m_annotations.hasItemAt(pos, visibleArea()) ? Target::AnnotationBody : Target::Canvas;
+}
+
+void AnnotationView::mousePressEvent(QMouseEvent *event)
+{
+    if (event->button() != Qt::LeftButton || isOnPanel(event->position()))
+        return;
+    const QPointF pos = event->position() - imageOffset();
+    const auto tool = m_tools->tool();
+    const Target target = targetAt(pos);
+    const bool onSelected = m_annotations.isSelectedAt(pos, visibleArea());
+    m_pressPos = pos;
+    m_clickDeselects = m_annotations.selected();
+    m_editOnRelease = target == Target::AnnotationBody && onSelected && m_annotations.selectedText();
+    // 拖动正在编辑的框或它的手柄时继续编辑，点别的地方就结束。
+    const bool wasEditing = m_editor->isActive();
+    if (target != Target::AnnotationHandle && !m_editOnRelease)
+        finishEditing();
+    // 二级菜单里的输入框或滑杆正在接收按键时，点图片后按键回到这个窗口。
+    if (QWidget *control = focusWidget(); control && !m_editor->isActive())
+        control->clearFocus();
+
+    if (target == Target::AnnotationHandle || target == Target::AnnotationBody) {
+        updateAnnotations(m_annotations.press(pos, visibleArea()));
+        // 工具换成选中标注的类型和样式，二级菜单显示的就是它，之后的调整也从它现在的样式开始。
+        if (tool) {
+            m_tools->setTool(toolOf(*m_annotations.selected()));
+            m_tools->setStyle(m_annotations.selected()->style());
+        }
+        return;
+    }
+    if (target == Target::Canvas) {
+        if (tool) {
+            if (m_tools->isBrush()) {
+                auto stroke = std::make_unique<annotation::MosaicStroke>(m_tools->style(), pos, m_textures);
+                updateAnnotations(m_annotations.beginStroke(std::move(stroke), pos));
+            } else {
+                updateAnnotations(m_annotations.begin(createAnnotation(*tool, m_tools->style(), pos, m_textures), pos));
+                m_editOnRelease = tool == Tool::Text;
+            }
+            showDrawingCursor();
+            return;
+        }
+        updateAnnotations(m_annotations.deselect());
+        // 只是要结束编辑，不做别的。
+        if (wasEditing)
+            return;
+    }
+    pressFrame(event);
+}
+
+void AnnotationView::mouseMoveEvent(QMouseEvent *event)
+{
+    platform::refreshCursor();
+    const QPointF pos = event->position() - imageOffset();
+    if (m_annotations.isDragging()) {
+        // 点选中的文字时，手抖了一两个像素不算拖动。
+        if (m_editOnRelease && !m_annotations.isDrawing()) {
+            if ((pos - m_pressPos).manhattanLength() < QApplication::startDragDistance())
+                return;
+            m_editOnRelease = false;
+        }
+        updateAnnotations(m_annotations.dragTo(pos, event->modifiers().testFlag(Qt::ShiftModifier)));
+        if (const auto handle = m_annotations.rotatingHandle())
+            setCursor(handleCursor(*handle));
+        // 拖动手柄改了圆角时，二级菜单里的数值跟着变。
+        if (m_tools->tool() && m_annotations.selected())
+            m_tools->setStyle(m_annotations.selected()->style());
+        return;
+    }
+    if (dragFrame(event))
+        return;
+    updateCursor(event->position());
+}
+
+void AnnotationView::mouseReleaseEvent(QMouseEvent *event)
+{
+    if (event->button() != Qt::LeftButton)
+        return;
+    if (m_annotations.isDragging()) {
+        if (m_tools->isBrush())
+            updateAnnotations(m_annotations.dragTo(event->position() - imageOffset(), false));
+        const bool drawing = m_annotations.isDrawing();
+        updateAnnotations(m_annotations.finish(visibleArea()));
+        if (m_editOnRelease && drawing && m_clickDeselects && m_annotations.selectedText()->hasAutoWidth())
+            deleteSelectedAnnotation();
+        else if (m_editOnRelease)
+            startEditing();
+        // 上面的操作可能移动了贴图的窗口。
+        updateCursor(mapFromGlobal(event->globalPosition()));
+        return;
+    }
+    releaseFrame(event);
+}
+
+void AnnotationView::wheelEvent(QWheelEvent *event)
+{
+    if (!m_tools->tool())
+        return;
+    const int steps = m_wheel.add(event, kTouchpadPixelsPerWidth);
+    if (steps == 0)
+        return;
+    if (m_tools->tool() == Tool::Spotlight)
+        m_tools->setDimming(m_tools->dimming() + steps * kDimmingPerStep);
+    else if (m_tools->hasBlockSize() && !m_tools->isBrush())
+        m_tools->setBlockSize(m_tools->style().blockSize + steps);
+    else
+        m_tools->setWidth(m_tools->style().width + steps);
+    // 滚轮调的就是滑杆的数值，接着也可以用方向键微调。正在编辑文字时，滑杆会把焦点让给输入框。
+    m_propertyBar->focusSlider();
+}
+
+void AnnotationView::keyPressEvent(QKeyEvent *event)
+{
+    if (event->key() == Qt::Key_Shift && m_annotations.isDragging())
+        updateAnnotations(m_annotations.setConstrained(true));
+    else
+        QWidget::keyPressEvent(event);
+}
+
+void AnnotationView::keyReleaseEvent(QKeyEvent *event)
+{
+    if (event->key() == Qt::Key_Shift && m_annotations.isDragging())
+        updateAnnotations(m_annotations.setConstrained(false));
+    else
+        QWidget::keyReleaseEvent(event);
+}
+
+void AnnotationView::updateCursor(const QPointF &windowPos)
+{
+    const QPointF pos = windowPos - imageOffset();
+    const Target target = targetAt(pos);
+    // 选了标注工具时，在图片内外都可以开始画。
+    if (target == Target::Canvas && m_tools->tool()) {
+        showDrawingCursor();
+        return;
+    }
+    const QCursor wanted = [&]() -> QCursor {
+        switch (target) {
+        case Target::AnnotationHandle:
+            return handleCursor(*m_annotations.handleAt(pos));
+        case Target::AnnotationBody:
+            return Qt::SizeAllCursor;
+        case Target::Canvas:
+        case Target::FrameEdge:
+            break;
+        }
+        return frameCursor(pos.toPoint());
+    }();
+    if (cursor() != wanted)
+        setCursor(wanted);
+}
+
+QCursor AnnotationView::handleCursor(const annotation::Handle &handle) const
+{
+    using Kind = annotation::Handle::Kind;
+    switch (handle.kind) {
+    case Kind::Endpoint:
+    case Kind::CornerRadius:
+        return Qt::PointingHandCursor;
+    case Kind::Rotate:
+        return rotateCursor(handle.angle, m_displayScale);
+    case Kind::Resize:
+        break;
+    }
+    // 系统只有四种双箭头，取方向最接近的。从水平开始，每 45° 换一种，相反的方向是同一种。
+    constexpr std::array shapes{Qt::SizeHorCursor, Qt::SizeFDiagCursor, Qt::SizeVerCursor, Qt::SizeBDiagCursor};
+    const int count = int(shapes.size());
+    return shapes[(qRound(handle.angle / 45) % count + count) % count];
+}
+
+// 把鼠标指针换成准星。只在选中了工具时调用。
+void AnnotationView::showDrawingCursor()
+{
+    if (m_tools->tool() == Tool::Text) {
+        if (cursor() != Qt::IBeamCursor)
+            setCursor(Qt::IBeamCursor);
+        return;
+    }
+    // 画形状时要看清从哪个点拖起，用和框选截图区域时一样的十字。
+    if (m_tools->drawsShape()) {
+        if (cursor() != Qt::CrossCursor)
+            setCursor(Qt::CrossCursor);
+        return;
+    }
+    const annotation::Style &style = m_tools->style();
+    std::optional<QColor> dotColor;
+    // 正在画的线条已经显示了粗细和颜色，圆点会盖住它的末端，这时只显示短线。
+    if (const ToolSpec &spec = toolSpec(*m_tools->tool()); m_tools->hasColor() && !m_annotations.isDragging()) {
+        dotColor = m_toDisplay.map(style.color);
+        dotColor->setAlphaF(spec.cursorDotOpacity);
+    }
+
+    const int radius = drawingCursorRadius(style.width);
+    QImage image(QSize(radius, radius) * 2 * m_displayScale, QImage::Format_ARGB32_Premultiplied);
+    image.setDevicePixelRatio(m_displayScale);
+    image.setColorSpace(m_image.colorSpace());
+    image.fill(Qt::transparent);
+    QPainter painter(&image);
+    painter.translate(radius, radius);
+    paintDrawingCursor(painter, style.width, dotColor);
+    if (m_tools->isBrush() && !dotColor) {
+        // 空心圆标出笔触边界，不挡住待遮盖的内容。
+        painter.setBrush(Qt::NoBrush);
+        for (const auto &[color, thickness] : {std::pair(Qt::white, 3), std::pair(Qt::black, 1)}) {
+            painter.setPen(QPen(color, thickness));
+            painter.drawEllipse(QPointF(), style.width / 2.0, style.width / 2.0);
+        }
+    }
+    painter.end();
+
+    if (image != m_drawingCursorImage) {
+        m_drawingCursorImage = image;
+        m_drawingCursor = QCursor(QPixmap::fromImage(image), radius, radius);
+    }
+    // 鼠标每移动一次都会到这里，已经是准星就不用再交给系统。
+    if (cursor() != m_drawingCursor)
+        setCursor(m_drawingCursor);
+}
+
+QSize AnnotationView::panelsSize() const
+{
+    const QSize bar = m_toolbar->size();
+    if (!m_tools->tool())
+        return bar;
+    return {std::max(bar.width(), m_propertyBar->width()), bar.height() + kPropertyBarGap + m_propertyBar->height()};
+}
+
+void AnnotationView::placePanels(const QPoint &topLeft)
+{
+    const int right = topLeft.x() + panelsSize().width();
+    m_toolbar->move(right - m_toolbar->width(), topLeft.y());
+    m_propertyBar->move(right - m_propertyBar->width(), topLeft.y() + m_toolbar->height() + kPropertyBarGap);
+    m_toolbar->show();
+    m_propertyBar->setVisible(m_tools->tool().has_value());
+}
+
+void AnnotationView::hidePanels()
+{
+    m_toolbar->hide();
+    m_propertyBar->hide();
+}
+
+void AnnotationView::startEditing()
+{
+    if (m_editor->isActive())
+        return;
+    m_editor->start(&m_annotations.selectedText()->document());
+    m_propertyBar->setEditor(m_editor.get());
+    updateAnnotations({});
+}
+
+void AnnotationView::finishEditing()
+{
+    if (!m_editor->isActive())
+        return;
+    m_propertyBar->setEditor(nullptr);
+    m_editor->stop();
+    if (m_annotations.selectedText()->isBlank())
+        deleteSelectedAnnotation();
+}
+
+void AnnotationView::finishAnnotating()
+{
+    finishEditing();
+    updateAnnotations(m_annotations.deselect());
+    m_tools->setTool(std::nullopt);
+}
+
+void AnnotationView::updateAnnotations(const QRectF &area)
+{
+    // 贴图的窗口可能因此改变位置，后面的坐标要在这之后算。
+    if (!m_annotations.isDragging())
+        handlesChanged();
+    update(area.translated(imageOffset()).toAlignedRect());
+    // 正在编辑的文字移动、换行或改了颜色，输入框跟着变。
+    if (m_editor->isActive()) {
+        const annotation::TextAnnotation *text = m_annotations.selectedText();
+        const QPoint offset = imageOffset();
+        m_editor->place(text->textRect(), text->placement() * QTransform::fromTranslate(offset.x(), offset.y()));
+        m_editor->setCaretColor(m_toDisplay.map(text->style().color));
+    }
+}
+
+void AnnotationView::onToolChanged()
+{
+    // 选了工具时，选中的标注要和工具的类型、样式一致。类型不同或者收起了工具就取消选中。
+    if (const auto *selected = m_annotations.selected(); selected && m_tools->tool() == toolOf(*selected)) {
+        // 即使上次用的是画笔，重新选中马赛克矩形后也要显示矩形的编辑选项。
+        if (m_tools->isBrush())
+            m_tools->setBrush(false);
+        m_tools->setStyle(selected->style());
+    } else {
+        finishEditing();
+        updateAnnotations(m_annotations.deselect());
+    }
+    m_annotations.setSpotlightActive(m_tools->tool() == Tool::Spotlight);
+    m_wheel.reset();
+    updateCursor(mapFromGlobal(QCursor::pos()));
+    updatePanels();
+}
+
+void AnnotationView::onStyleChanged()
+{
+    // 工具的样式同时作用于选中的标注。刚画完的标注就是选中的。
+    updateAnnotations(m_annotations.setSelectedStyle(m_tools->style(), visibleArea()));
+    if (m_tools->tool() == Tool::Mosaic)
+        updatePanels();
+    if (cursor() == m_drawingCursor)
+        showDrawingCursor();
+}
+
+void AnnotationView::paintAnnotations(QPainter &painter, const QRect &area) const
+{
+    m_annotations.paintMask(painter, area, m_tools->dimming());
+    m_annotations.paint(painter, m_toDisplay);
+}
+
+void AnnotationView::deleteSelectedAnnotation()
+{
+    updateAnnotations(m_annotations.removeSelected());
+}
+
+QImage AnnotationView::annotatedImage(const QRect &pixels) const
+{
+    QImage image = m_image.copy(pixels);
+    const qreal dpr = image.devicePixelRatio();
+    for (int y = 0; y < image.height(); y += kPaintBlock) {
+        for (int x = 0; x < image.width(); x += kPaintBlock) {
+            const QSize size = QSize(kPaintBlock, kPaintBlock).boundedTo(image.size() - QSize(x, y));
+            QImage block(image.scanLine(y) + qsizetype(x) * image.depth() / 8, size.width(), size.height(),
+                         image.bytesPerLine(), image.format());
+            block.setDevicePixelRatio(dpr);
+            // 这一块从 origin 开始，标注的坐标从图片的左上角算起。
+            const QPointF origin = QPointF(pixels.topLeft() + QPoint(x, y)) / dpr;
+            QPainter painter(&block);
+            painter.translate(-origin);
+            paintAnnotations(painter, QRectF(origin, QSizeF(size) / dpr).toAlignedRect());
+        }
+    }
+    return image;
+}
+
+} // namespace stasis

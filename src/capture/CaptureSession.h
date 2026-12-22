@@ -18,7 +18,7 @@ class TargetPicker;
 class ToolState;
 
 // 一次截图：每块显示器一个覆盖窗口，同一时间只有一块屏幕上有选区。
-// 选区确定后可以画标注，然后复制或保存，结束截图。长截图在滚动截取和画标注之间来回切换。
+// 选区确定后可以画标注，然后复制、保存或固定在屏幕上，结束截图。长截图在滚动截取和画标注之间来回切换。
 class CaptureSession : public QObject {
     Q_OBJECT
 
@@ -44,6 +44,7 @@ private:
     void takeLongImage();
     void copySelection();
     void saveSelection();
+    void pinSelection();
     void hideWindows();
     void finish();
 
@@ -52,7 +53,7 @@ private:
     QAction *m_cancelAction = nullptr;
     QAction *m_saveAction = nullptr;
     QAction *m_copyAction = nullptr;
-    QAction *m_deleteAction = nullptr;
+    QAction *m_pinAction = nullptr;
     // 勾选表示正在滚动截取。
     QAction *m_scrollAction = nullptr;
     // 滚动截取时工具栏里的按钮，比截图窗口多了滚动方向。

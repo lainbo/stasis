@@ -2,6 +2,7 @@
 
 #include <QAbstractTextDocumentLayout>
 #include <QColorTransform>
+#include <QImage>
 #include <QPainter>
 #include <QRawFont>
 #include <QTextBlock>
@@ -23,6 +24,32 @@ constexpr qreal kCaretWidth = 2;
 constexpr int kMinAutoCharacters = 3;
 // 选区边上剩下的宽度不到这么多个字时，框往选区里挪，不在窄条里一两个字就换行。
 constexpr int kComfortableCharacters = 10;
+
+// 在 area 里画文字，paint 用传给它的 painter 画。系统会给正放的文字加粗笔画，转过或翻转过的文字 Qt 按轮廓填充，
+// 没有加粗。所以先正着画到图片上，再把图片转过去，粗细才一样。
+template <typename Paint> void paintUpright(QPainter &painter, const QRectF &area, const Paint &paint)
+{
+    const QTransform toDevice = painter.deviceTransform();
+    if (toDevice.m11() > 0 && toDevice.m22() > 0) {
+        paint(painter);
+        return;
+    }
+    const qreal scaleX = std::hypot(toDevice.m11(), toDevice.m12());
+    const qreal scaleY = std::hypot(toDevice.m21(), toDevice.m22());
+    const QRect pixels = QTransform::fromScale(scaleX, scaleY).mapRect(area).toAlignedRect();
+    QImage upright(pixels.size(), QImage::Format_ARGB32_Premultiplied);
+    upright.fill(Qt::transparent);
+    QPainter uprightPainter(&upright);
+    uprightPainter.setRenderHint(QPainter::Antialiasing);
+    uprightPainter.translate(-pixels.topLeft());
+    uprightPainter.scale(scaleX, scaleY);
+    paint(uprightPainter);
+    uprightPainter.end();
+    painter.save();
+    painter.scale(1 / scaleX, 1 / scaleY);
+    painter.drawImage(pixels.topLeft(), upright);
+    painter.restore();
+}
 
 } // namespace
 
@@ -149,9 +176,11 @@ void TextAnnotation::paint(QPainter &painter, const QColorTransform &toTarget) c
         painter.setBrush(Qt::NoBrush);
         painter.drawPath(path);
     }
-    painter.setPen(toTarget.map(style().color));
-    for (const auto &[origin, glyphs] : runs)
-        painter.drawGlyphRun(origin, glyphs);
+    paintUpright(painter, bounds(), [&](QPainter &target) {
+        target.setPen(toTarget.map(style().color));
+        for (const auto &[origin, glyphs] : runs)
+            target.drawGlyphRun(origin, glyphs);
+    });
 }
 
 QPainterPath TextAnnotation::area() const

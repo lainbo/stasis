@@ -84,6 +84,8 @@ QBrush noiseTexture(const QColor &color, const QColorTransform &toTarget, qreal 
     constexpr double contrast = 0.04;
     // 比这更暗时，屏幕上分不清相邻方格的明暗。
     constexpr double darkest = 0.17;
+    // 缩小的贴图上，一个逻辑像素可能对应几十个图片的像素，纹理不用画得那么细。
+    scale = std::min(scale, 4.0);
     // 太暗或太亮的底色先移进来一点，两个方向都留出变化的余地。
     OkLab base = toOkLab(color);
     base.lightness = std::clamp(base.lightness, darkest + contrast, 1.0 - contrast);
@@ -180,7 +182,7 @@ void MosaicRectangle::paint(QPainter &painter, const QColorTransform &toTarget) 
     // 覆盖边缘也只取原图或纹理中的一种颜色，不混入被遮挡的像素。
     painter.save();
     painter.setRenderHint(QPainter::Antialiasing, false);
-    painter.fillPath(toCanvas().map(area()), m_textures.brush(style(), toTarget));
+    painter.fillPath(toCanvas().map(area()), m_textures->brush(style(), toTarget));
     painter.restore();
 }
 
@@ -225,7 +227,7 @@ void MosaicStroke::paint(QPainter &painter, const QColorTransform &toTarget) con
     painter.save();
     painter.setRenderHint(QPainter::Antialiasing, false);
     const QRectF clip = painter.clipBoundingRect();
-    const QBrush brush = m_textures.brush(m_style, toTarget);
+    const QBrush brush = m_textures->brush(m_style, toTarget);
     for (const Part &part : m_parts) {
         if (part.area.isEmpty())
             part.area = outline(part.path);

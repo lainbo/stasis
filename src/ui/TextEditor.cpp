@@ -1,7 +1,11 @@
 #include "ui/TextEditor.h"
 
+#include <QAbstractTextDocumentLayout>
 #include <QInputMethodEvent>
 #include <QKeyEvent>
+#include <QMouseEvent>
+#include <QPainter>
+#include <QScrollBar>
 #include <QSignalBlocker>
 #include <QWheelEvent>
 
@@ -28,7 +32,12 @@ TextEditor::TextEditor(QWidget *parent)
     setFocusPolicy(Qt::NoFocus);
     viewport()->setFocusPolicy(Qt::NoFocus);
     hide();
+    // 换行的宽度由 place() 决定。控件转过以后，宽度和文字的宽度不同。
+    setLineWrapMode(QTextEdit::FixedPixelWidth);
     connect(this, &QTextEdit::textChanged, this, &TextEditor::edited);
+    // QTextEdit 只重绘光标和选中的范围没有转过时所在的地方。
+    connect(this, &QTextEdit::cursorPositionChanged, viewport(), qOverload<>(&QWidget::update));
+    connect(this, &QTextEdit::selectionChanged, viewport(), qOverload<>(&QWidget::update));
 }
 
 void TextEditor::start(QTextDocument *document)
@@ -57,6 +66,58 @@ void TextEditor::setCaretColor(const QColor &color)
     palette.setColor(QPalette::Highlight, kSelectionColor);
     palette.setColor(QPalette::HighlightedText, Qt::transparent);
     setPalette(palette);
+}
+
+void TextEditor::place(const QRect &textRect, const QTransform &toParent)
+{
+    const QTransform toParentWidget = QTransform::fromTranslate(textRect.x(), textRect.y()) * toParent;
+    const QRect area = toParentWidget.mapRect(QRectF(QPointF(), textRect.size())).toAlignedRect();
+    m_toWidget = toParentWidget * QTransform::fromTranslate(-area.x(), -area.y());
+    setLineWrapColumnOrWidth(textRect.width());
+    setGeometry(area);
+}
+
+void TextEditor::paintEvent(QPaintEvent *event)
+{
+    if (m_toWidget.isIdentity()) {
+        QTextEdit::paintEvent(event);
+        return;
+    }
+    QAbstractTextDocumentLayout::PaintContext context;
+    context.palette = palette();
+    const QTextCursor cursor = textCursor();
+    // 小于 -1 的值表示光标在还没上屏的文字里，见 QTextLayout。
+    context.cursorPosition = m_composingCaret ? -(*m_composingCaret + 2) : cursor.position();
+    if (cursor.hasSelection()) {
+        QTextCharFormat format;
+        format.setBackground(palette().highlight());
+        format.setForeground(palette().highlightedText());
+        context.selections.append({cursor, format});
+    }
+    QPainter painter(viewport());
+    painter.setTransform(m_toWidget, true);
+    document()->documentLayout()->draw(&painter, context);
+}
+
+bool TextEditor::viewportEvent(QEvent *event)
+{
+    const auto *mouse = dynamic_cast<QMouseEvent *>(event);
+    if (!mouse || m_toWidget.isIdentity())
+        return QTextEdit::viewportEvent(event);
+    // QTextEdit 会再加上滚动的距离。
+    const QPointF scrolled(horizontalScrollBar()->value(), verticalScrollBar()->value());
+    QMouseEvent mapped(mouse->type(), m_toWidget.inverted().map(mouse->position()) - scrolled, mouse->globalPosition(),
+                       mouse->button(), mouse->buttons(), mouse->modifiers(), mouse->pointingDevice());
+    return QTextEdit::viewportEvent(&mapped);
+}
+
+QVariant TextEditor::inputMethodQuery(Qt::InputMethodQuery query) const
+{
+    const QVariant value = QTextEdit::inputMethodQuery(query);
+    if (query != Qt::ImCursorRectangle || m_toWidget.isIdentity())
+        return value;
+    const QPointF scrolled(horizontalScrollBar()->value(), verticalScrollBar()->value());
+    return m_toWidget.mapRect(value.toRectF().translated(scrolled));
 }
 
 bool TextEditor::event(QEvent *event)
@@ -93,9 +154,12 @@ void TextEditor::inputMethodEvent(QInputMethodEvent *event)
     underline.setUnderlineStyle(QTextCharFormat::SingleUnderline);
     underline.setUnderlineColor(palette().color(QPalette::Text));
     QList<QInputMethodEvent::Attribute> attributes = event->attributes();
+    m_composingCaret.reset();
     for (QInputMethodEvent::Attribute &attribute : attributes) {
         if (attribute.type == QInputMethodEvent::TextFormat)
             attribute.value = underline;
+        else if (attribute.type == QInputMethodEvent::Cursor && !event->preeditString().isEmpty())
+            m_composingCaret = attribute.start;
     }
     QInputMethodEvent changed(event->preeditString(), attributes);
     changed.setCommitString(event->commitString(), event->replacementStart(), event->replacementLength());

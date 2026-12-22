@@ -172,6 +172,10 @@ void ScrollCapture::start()
     // 继续截取时已经有内容，第一次要等第一帧到了再显示。
     if (!m_stitcher->isEmpty())
         showFloating(m_previewWindow.get());
+    m_middleClicks = platform::watchMiddleClicks([this](const QPoint &pos) {
+        if (m_screen.contains(pos))
+            emit pinRequested();
+    });
     startStream();
 }
 
@@ -183,6 +187,7 @@ void ScrollCapture::activate()
 void ScrollCapture::stop()
 {
     m_stream.reset();
+    m_middleClicks.reset();
     for (QWidget *window : std::initializer_list<QWidget *>{m_previewWindow.get(), m_toolbarWindow.get(),
                                                             m_startHandle.get(), m_endHandle.get(), m_frame.get()})
         window->hide();

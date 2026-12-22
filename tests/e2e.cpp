@@ -3,12 +3,15 @@
 // 不覆盖 src/app 和 src/platform：截屏、权限、全局快捷键、真实的窗口层级要运行 Stasis.app 检查。
 
 #include "annotation/Style.h"
+#include "capture/AnnotationView.h"
 #include "capture/CaptureOverlay.h"
 #include "capture/CaptureSession.h"
 #include "capture/CaptureToolbar.h"
+#include "capture/PinnedImage.h"
 #include "capture/PropertyBar.h"
 #include "capture/Tools.h"
 #include "platform/FontNames.h"
+#include "platform/MiddleClicks.h"
 #include "platform/ScreenCapture.h"
 #include "platform/WindowDetection.h"
 #include "platform/Windowing.h"
@@ -24,11 +27,13 @@
 #include <QClipboard>
 #include <QColorSpace>
 #include <QColorTransform>
+#include <QContextMenuEvent>
 #include <QCursor>
 #include <QElapsedTimer>
 #include <QFileDialog>
 #include <QFontDatabase>
 #include <QHash>
+#include <QInputMethod>
 #include <QInputMethodEvent>
 #include <QLabel>
 #include <QLineEdit>
@@ -72,6 +77,7 @@ constexpr QRect kSelection(100, 80, 500, 300);
 // 准备好、还没显示的窗口。
 QSet<const QWidget *> preparedWindows;
 bool previousAppRestored = false;
+bool keyboardReleased = false;
 int cursorRefreshes = 0;
 
 // 长截图时正在进行的连续截取。
@@ -95,6 +101,32 @@ struct FakeStream : platform::ScreenStream {
     QRect area;
     std::function<void(const QImage &)> onFrame;
     std::function<void(const QString &)> onError;
+};
+
+// 正在监听其他程序窗口上的鼠标中键。
+struct FakeMiddleClicks : platform::MiddleClickWatcher {
+    static inline FakeMiddleClicks *current = nullptr;
+
+    explicit FakeMiddleClicks(std::function<void(const QPoint &)> onPress)
+        : onPress(std::move(onPress))
+    {
+        current = this;
+    }
+    ~FakeMiddleClicks() override
+    {
+        if (current == this)
+            current = nullptr;
+    }
+
+    // 在屏幕上的 pos 按下中键。回调里可能停止监听，先留一份。
+    static void press(const QPoint &pos)
+    {
+        QVERIFY(current);
+        const auto call = current->onPress;
+        call(pos);
+    }
+
+    std::function<void(const QPoint &)> onPress;
 };
 
 // 其他程序的界面元素。程序什么时候回答由测试决定。
@@ -142,6 +174,16 @@ void prepareOverlayWindow(QWidget *window)
     preparedWindows.insert(window);
 }
 
+void preparePinnedWindow(QWidget *window)
+{
+    preparedWindows.insert(window);
+}
+
+void releaseKeyboard(QWidget *)
+{
+    keyboardReleased = true;
+}
+
 void preparePopupWindow(QWidget *popup)
 {
     preparedWindows.insert(popup);
@@ -165,6 +207,11 @@ std::unique_ptr<ScreenStream> startScreenStream(const QRect &area, std::function
                                                 std::function<void(const QString &)> onError)
 {
     return std::make_unique<FakeStream>(area, std::move(onFrame), std::move(onError));
+}
+
+std::unique_ptr<MiddleClickWatcher> watchMiddleClicks(std::function<void(const QPoint &)> onPress)
+{
+    return std::make_unique<FakeMiddleClicks>(std::move(onPress));
 }
 
 std::unique_ptr<ElementFinder> createElementFinder()
@@ -200,7 +247,7 @@ public:
         auto *widget = qobject_cast<QWidget *>(object);
         if (!widget)
             return false;
-        const bool overlay = qobject_cast<CaptureOverlay *>(widget);
+        const bool overlay = qobject_cast<AnnotationView *>(widget);
         if (event->type() == QEvent::Paint && overlay)
             painted |= static_cast<QPaintEvent *>(event)->region();
         if (event->type() == QEvent::Show && widget->isWindow() && !qobject_cast<QDialog *>(widget)
@@ -306,9 +353,8 @@ bool sameColor(const QColor &a, const QColor &b)
 }
 
 // 同一条曲线从不同的起点画出来，边缘的抗锯齿有细小差别，这里不算不同。
-bool looksSame(const QImage &a, const QImage &b)
+bool looksSame(const QImage &a, const QImage &b, int tolerance = 24)
 {
-    constexpr int tolerance = 24;
     return a.size() == b.size() && std::ranges::all_of(changedPixels(a, b), [&](const QPoint &pixel) {
                const QColor first = a.pixelColor(pixel);
                const QColor second = b.pixelColor(pixel);
@@ -316,6 +362,15 @@ bool looksSame(const QImage &a, const QImage &b)
                    && std::abs(first.green() - second.green()) <= tolerance
                    && std::abs(first.blue() - second.blue()) <= tolerance;
            });
+}
+
+// 缩小以后比较，只看内容的位置、方向和颜色。画面缩放过，按新的大小重画的标注边缘更清晰。
+bool looksAlike(const QImage &a, const QImage &b)
+{
+    const auto small = [](const QImage &image) {
+        return image.scaled(image.size() / 8, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+    };
+    return a.size() == b.size() && looksSame(small(a), small(b), 48);
 }
 
 bool isShape(Tool tool)
@@ -552,6 +607,33 @@ private slots:
     void longCaptureCanBeCopiedOrCanceled();
     void longCaptureReportsErrors();
     void longCaptureFreesOtherScreens();
+    void pinAppearsInPlace_data();
+    void pinAppearsInPlace();
+    void middleClickPinsOnlySelection();
+    void longCaptureCanBePinned_data();
+    void longCaptureCanBePinned();
+    void pinCanBeResized_data();
+    void pinCanBeResized();
+    void pinSizeIsLimited();
+    void pinCanBeMoved();
+    void wheelChangesPinOpacity();
+    void opacityIsShownWhileScrolling();
+    void annotatingCanBeLeftFromMenu();
+    void pinMenuCopiesAndSaves();
+    void pinCanBeFlippedAndRotated();
+    void doubleClickClosesPin();
+    void pinCanBeAnnotated_data() { everyVariantCanBeDrawnAndEdited_data(); }
+    void pinCanBeAnnotated();
+    void pinAnnotationsCanBeEditedAgain();
+    void resizedPinCanBeAnnotated();
+    void pinCanBeStretched();
+    void pinAnnotationsFollowTransforms_data() { everyVariantCanBeDrawnAndEdited_data(); }
+    void pinAnnotationsFollowTransforms();
+    void brushedMosaicFollowsTransforms();
+    void turnedTextCanBeEdited();
+    void pinLeavesDesktopUsableWhileAnnotating();
+    void pinCanBeAdjustedWhileAnnotating();
+    void handlesOutsidePinStayReachable();
     void copyAndSave();
     void saveCanBeCanceledOrFail();
 
@@ -561,8 +643,8 @@ private:
     void open(const QList<platform::ScreenFrame> &frames, const QList<platform::ScreenWindow> &windows = {});
     // 默认用白色屏幕，测试像素马赛克时用渐变色，便于检查取色位置。
     void openWithSelection(const platform::ScreenFrame &frame = plainFrame());
-    CaptureToolbar *toolbar() const { return m_overlay->findChild<CaptureToolbar *>(); }
-    PropertyBar *propertyBar() const { return m_overlay->findChild<PropertyBar *>(); }
+    CaptureToolbar *toolbar() const { return m_view->findChild<CaptureToolbar *>(); }
+    PropertyBar *propertyBar() const { return m_view->findChild<PropertyBar *>(); }
     QList<QToolButton *> variantButtons() const
     {
         return propertyBar()->findChildren<QToolButton *>(Qt::FindDirectChildrenOnly);
@@ -574,7 +656,7 @@ private:
     void saveWith(const std::function<void(QFileDialog *)> &finish);
     // 像用户那样从工具栏打开工具。工具栏里没有这个工具时返回 false。
     bool openTool(const ToolSpec &spec);
-    // 用打开的工具从 from 拖到 to 画一个标注。文字工具拖出的是空的框，还要输入内容再结束编辑。
+    // 用打开的工具从 from 拖到 to 画一个标注，坐标是屏幕上的位置。文字工具拖出的是空的框，还要输入内容再结束编辑。
     void draw(const ToolSpec &spec, const QPoint &from, const QPoint &to);
     // 正在编辑文字时的输入框，没有在编辑时为空。
     QTextEdit *textEditor() const;
@@ -589,7 +671,7 @@ private:
     void typeKeys(const QString &text) const;
     // 用输入法输入 text，可以是中文。
     void typeText(const QString &text);
-    // 打开文字工具，点一下 pos，输入 text。
+    // 打开文字工具，点一下屏幕上的 pos，输入 text。
     void clickAndType(const QPoint &pos, const QString &text);
     // 打开矩形或圆形工具，选空心或实心，用一样的粗细。
     void openShape(Tool tool, int variant, int width = 4);
@@ -603,6 +685,28 @@ private:
     void closeTool();
     ui::NumberField *cornerRadiusInput() const { return propertyBar()->findChild<ui::NumberField *>(); }
     QImage exported() const { return m_overlay->selectedImage(); }
+    // 屏幕上的贴图，按固定的先后排列。
+    QList<PinnedImage *> pins() const;
+    // 框选 selection 并把它固定在屏幕上，返回贴图。
+    PinnedImage *pinSelection(const platform::ScreenFrame &frame, const QRect &selection = kSelection);
+    // 按住贴图上的 from 拖动 offset。贴图会跟着鼠标移动，所以按屏幕上的位置发送事件。
+    void dragPin(PinnedImage *pin, const QPoint &from, const QPoint &offset,
+                 Qt::KeyboardModifiers modifiers = {}) const;
+    // 打开贴图的右键菜单，选名字是 text 的一项。
+    void choosePinMenu(PinnedImage *pin, const QString &text) const;
+    // 从右键菜单复制贴图，返回剪贴板里的图片。
+    QImage copiedPin(PinnedImage *pin) const;
+    // 从右键菜单开始标注贴图，之后的工具栏和画标注的操作都在贴图上进行。
+    void annotatePin(PinnedImage *pin);
+    // 在正在画标注的窗口里，点屏幕上的 pos。
+    void clickView(const QPoint &pos) const
+    {
+        QTest::mouseClick(m_view, Qt::LeftButton, {}, m_view->mapFromGlobal(pos));
+    }
+    // 正在画标注的窗口里，widget 在屏幕上的位置。
+    static QRect onScreen(const QWidget *widget) { return {widget->mapToGlobal(QPoint()), widget->size()}; }
+    // Retina 屏幕上看到的贴图，坐标是物理像素。
+    QImage shownPin(PinnedImage *pin) const;
     // 框选 selection 并进入长截图，网页送出第一帧。
     void startLongCapture(const ScrollingPage &page, const QRect &selection = kSelection);
     // 点 bar 里名字是 text 的按钮。
@@ -635,6 +739,8 @@ private:
     std::unique_ptr<CaptureSession> m_session;
     // 第一块屏幕的截图窗口。
     CaptureOverlay *m_overlay = nullptr;
+    // 正在画标注的窗口：第一块屏幕的截图窗口，或者贴图。
+    AnnotationView *m_view = nullptr;
 };
 
 void CaptureTest::initTestCase()
@@ -654,6 +760,7 @@ void CaptureTest::init()
 void CaptureTest::cleanup()
 {
     m_session.reset();
+    qDeleteAll(pins());
     const QStringList unprepared = std::exchange(m_monitor.unprepared, {});
     QVERIFY2(unprepared.isEmpty(),
              qPrintable("显示之前没有用 platform::prepare…Window() 设置层级：" + unprepared.join(", ")));
@@ -668,6 +775,7 @@ void CaptureTest::open(const QList<platform::ScreenFrame> &frames, const QList<p
             overlay && overlay->geometry() == frames.first().geometry)
             m_overlay = overlay;
     }
+    m_view = m_overlay;
     QVERIFY(QTest::qWaitForWindowExposed(m_overlay));
 }
 
@@ -696,7 +804,7 @@ bool CaptureTest::openTool(const ToolSpec &spec)
             button->menu()->setActiveAction(item);
             QTest::keyClick(button->menu(), Qt::Key_Return);
             // 离屏模式关闭菜单后不会把激活状态还给截图窗口，真实系统会。
-            m_overlay->activateWindow();
+            m_view->activateWindow();
             return button->defaultAction()->text() == spec.name && button->isChecked();
         }
     }
@@ -714,7 +822,7 @@ void CaptureTest::openShape(Tool tool, int variant, int width)
 
 void CaptureTest::draw(const ToolSpec &spec, const QPoint &from, const QPoint &to)
 {
-    drag(m_overlay, from, to);
+    drag(m_view, m_view->mapFromGlobal(from), m_view->mapFromGlobal(to));
     if (spec.tool != Tool::Text)
         return;
     typeText("文字标注文字标注文字标注");
@@ -723,7 +831,7 @@ void CaptureTest::draw(const ToolSpec &spec, const QPoint &from, const QPoint &t
 
 QTextEdit *CaptureTest::textEditor() const
 {
-    auto *editor = m_overlay->findChild<QTextEdit *>();
+    auto *editor = m_view->findChild<QTextEdit *>();
     return editor && editor->isVisible() ? editor : nullptr;
 }
 
@@ -737,7 +845,7 @@ void CaptureTest::typeText(const QString &text)
 void CaptureTest::clickAndType(const QPoint &pos, const QString &text)
 {
     QVERIFY(openTool(toolSpec(Tool::Text)));
-    QTest::mouseClick(m_overlay, Qt::LeftButton, {}, pos);
+    clickView(pos);
     QVERIFY(textEditor());
     QVERIFY(textEditor()->hasFocus());
     typeText(text);
@@ -762,7 +870,7 @@ QImage CaptureTest::drawnOnce(const QRect &rect)
 
 bool CaptureTest::repaintsEverythingChangedBy(const std::function<void()> &action)
 {
-    const QImage before = m_overlay->grab().toImage();
+    const QImage before = m_view->grab().toImage();
     QCoreApplication::processEvents();
     m_monitor.painted = {};
     action();
@@ -770,7 +878,7 @@ bool CaptureTest::repaintsEverythingChangedBy(const std::function<void()> &actio
         return false;
     QCoreApplication::processEvents();
     const QRegion painted = m_monitor.painted;
-    const QImage after = m_overlay->grab().toImage();
+    const QImage after = m_view->grab().toImage();
     return std::ranges::all_of(changedPixels(before, after),
                                [&](const QPoint &pixel) { return painted.contains(pixel); });
 }
@@ -779,7 +887,7 @@ QImage CaptureTest::shown() const
 {
     QImage image(kScreenSize * kScale, QImage::Format_ARGB32_Premultiplied);
     image.setDevicePixelRatio(kScale);
-    m_overlay->render(&image);
+    m_view->render(&image, m_view->pos());
     return image;
 }
 
@@ -900,9 +1008,6 @@ void CaptureTest::otherMouseButtons()
 {
     QVERIFY(openTool(toolSpecs().first()));
     const QPoint point = kSelection.center();
-    QTest::mouseClick(m_overlay, Qt::MiddleButton, {}, point);
-    QVERIFY(m_overlay->hasSelection());
-
     // 右键没有任何操作：选区、标注和打开的工具都保持原样，也不退出截图。
     drag(m_overlay, point, point + QPoint(100, 50));
     QSignalSpy finished(m_session.get(), &CaptureSession::finished);
@@ -5005,6 +5110,861 @@ void CaptureTest::longCaptureFreesOtherScreens()
     QCOMPARE(visibleOverlays(), 0);
     clickButton(scrollToolbar(), "长截图");
     QCOMPARE(visibleOverlays(), 1);
+}
+
+QList<PinnedImage *> CaptureTest::pins() const
+{
+    QList<PinnedImage *> found;
+    for (QWidget *window : QApplication::topLevelWidgets()) {
+        if (auto *pin = qobject_cast<PinnedImage *>(window))
+            found.append(pin);
+    }
+    return found;
+}
+
+PinnedImage *CaptureTest::pinSelection(const platform::ScreenFrame &frame, const QRect &selection)
+{
+    open({frame});
+    drag(m_overlay, selection.topLeft(), selection.topLeft() + QPoint(selection.width(), selection.height()));
+    const QList<PinnedImage *> before = pins();
+    clickButton(toolbar(), "固定在屏幕");
+    for (PinnedImage *pin : pins()) {
+        if (!before.contains(pin))
+            return pin;
+    }
+    return nullptr;
+}
+
+void CaptureTest::dragPin(PinnedImage *pin, const QPoint &from, const QPoint &offset,
+                          Qt::KeyboardModifiers modifiers) const
+{
+    const QPoint start = pin->mapToGlobal(from);
+    QTest::mousePress(pin, Qt::LeftButton, modifiers, from);
+    for (const QPoint &pos : {start + offset / 2, start + offset})
+        QTest::mouseEvent(QTest::MouseMove, pin, Qt::LeftButton, modifiers, pin->mapFromGlobal(pos));
+    QTest::mouseRelease(pin, Qt::LeftButton, modifiers, pin->mapFromGlobal(start + offset));
+}
+
+void CaptureTest::choosePinMenu(PinnedImage *pin, const QString &text) const
+{
+    const QPoint center = pin->rect().center();
+    QContextMenuEvent event(QContextMenuEvent::Mouse, center, pin->mapToGlobal(center));
+    QApplication::sendEvent(pin, &event);
+    auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+    QVERIFY(menu);
+    for (QAction *action : menu->actions()) {
+        if (action->text() != text)
+            continue;
+        menu->setActiveAction(action);
+        QTest::keyClick(menu, Qt::Key_Return);
+        return;
+    }
+    menu->close();
+    QFAIL(qPrintable("右键菜单里没有：" + text));
+}
+
+QImage CaptureTest::copiedPin(PinnedImage *pin) const
+{
+    QGuiApplication::clipboard()->clear();
+    choosePinMenu(pin, "复制图像");
+    return QGuiApplication::clipboard()->image();
+}
+
+void CaptureTest::annotatePin(PinnedImage *pin)
+{
+    choosePinMenu(pin, "标注");
+    m_view = pin;
+    QVERIFY(toolbar()->isVisible());
+    QVERIFY(QTest::qWaitForWindowActive(pin));
+}
+
+QImage CaptureTest::shownPin(PinnedImage *pin) const
+{
+    QImage image(pin->size() * kScale, QImage::Format_ARGB32_Premultiplied);
+    image.setDevicePixelRatio(kScale);
+    pin->render(&image);
+    return image;
+}
+
+void CaptureTest::pinAppearsInPlace_data()
+{
+    QTest::addColumn<bool>("middleClick");
+    QTest::newRow("工具栏的按钮") << false;
+    QTest::newRow("鼠标中键") << true;
+}
+
+void CaptureTest::pinAppearsInPlace()
+{
+    QFETCH(bool, middleClick);
+    openWithSelection(gradientFrame());
+    // 选了标注工具时也能固定，画好的标注一起固定。
+    QVERIFY(openTool(toolSpec(Tool::Arrow)));
+    drag(m_overlay, {200, 200}, {420, 260});
+    const QImage expected = exported();
+    QGuiApplication::clipboard()->clear();
+    QSignalSpy finished(m_session.get(), &CaptureSession::finished);
+    if (middleClick)
+        QTest::mouseClick(m_overlay, Qt::MiddleButton, {}, {300, 150});
+    else
+        clickButton(toolbar(), "固定在屏幕");
+    QCOMPARE(finished.count(), 1);
+    QVERIFY(!m_overlay->isVisible());
+    QVERIFY(previousAppRestored);
+    QVERIFY(QGuiApplication::clipboard()->image().isNull());
+    // 截图界面销毁以后贴图还在，位置、大小和内容都和选区一样。
+    m_session.reset();
+    QCOMPARE(pins().size(), 1);
+    PinnedImage *pin = pins().first();
+    QVERIFY(pin->isVisible());
+    QCOMPARE(pin->geometry(), kSelection);
+    QCOMPARE(difference(shownPin(pin), expected), "");
+
+    // 可以同时有多张贴图。
+    PinnedImage *second = pinSelection(plainFrame({}), QRect(20, 30, 100, 60));
+    QCOMPARE(pins().size(), 2);
+    QCOMPARE(second->geometry(), QRect(20, 30, 100, 60));
+    QCOMPARE(pin->geometry(), kSelection);
+}
+
+// 没有选区，或者点在工具栏上时，中键没有作用。
+void CaptureTest::middleClickPinsOnlySelection()
+{
+    QTest::mouseClick(m_overlay, Qt::MiddleButton, {}, toolbar()->geometry().topLeft() + QPoint(2, 2));
+    QVERIFY(m_overlay->isVisible());
+    open({plainFrame()});
+    QTest::mouseClick(m_overlay, Qt::MiddleButton, {}, {300, 200});
+    QVERIFY(m_overlay->isVisible());
+    QVERIFY(pins().isEmpty());
+}
+
+void CaptureTest::longCaptureCanBePinned_data()
+{
+    QTest::addColumn<int>("way");
+    QTest::newRow("滚动时点按钮") << 0;
+    QTest::newRow("滚动时按中键") << 1;
+    QTest::newRow("停下来以后按中键") << 2;
+}
+
+void CaptureTest::longCaptureCanBePinned()
+{
+    QFETCH(int, way);
+    // 还没有开始滚动时，其他程序里的中键和截图无关。
+    QVERIFY(!FakeMiddleClicks::current);
+    ScrollingPage page;
+    startLongCapture(page);
+    page.scrollTo({0, 1700});
+    // 滚动时鼠标直接操作下面的网页，截图的窗口收不到点击。在别的屏幕上按中键没有作用。
+    FakeMiddleClicks::press({kScreenSize.width() + 10, 200});
+    QVERIFY(scrollToolbar());
+    QVERIFY(pins().isEmpty());
+    if (way == 0) {
+        clickButton(scrollToolbar(), "固定在屏幕");
+    } else if (way == 1) {
+        FakeMiddleClicks::press({300, 200});
+    } else {
+        clickButton(scrollToolbar(), "长截图");
+        QVERIFY(!FakeMiddleClicks::current);
+        QTest::mouseClick(m_overlay, Qt::MiddleButton, {}, {300, 200});
+    }
+    QVERIFY(!FakeMiddleClicks::current);
+    QVERIFY(!scrollToolbar());
+    QCOMPARE(pins().size(), 1);
+    PinnedImage *pin = pins().first();
+    // 长图比屏幕高，缩小到整张都在屏幕里，比例不变。复制出来的仍然是原来的像素。
+    QCOMPARE(pin->geometry(), QRect(kSelection.x(), 0, qRound(500 * 600 / 1150.0), 600));
+    QCOMPARE(difference(copiedPin(pin), page.content(page.visible(kSelection, {}).adjusted(0, 0, 0, 1700))), "");
+}
+
+void CaptureTest::pinCanBeResized_data()
+{
+    QTest::addColumn<QPoint>("from");
+    QTest::addColumn<QPoint>("offset");
+    QTest::addColumn<QRect>("expected");
+    QTest::addColumn<Qt::CursorShape>("cursor");
+    // 贴图是 (300, 200) 处的 200×100。放大到 1.5 倍，拖动的边或角对面的位置不变。
+    const QPoint middle(100, 50);
+    QTest::newRow("左上角") << QPoint(1, 1) << QPoint(-100, -50) << QRect(200, 150, 300, 150) << Qt::SizeFDiagCursor;
+    QTest::newRow("右上角") << QPoint(198, 1) << QPoint(100, -50) << QRect(300, 150, 300, 150) << Qt::SizeBDiagCursor;
+    QTest::newRow("左下角") << QPoint(1, 98) << QPoint(-100, 50) << QRect(200, 200, 300, 150) << Qt::SizeBDiagCursor;
+    QTest::newRow("右下角") << QPoint(198, 98) << QPoint(100, 50) << QRect(300, 200, 300, 150) << Qt::SizeFDiagCursor;
+    QTest::newRow("左边") << QPoint(1, middle.y()) << QPoint(-100, 0) << QRect(200, 175, 300, 150) << Qt::SizeHorCursor;
+    QTest::newRow("右边") << QPoint(198, middle.y()) << QPoint(100, 0) << QRect(300, 175, 300, 150)
+                          << Qt::SizeHorCursor;
+    QTest::newRow("上边") << QPoint(middle.x(), 1) << QPoint(0, -50) << QRect(250, 150, 300, 150) << Qt::SizeVerCursor;
+    QTest::newRow("下边") << QPoint(middle.x(), 98) << QPoint(0, 50) << QRect(250, 200, 300, 150) << Qt::SizeVerCursor;
+}
+
+void CaptureTest::pinCanBeResized()
+{
+    QFETCH(QPoint, from);
+    QFETCH(QPoint, offset);
+    QFETCH(QRect, expected);
+    QFETCH(Qt::CursorShape, cursor);
+    PinnedImage *pin = pinSelection(gradientFrame(), QRect(300, 200, 200, 100));
+    const QImage image = copiedPin(pin);
+    hover(pin, from);
+    QCOMPARE(pin->cursor().shape(), cursor);
+    dragPin(pin, from, offset);
+    QCOMPARE(pin->geometry(), expected);
+    // 画面铺满新的大小。
+    QCOMPARE(shownPin(pin).pixel(0, 0), image.pixel(0, 0));
+    QCOMPARE(shownPin(pin).pixel(599, 299), image.pixel(399, 199));
+    // 只改变显示的大小，图片的像素不变。拖回原来的大小后，显示也和原来一样。
+    QCOMPARE(copiedPin(pin), image);
+    dragPin(pin, from + QPoint(from.x() > 150 ? 100 : 0, from.y() > 75 ? 50 : 0), -offset);
+    QCOMPARE(pin->size(), QSize(200, 100));
+    QCOMPARE(difference(shownPin(pin), image), "");
+}
+
+void CaptureTest::pinSizeIsLimited()
+{
+    PinnedImage *pin = pinSelection(plainFrame(), QRect(300, 200, 200, 100));
+    // 缩到最小时仍然找得到，也拖得动。
+    dragPin(pin, {199, 99}, {-1000, -1000});
+    QCOMPARE(pin->geometry(), QRect(300, 200, 48, 24));
+    dragPin(pin, {24, 12}, {10, 10});
+    QCOMPARE(pin->geometry(), QRect(310, 210, 48, 24));
+    // 再大系统就显示不了了。
+    dragPin(pin, {47, 23}, {100000, 0});
+    QCOMPARE(pin->size(), QSize(8192, 4096));
+
+    // 本来就比最小的还小时，保持原来的大小，也拖得动。
+    PinnedImage *thin = pinSelection(plainFrame(), QRect(100, 100, 200, 10));
+    dragPin(thin, {199, 5}, {-150, 0});
+    QCOMPARE(thin->geometry(), QRect(100, 100, 200, 10));
+    dragPin(thin, {100, 5}, {0, 40});
+    QCOMPARE(thin->geometry(), QRect(100, 140, 200, 10));
+}
+
+void CaptureTest::pinCanBeMoved()
+{
+    PinnedImage *pin = pinSelection(gradientFrame());
+    const QImage image = shownPin(pin);
+    hover(pin, {250, 150});
+    QCOMPARE(pin->cursor().shape(), Qt::ArrowCursor);
+    // 可以移出屏幕一部分，大小和内容不变。
+    dragPin(pin, {250, 150}, {-200, 90});
+    QCOMPARE(pin->geometry(), kSelection.translated(-200, 90));
+    QCOMPARE(difference(shownPin(pin), image), "");
+    // 松开以后，移动鼠标不再拖动它。其他键也不会拖动。
+    hover(pin, {100, 100});
+    QTest::mousePress(pin, Qt::MiddleButton, {}, {250, 150});
+    QTest::mouseEvent(QTest::MouseMove, pin, Qt::MiddleButton, {}, {280, 180});
+    QTest::mouseRelease(pin, Qt::MiddleButton, {}, {280, 180});
+    QCOMPARE(pin->geometry(), kSelection.translated(-200, 90));
+}
+
+void CaptureTest::wheelChangesPinOpacity()
+{
+    PinnedImage *pin = pinSelection(plainFrame());
+    const auto percent = [&] { return qRound(pin->windowOpacity() * 100); };
+    const auto wheel = [&](int pixels, int angle, Qt::ScrollPhase phase) {
+        const QPointF pos = pin->rect().center();
+        QWheelEvent event(pos, pin->mapToGlobal(pos), {0, pixels}, {0, angle}, Qt::NoButton, Qt::NoModifier, phase,
+                          false);
+        QApplication::sendEvent(pin, &event);
+    };
+    QCOMPARE(percent(), 100);
+    // 逐格往下滚，最低停在 10%，再往上滚能回到完全不透明。
+    for (int expected = 95; expected >= 10; expected -= 5) {
+        wheel(0, -120, Qt::NoScrollPhase);
+        QCOMPARE(percent(), expected);
+    }
+    wheel(0, -1200, Qt::NoScrollPhase);
+    QCOMPARE(percent(), 10);
+    QVERIFY(pin->isVisible());
+    wheel(0, 120, Qt::NoScrollPhase);
+    QCOMPARE(percent(), 15);
+    wheel(0, 12000, Qt::NoScrollPhase);
+    QCOMPARE(percent(), 100);
+    // 触摸板按滑动的距离算，松开手指后的惯性不算。
+    wheel(-40, -320, Qt::ScrollUpdate);
+    QCOMPARE(percent(), 80);
+    wheel(-40, -320, Qt::ScrollMomentum);
+    QCOMPARE(percent(), 80);
+}
+
+// 调不透明度时，贴图左上角显示现在的数值，停下几秒后消失。
+void CaptureTest::opacityIsShownWhileScrolling()
+{
+    PinnedImage *pin = pinSelection(plainFrame());
+    const auto wheel = [&](int angle) {
+        const QPointF pos = pin->rect().center();
+        QWheelEvent event(pos, pin->mapToGlobal(pos), {}, {0, angle}, Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase,
+                          false);
+        QApplication::sendEvent(pin, &event);
+    };
+    const auto *label = pin->findChild<QLabel *>("opacity");
+    QVERIFY(label);
+    QVERIFY(!label->isVisible());
+    wheel(-1200);
+    QVERIFY(label->isVisible());
+    QCOMPARE(label->text(), "不透明度：50%");
+    // 贴图很透明时，数值仍然看得清，也不挡住对贴图的操作。
+    wheel(-1200);
+    QCOMPARE(label->text(), "不透明度：10%");
+    QCOMPARE(qRound(pin->windowOpacity() * 100), 10);
+    QCOMPARE(label->window()->windowOpacity(), 1.0);
+    QVERIFY(label->window()->windowFlags().testFlag(Qt::WindowTransparentForInput));
+    const auto inCorner = [&](const QPoint &corner) {
+        return QRect(corner, QSize(12, 12)).contains(onScreen(label).topLeft());
+    };
+    QVERIFY(inCorner(pin->geometry().topLeft()));
+    // 贴图移动时跟着走。左上角在屏幕外时，留在看得见的部分里。
+    dragPin(pin, {250, 150}, {40, 30});
+    QVERIFY(label->isVisible());
+    QVERIFY(inCorner(pin->geometry().topLeft()));
+    dragPin(pin, {250, 150}, {-240, 0});
+    QVERIFY(pin->x() < 0);
+    QVERIFY(inCorner({0, pin->y()}));
+    QTRY_VERIFY_WITH_TIMEOUT(!label->isVisible(), 4000);
+    // 标注时贴图完全不透明，不再显示之前的数值。
+    wheel(120);
+    QVERIFY(label->isVisible());
+    annotatePin(pin);
+    QVERIFY(!label->isVisible());
+}
+
+// 标注时双击不关闭贴图，右键菜单里可以退出标注。
+void CaptureTest::annotatingCanBeLeftFromMenu()
+{
+    PinnedImage *pin = pinSelection(plainFrame());
+    const QImage blank = copiedPin(pin);
+    annotatePin(pin);
+    clickAndType({250, 200}, "文字");
+    choosePinMenu(pin, "退出标注");
+    QVERIFY(!toolbar()->isVisible());
+    QCOMPARE(pin->geometry(), kSelection);
+    QVERIFY(copiedPin(pin) != blank);
+    // 退出以后，双击又能关闭贴图。
+    const QPointer<PinnedImage> closed = pin;
+    QTest::mouseDClick(pin, Qt::LeftButton, {}, pin->rect().center());
+    QTRY_VERIFY(!closed);
+}
+
+void CaptureTest::pinMenuCopiesAndSaves()
+{
+    PinnedImage *pin = pinSelection(gradientFrame());
+    const QImage image = m_overlay->selectedImage();
+    // 不透明度和显示的大小不影响复制和保存的图片。
+    pin->setWindowOpacity(0.5);
+    dragPin(pin, {499, 299}, {-250, -150});
+    QCOMPARE(copiedPin(pin), image);
+
+    QTemporaryDir directory;
+    const QString path = directory.filePath("贴图.png");
+    previousAppRestored = false;
+    QTimer::singleShot(0, this, [&] {
+        auto *dialog = qobject_cast<QFileDialog *>(QApplication::activeModalWidget());
+        dialog->selectFile(path);
+        QMetaObject::invokeMethod(dialog, "accept");
+    });
+    choosePinMenu(pin, "保存图像…");
+    QVERIFY(QTest::qWaitFor([&] { return previousAppRestored; }));
+    QImage saved = QImage(path).convertToFormat(image.format());
+    saved.setDevicePixelRatio(kScale);
+    QCOMPARE(saved, image);
+    QCOMPARE(saved.dotsPerMeterX(), image.dotsPerMeterX());
+    QVERIFY(pin->isVisible());
+}
+
+void CaptureTest::pinCanBeFlippedAndRotated()
+{
+    const QRect selection(300, 200, 200, 101);
+    PinnedImage *pin = pinSelection(gradientFrame(), selection);
+    const QImage image = copiedPin(pin);
+    const int right = image.width() - 1;
+    const int bottom = image.height() - 1;
+    // 每个像素都要到它该去的地方，图片的缩放比例、DPI 和色彩空间不变。
+    const auto matches = [&](const std::function<QPoint(int x, int y)> &source) {
+        const QImage result = copiedPin(pin);
+        if (result.devicePixelRatio() != kScale || result.dotsPerMeterX() != image.dotsPerMeterX()
+            || result.colorSpace() != image.colorSpace() || !difference(shownPin(pin), result).isEmpty())
+            return false;
+        for (int y = 0; y < result.height(); ++y) {
+            for (int x = 0; x < result.width(); ++x) {
+                if (result.pixel(x, y) != image.pixel(source(x, y)))
+                    return false;
+            }
+        }
+        return true;
+    };
+
+    choosePinMenu(pin, "水平翻转");
+    QCOMPARE(pin->geometry(), selection);
+    QVERIFY(matches([&](int x, int y) { return QPoint(right - x, y); }));
+    choosePinMenu(pin, "水平翻转");
+    choosePinMenu(pin, "垂直翻转");
+    QVERIFY(matches([&](int x, int y) { return QPoint(x, bottom - y); }));
+    choosePinMenu(pin, "垂直翻转");
+
+    // 绕中心旋转，宽和高互换。
+    const QRect turned(349, 151, 101, 200);
+    choosePinMenu(pin, "左旋 90°");
+    QCOMPARE(pin->geometry(), turned);
+    QVERIFY(matches([&](int x, int y) { return QPoint(right - y, x); }));
+    choosePinMenu(pin, "右旋 90°");
+    QCOMPARE(pin->geometry(), selection);
+    QCOMPARE(copiedPin(pin), image);
+    choosePinMenu(pin, "右旋 90°");
+    QCOMPARE(pin->geometry(), turned);
+    QVERIFY(matches([&](int x, int y) { return QPoint(y, bottom - x); }));
+    // 一直往一个方向转，转满一圈后回到原样。
+    for (int i = 0; i < 3; ++i)
+        choosePinMenu(pin, "右旋 90°");
+    QCOMPARE(pin->geometry(), selection);
+    QCOMPARE(copiedPin(pin), image);
+}
+
+void CaptureTest::doubleClickClosesPin()
+{
+    PinnedImage *first = pinSelection(plainFrame());
+    PinnedImage *second = pinSelection(plainFrame(), QRect(10, 10, 80, 60));
+    // 双击右键、中键不关闭。
+    QTest::mouseDClick(first, Qt::RightButton, {}, {200, 100});
+    QVERIFY(first->isVisible());
+    QTest::mouseClick(first, Qt::LeftButton, {}, {200, 100});
+    QVERIFY(first->isVisible());
+    doubleClick(first, {200, 100});
+    QVERIFY(QTest::qWaitFor([&] { return pins().size() == 1; }));
+    QCOMPARE(pins().first(), second);
+}
+
+// 贴图和截图用同一套标注工具，在同样的地方画出来的结果一样。
+void CaptureTest::pinCanBeAnnotated()
+{
+    QFETCH(int, tool);
+    QFETCH(int, variant);
+    const ToolSpec &spec = toolSpecs()[tool];
+    const auto open = [&] {
+        QVERIFY2(openTool(spec), "工具栏里打不开这个工具");
+        variantButtons()[variant]->click();
+    };
+    const auto annotate = [&] { draw(spec, {200, 200}, {420, 260}); };
+    openWithSelection(gradientFrame());
+    const QImage blank = exported();
+    open();
+    annotate();
+    const QImage expected = exported();
+
+    PinnedImage *pin = pinSelection(gradientFrame());
+    pin->setWindowOpacity(0.3);
+    annotatePin(pin);
+    // 标注时贴图留在原处，完全不透明，工具栏在它下方。
+    const QRect pixels(kSelection.topLeft() * kScale, kSelection.size() * kScale);
+    QCOMPARE(difference(shown().copy(pixels), gradientFrame().image.copy(pixels)), "");
+    QCOMPARE(qRound(pin->windowOpacity() * 100), 100);
+    QVERIFY(onScreen(toolbar()).top() > kSelection.bottom());
+    QVERIFY(pin->rect().contains(toolbar()->geometry()));
+    open();
+    QVERIFY(pin->rect().contains(propertyBar()->geometry()));
+    QVERIFY2(repaintsEverythingChangedBy(annotate), "有残影");
+
+    keyboardReleased = false;
+    clickButton(toolbar(), "退出标注");
+    QVERIFY(!toolbar()->isVisible());
+    QVERIFY(keyboardReleased);
+    QCOMPARE(pin->geometry(), kSelection);
+    QVERIFY(pin->mask().isEmpty());
+    QCOMPARE(qRound(pin->windowOpacity() * 100), 30);
+    const QImage annotated = copiedPin(pin);
+    QVERIFY(looksSame(shownPin(pin), annotated));
+    QCOMPARE(annotated.dotsPerMeterX(), blank.dotsPerMeterX());
+    // 马赛克的方格从各自的左上角铺起，颜色也是随机取的，只比较遮住的范围。
+    if (spec.tool == Tool::Mosaic) {
+        const QRect covered(QPoint(100, 120) * kScale, QSize(220, 60) * kScale);
+        for (const QPoint &pixel : changedPixels(blank, annotated))
+            QVERIFY(covered.contains(pixel));
+        QVERIFY(changedPixels(blank, annotated).size() > covered.width() * covered.height() * 9 / 10);
+    } else {
+        QVERIFY(looksSame(annotated, expected));
+    }
+}
+
+// 再次打开标注时，之前画的还能选中、修改和删除。
+void CaptureTest::pinAnnotationsCanBeEditedAgain()
+{
+    PinnedImage *pin = pinSelection(plainFrame());
+    const QImage blank = copiedPin(pin);
+    annotatePin(pin);
+    openShape(Tool::Rectangle, kFilled);
+    draw(toolSpec(Tool::Rectangle), {200, 200}, {300, 260});
+    QTest::keyClick(m_view, Qt::Key_Escape);
+    QVERIFY(copiedPin(pin) != blank);
+
+    // 不在标注时，画好的标注是图片的一部分，按住它拖动的是整张贴图。标注留在原来的内容上。
+    hover(pin, {150, 150});
+    QCOMPARE(pin->cursor().shape(), Qt::ArrowCursor);
+    const QImage drawn = copiedPin(pin);
+    dragPin(pin, {150, 150}, {40, 30});
+    QCOMPARE(pin->geometry(), kSelection.translated(40, 30));
+    QCOMPARE(copiedPin(pin), drawn);
+    annotatePin(pin);
+    clickView({290, 260});
+    QTest::keyClick(m_view, Qt::Key_Backspace);
+    QTest::keyClick(m_view, Qt::Key_Return);
+    QCOMPARE(difference(copiedPin(pin), blank), "");
+
+    // 写了一半的文字，完成时保留下来。
+    annotatePin(pin);
+    clickAndType({250, 200}, "文字");
+    clickButton(toolbar(), "退出标注");
+    QVERIFY(copiedPin(pin) != blank);
+}
+
+// 缩放过的贴图，标注画在鼠标的位置，粗细和屏幕上看到的一样，图片保持原来的像素。
+void CaptureTest::resizedPinCanBeAnnotated()
+{
+    PinnedImage *pin = pinSelection(plainFrame(), QRect(100, 100, 400, 201));
+    dragPin(pin, {399, 100}, {-200, 0});
+    QCOMPARE(pin->size(), QSize(200, 101));
+    const QRect place = pin->geometry();
+    const QImage before = copiedPin(pin);
+
+    annotatePin(pin);
+    openShape(Tool::Rectangle, kFilled);
+    draw(toolSpec(Tool::Rectangle), place.topLeft() + QPoint(100, 40), place.topLeft() + QPoint(150, 80));
+    QTest::keyClick(m_view, Qt::Key_Escape);
+    const QImage after = copiedPin(pin);
+    QCOMPARE(after.size(), QSize(800, 402));
+    QCOMPARE(after.devicePixelRatio(), kScale);
+    QCOMPARE(pin->geometry(), place);
+    QRect changed;
+    for (const QPoint &pixel : changedPixels(before, after))
+        changed |= QRect(pixel, QSize(1, 1));
+    // 显示的 1 个逻辑像素对应图片的 4 个像素。
+    const QRect expected(400, 160, 200, 160);
+    QVERIFY(expected.adjusted(-4, -4, 4, 4).contains(changed));
+    QVERIFY(changed.contains(expected.adjusted(4, 4, -4, -4)));
+
+    // 缩得很小时，噪点色块仍然能完整遮住内容。选了工具后，从图片的边上也能开始画。
+    dragPin(pin, {199, 100}, {-1000, -1000});
+    const QRect smallest = pin->geometry();
+    const QImage uncovered = copiedPin(pin);
+    annotatePin(pin);
+    QVERIFY(openTool(toolSpec(Tool::Mosaic)));
+    variantButtons()[1]->click();
+    draw(toolSpec(Tool::Mosaic), smallest.topLeft(), smallest.bottomRight() + QPoint(5, 5));
+    QTest::keyClick(m_view, Qt::Key_Escape);
+    QCOMPARE(pin->geometry(), smallest);
+    const QImage covered = copiedPin(pin);
+    QCOMPARE(changedPixels(uncovered, covered).size(), covered.width() * covered.height());
+}
+
+// 按住 Shift 拖动边或角时，宽和高可以分开改变。
+void CaptureTest::pinCanBeStretched()
+{
+    const QRect original(300, 200, 200, 100);
+    PinnedImage *pin = pinSelection(gradientFrame(), original);
+    const QImage image = copiedPin(pin);
+    dragPin(pin, {199, 50}, {100, 40}, Qt::ShiftModifier);
+    QCOMPARE(pin->geometry(), QRect(300, 200, 300, 100));
+    dragPin(pin, {1, 1}, {-20, -60}, Qt::ShiftModifier);
+    QCOMPARE(pin->geometry(), QRect(280, 140, 320, 160));
+    // 复制的图片和看到的形状一样。宽和高放大的倍数相同，所以还是原来的像素。
+    const QImage stretched = copiedPin(pin);
+    QCOMPARE(stretched.size(), QSize(400, 200));
+    dragPin(pin, {160, 159}, {0, -80}, Qt::ShiftModifier);
+    QCOMPARE(pin->geometry(), QRect(280, 140, 320, 80));
+    const QImage flat = copiedPin(pin);
+    QCOMPARE(flat.size(), QSize(640, 160));
+    QCOMPARE(flat.devicePixelRatio(), kScale);
+    QCOMPARE(flat.dotsPerMeterX(), image.dotsPerMeterX());
+    QCOMPARE(flat.colorSpace(), image.colorSpace());
+
+    // 不按 Shift 时保持现在的长宽比。
+    dragPin(pin, {319, 79}, {-160, -40});
+    QCOMPARE(pin->geometry(), QRect(280, 140, 160, 40));
+    QCOMPARE(copiedPin(pin), flat);
+    // 拖动途中松开 Shift，从按下时的形状按比例变化。
+    const QPoint corner = pin->mapToGlobal(QPoint(159, 39));
+    const auto moveTo = [&](const QPoint &offset, Qt::KeyboardModifiers modifiers) {
+        QTest::mouseEvent(QTest::MouseMove, pin, Qt::LeftButton, modifiers, pin->mapFromGlobal(corner + offset));
+    };
+    QTest::mousePress(pin, Qt::LeftButton, Qt::ShiftModifier, {159, 39});
+    moveTo({10, 60}, Qt::ShiftModifier);
+    QCOMPARE(pin->size(), QSize(170, 100));
+    moveTo({160, 0}, {});
+    QCOMPARE(pin->size(), QSize(320, 80));
+    QTest::mouseRelease(pin, Qt::LeftButton, {}, pin->mapFromGlobal(corner + QPoint(160, 0)));
+    QCOMPARE(copiedPin(pin), flat);
+
+    // 拉回原来的形状，像素也和原来一样。
+    dragPin(pin, {319, 79}, {-120, 20}, Qt::ShiftModifier);
+    QCOMPARE(pin->size(), original.size());
+    QCOMPARE(difference(copiedPin(pin), image), "");
+    // 和按比例缩放时一样，不会小到找不到。
+    dragPin(pin, {199, 50}, {-1000, 0}, Qt::ShiftModifier);
+    QCOMPARE(pin->size(), QSize(24, 100));
+    dragPin(pin, {12, 99}, {0, 100000}, Qt::ShiftModifier);
+    QCOMPARE(pin->size(), QSize(24, 8192));
+}
+
+// 翻转、旋转和改变大小时，标注跟着图片变，之后仍然可以选中、移动和删除。
+void CaptureTest::pinAnnotationsFollowTransforms()
+{
+    QFETCH(int, tool);
+    QFETCH(int, variant);
+    const ToolSpec &spec = toolSpecs()[tool];
+    const QPoint from(200, 200);
+    const QPoint to(420, 260);
+    // 一定在标注上、又不在手柄上的一点：图形的边缘，线条的中点，第一个字。
+    const bool ellipse = spec.tool == Tool::Ellipse || (spec.tool == Tool::Spotlight && variant == 1);
+    const QPoint onItem = ellipse ? QPoint(232, 251)
+        : isShape(spec.tool)      ? QPoint(250, 200)
+        : spec.tool == Tool::Text ? QPoint(216, 216)
+                                  : (from + to) / 2;
+    PinnedImage *pin = pinSelection(spec.tool == Tool::Mosaic ? gradientFrame() : plainFrame());
+    QImage blank = copiedPin(pin);
+    annotatePin(pin);
+    QVERIFY(openTool(spec));
+    variantButtons()[variant]->click();
+    draw(spec, from, to);
+    clickButton(toolbar(), "退出标注");
+
+    // 每一步之后，标注上的那一点换算到贴图里的新位置。
+    QPointF point = onItem - kSelection.topLeft();
+    const auto check = [&](const QImage &expected, bool roughly = false) {
+        const auto same = roughly ? looksAlike : [](const QImage &a, const QImage &b) { return looksSame(a, b); };
+        QVERIFY(same(copiedPin(pin), expected));
+        const QSize shownSize = pin->size() * kScale;
+        QVERIFY(looksAlike(shownPin(pin), expected.scaled(shownSize, Qt::IgnoreAspectRatio, Qt::SmoothTransformation)));
+        const QPoint place = pin->geometry().topLeft() + point.toPoint();
+        annotatePin(pin);
+        // 再按一次方向相反的拖动，标注回到原处。
+        for (const QPoint &offset : {QPoint(30, 10), QPoint(-30, -10)}) {
+            const QPoint start = offset.x() > 0 ? place : place + QPoint(30, 10);
+            const QImage before = copiedPin(pin);
+            hover(m_view, m_view->mapFromGlobal(start));
+            QCOMPARE(m_view->cursor().shape(), Qt::SizeAllCursor);
+            drag(m_view, m_view->mapFromGlobal(start), m_view->mapFromGlobal(start + offset));
+            QVERIFY(copiedPin(pin) != before);
+        }
+        clickButton(toolbar(), "退出标注");
+        QVERIFY(same(copiedPin(pin), expected));
+    };
+    QImage image = copiedPin(pin);
+    choosePinMenu(pin, "水平翻转");
+    image = image.flipped(Qt::Horizontal);
+    point.setX(pin->width() - point.x());
+    check(image);
+    choosePinMenu(pin, "右旋 90°");
+    image = image.transformed(QTransform().rotate(90));
+    point = QPointF(pin->width() - point.y(), point.x());
+    check(image);
+    choosePinMenu(pin, "垂直翻转");
+    image = image.flipped(Qt::Vertical);
+    point.setY(pin->height() - point.y());
+    check(image);
+    // 放大到 1.2 倍，图片的像素不变。
+    QCOMPARE(pin->size(), QSize(300, 500));
+    dragPin(pin, {299, 499}, {60, 100});
+    QCOMPARE(pin->size(), QSize(360, 600));
+    point *= 1.2;
+    // 改变过大小的文字，可能整体偏一个像素。
+    const bool isText = spec.tool == Tool::Text;
+    check(image, isText);
+    // 压扁一半，复制的图片也跟着变。拉回来以后和原来一样。
+    dragPin(pin, {180, 599}, {0, -300}, Qt::ShiftModifier);
+    point.ry() /= 2;
+    check(image.scaled(720, 600, Qt::IgnoreAspectRatio, Qt::SmoothTransformation), true);
+    dragPin(pin, {180, 299}, {0, 300}, Qt::ShiftModifier);
+    point.ry() *= 2;
+    check(image, isText);
+
+    // 删掉以后只剩原来的图片。
+    const QRect place = pin->geometry();
+    annotatePin(pin);
+    clickView(place.topLeft() + point.toPoint());
+    QTest::keyClick(m_view, Qt::Key_Backspace);
+    QTest::keyClick(m_view, Qt::Key_Escape);
+    blank = blank.flipped(Qt::Horizontal).transformed(QTransform().rotate(90)).flipped(Qt::Vertical);
+    QCOMPARE(difference(copiedPin(pin), blank), "");
+}
+
+// 涂抹的马赛克跟着图片变，不会露出遮住的内容，也不会换颜色。
+void CaptureTest::brushedMosaicFollowsTransforms()
+{
+    PinnedImage *pin = pinSelection(gradientFrame());
+    annotatePin(pin);
+    QVERIFY(openTool(toolSpec(Tool::Mosaic)));
+    variantButtons().last()->click();
+    draw(toolSpec(Tool::Mosaic), {200, 200}, {420, 260});
+    clickButton(toolbar(), "退出标注");
+    const QImage image = copiedPin(pin);
+    choosePinMenu(pin, "左旋 90°");
+    choosePinMenu(pin, "左旋 90°");
+    const QImage turned = copiedPin(pin);
+    // 只有笔迹的边缘差一个像素。
+    QVERIFY(changedPixels(turned, image.transformed(QTransform().rotate(180))).size() < 2000);
+}
+
+// 贴图转过、翻转过以后，仍然可以在原处改文字。
+void CaptureTest::turnedTextCanBeEdited()
+{
+    PinnedImage *pin = pinSelection(plainFrame());
+    annotatePin(pin);
+    clickAndType({200, 200}, "甲乙丙丁");
+    const QRect box = onScreen(textEditor()).translated(-kSelection.topLeft());
+    clickButton(toolbar(), "退出标注");
+    const QImage before = copiedPin(pin);
+    choosePinMenu(pin, "右旋 90°");
+    choosePinMenu(pin, "水平翻转");
+
+    // 输入框正好盖住转过以后的文字。
+    const QRect turned(box.y(), box.x(), box.height(), box.width());
+    const QPoint origin = pin->geometry().topLeft();
+    annotatePin(pin);
+    const QPoint start = origin + turned.topLeft();
+    const QPoint middle(start.x() + turned.width() / 2, start.y());
+    clickView(middle + QPoint(0, 10));
+    clickView(middle + QPoint(0, 10));
+    QVERIFY(textEditor());
+    QCOMPARE(onScreen(textEditor()), turned.translated(origin));
+    // 文字从上往下排，点最上面，光标到开头。
+    QTest::mouseClick(textEditor()->viewport(), Qt::LeftButton, {}, {turned.width() / 2, 1});
+    QCOMPARE(textEditor()->textCursor().position(), 0);
+    const QRectF top = QGuiApplication::inputMethod()->cursorRectangle();
+    QVERIFY(top.width() > top.height());
+    QTest::mouseClick(textEditor()->viewport(), Qt::LeftButton, {}, {turned.width() / 2, turned.height() - 1});
+    QCOMPARE(textEditor()->textCursor().position(), 4);
+    // 输入法选字的窗口跟着光标走。
+    QVERIFY(QGuiApplication::inputMethod()->cursorRectangle().top() > top.top() + 40);
+
+    // 光标和选中的范围画在文字上。
+    const auto painted = [&] { return textEditor()->grab().toImage(); };
+    const QImage atEnd = painted();
+    QInputMethodEvent composing("戊己", {{QInputMethodEvent::Cursor, 1, 1, {}}});
+    QApplication::sendEvent(QApplication::focusWidget(), &composing);
+    QVERIFY(painted() != atEnd);
+    typeText("");
+    QTest::keyClick(textEditor(), Qt::Key_Home);
+    const QImage atStart = painted();
+    QVERIFY(atStart != atEnd);
+    QTest::keySequence(textEditor(), QKeySequence::SelectAll);
+    QVERIFY(changedPixels(atStart, painted()).size() > atStart.width() * atStart.height() / 3);
+    // 换成同样的字，结果和直接翻转一样。
+    typeText("甲乙丙丁");
+    QTest::keyClick(textEditor(), Qt::Key_Escape);
+    clickButton(toolbar(), "退出标注");
+    QVERIFY(looksSame(copiedPin(pin), before.transformed(QTransform().rotate(90)).flipped(Qt::Horizontal)));
+}
+
+// 标注时只多了工具栏，图片和工具栏以外的地方仍然可以操作下面的程序。
+void CaptureTest::pinLeavesDesktopUsableWhileAnnotating()
+{
+    PinnedImage *pin = pinSelection(gradientFrame(), QRect(300, 200, 200, 100));
+    annotatePin(pin);
+    QVERIFY(openTool(toolSpec(Tool::Arrow)));
+    const auto covers = [&](const QPoint &pos) { return pin->mask().contains(pin->mapFromGlobal(pos)); };
+    QVERIFY(covers({301, 201}));
+    QVERIFY(covers(onScreen(toolbar()).center()));
+    QVERIFY(covers(onScreen(propertyBar()).center()));
+    for (const QPoint &outside :
+         {QPoint(290, 250), QPoint(510, 250), QPoint(400, 190), onScreen(toolbar()).topLeft() - QPoint(0, 3)})
+        QVERIFY(!covers(outside));
+    // 指针移到外面时，由下面的程序决定样子。
+    hover(pin, pin->mapFromGlobal(QPoint(400, 250)));
+    const QCursor drawing = pin->cursor();
+    cursorRefreshes = 0;
+    hover(pin, pin->mapFromGlobal(onScreen(toolbar()).topLeft() - QPoint(0, 3)));
+    QCOMPARE(pin->cursor(), drawing);
+    QCOMPARE(cursorRefreshes, 0);
+
+    // 下方放不下时，工具栏放到上方。
+    PinnedImage *low = pinSelection(plainFrame(), QRect(300, 400, 200, 100));
+    dragPin(low, {100, 50}, {0, low->screen()->availableGeometry().bottom() - 510});
+    const QRect place = low->geometry();
+    annotatePin(low);
+    QVERIFY(onScreen(toolbar()).bottom() < place.top());
+    // 图片大半在屏幕外时，工具栏仍然完整地留在屏幕里。
+    QTest::keyClick(low, Qt::Key_Escape);
+    dragPin(low, {100, 50}, {-450, 0});
+    annotatePin(low);
+    QVERIFY(low->screen()->geometry().contains(onScreen(toolbar())));
+}
+
+// 没有选工具时，标注途中也能移动、缩放、翻转贴图，工具栏跟着它。
+void CaptureTest::pinCanBeAdjustedWhileAnnotating()
+{
+    PinnedImage *pin = pinSelection(plainFrame(), QRect(300, 200, 200, 100));
+    annotatePin(pin);
+    openShape(Tool::Rectangle, kFilled);
+    draw(toolSpec(Tool::Rectangle), {320, 220}, {360, 240});
+    const QImage drawn = copiedPin(pin);
+    // 滚轮调的是工具的粗细，和截图时一样，不改变不透明度。
+    const auto wheel = [&] {
+        const QPointF pos = pin->mapFromGlobal(QPointF(400, 250));
+        QWheelEvent event(pos, pin->mapToGlobal(pos), {}, {0, -QWheelEvent::DefaultDeltasPerStep}, Qt::NoButton,
+                          Qt::NoModifier, Qt::NoScrollPhase, false);
+        QApplication::sendEvent(pin, &event);
+    };
+    variantButtons()[kOutlined]->click();
+    wheel();
+    QCOMPARE(propertyBar()->findChild<QSlider *>()->value(), 3);
+    variantButtons()[kFilled]->click();
+    closeTool();
+    const QRect bar = onScreen(toolbar());
+    const auto dragOnScreen = [&](const QPoint &from, const QPoint &offset) {
+        dragPin(pin, pin->mapFromGlobal(from), offset);
+    };
+    dragOnScreen({450, 250}, {-60, -40});
+    QCOMPARE(onScreen(toolbar()), bar.translated(-60, -40));
+    QCOMPARE(copiedPin(pin), drawn);
+    // 右下角现在是 (440, 260)。
+    hover(pin, pin->mapFromGlobal(QPoint(438, 258)));
+    QCOMPARE(pin->cursor().shape(), Qt::SizeFDiagCursor);
+    dragOnScreen({438, 258}, {200, 100});
+    QCOMPARE(onScreen(toolbar()), bar.translated(140, 60));
+    QVERIFY(looksSame(copiedPin(pin), drawn));
+    // 没有选工具时滚轮也不改变不透明度，双击也不会关掉画了一半的贴图。
+    wheel();
+    QCOMPARE(pin->windowOpacity(), 1.0);
+    doubleClick(pin, pin->mapFromGlobal(QPoint(600, 300)));
+    QVERIFY(pin->isVisible());
+    choosePinMenu(pin, "水平翻转");
+    QVERIFY(toolbar()->isVisible());
+    QVERIFY(looksSame(copiedPin(pin), drawn.flipped(Qt::Horizontal)));
+    // 标注现在在 (560..., 200...)，放大了一倍，点它的中间可以选中。
+    clickView({580, 220});
+    QTest::keyClick(pin, Qt::Key_Backspace);
+    QTest::keyClick(pin, Qt::Key_Escape);
+    QCOMPARE(pin->geometry(), QRect(240, 160, 400, 200));
+    QImage blank = drawn;
+    blank.fill(Qt::white);
+    QCOMPARE(difference(copiedPin(pin), blank), "");
+
+    // 正在输入文字时旋转，输入框跟着文字转，还可以接着输入。
+    annotatePin(pin);
+    clickAndType({260, 180}, "文");
+    const QRect before = onScreen(textEditor()).translated(-240, -160);
+    choosePinMenu(pin, "右旋 90°");
+    QVERIFY(textEditor());
+    const QRect turned(200 - before.y() - before.height(), before.x(), before.height(), before.width());
+    QCOMPARE(onScreen(textEditor()), turned.translated(340, 60));
+    QCOMPARE(pin->mask().contains(textEditor()->geometry()), true);
+    pin->activateWindow();
+    typeText("字");
+    QCOMPARE(textEditor()->toPlainText(), "文字");
+}
+
+// 标注超出图片时，露在外面的手柄仍然能拖动。
+void CaptureTest::handlesOutsidePinStayReachable()
+{
+    PinnedImage *pin = pinSelection(plainFrame(), QRect(300, 200, 200, 100));
+    annotatePin(pin);
+    openShape(Tool::Rectangle, kOutlined);
+    draw(toolSpec(Tool::Rectangle), {320, 220}, {560, 180});
+    const auto covers = [&](const QPoint &pos) { return pin->mask().contains(pin->mapFromGlobal(pos)); };
+    QVERIFY(covers({560, 180}));
+    // 角的外侧用来旋转。
+    QVERIFY(covers({568, 172}));
+    QVERIFY(!covers({530, 195}));
+    hover(pin, pin->mapFromGlobal(QPoint(560, 180)));
+    QCOMPARE(pin->cursor().shape(), Qt::SizeBDiagCursor);
+    drag(pin, pin->mapFromGlobal(QPoint(560, 180)), pin->mapFromGlobal(QPoint(480, 280)));
+    // 拖回来以后，外面不再占用。
+    QVERIFY(!covers({560, 180}));
 }
 
 void CaptureTest::copyAndSave()

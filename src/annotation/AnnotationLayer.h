@@ -3,6 +3,7 @@
 #include "annotation/Annotation.h"
 
 #include <QPointF>
+#include <QRegion>
 
 #include <memory>
 #include <optional>
@@ -14,7 +15,7 @@ class MosaicStroke;
 class TextAnnotation;
 
 // 一块屏幕上的全部标注，以及画新标注、选中、拖动和删除的过程。与界面控件无关。
-// 修改标注的函数返回需要重绘的范围。
+// 修改标注的函数返回需要重绘的范围。参数和返回值的坐标都是现在画面的逻辑像素。
 class AnnotationLayer {
 public:
     // pos 处可以拖动的手柄。只有选中的标注有手柄。
@@ -64,6 +65,10 @@ public:
     void clear();
     // 截图画面的左上角变了，全部标注跟着移动，留在原来的内容上。
     void translate(const QPointF &offset);
+    // 画面翻转、旋转或缩放了，全部标注跟着变。
+    void transform(const QTransform &change);
+    // 选中标注的骨架和手柄可以按住的范围，没有选中时为空。
+    QRegion handleArea() const;
 
     // 在 area 里画遮罩，聚光灯的范围除外。没有聚光灯时什么也不画。
     // dimming 是遮罩的深浅，见 kMaxDimming。遮罩只压暗截图，要在 paint() 之前画。

@@ -1,8 +1,67 @@
 #include "platform/Windowing.h"
 
+#include "platform/macos/WindowLevels.h"
+
 #include <QWidget>
 
 #import <AppKit/AppKit.h>
+#import <objc/runtime.h>
+
+// CoreGraphics 里没有公开的函数，很多程序用它在后台显示自己的指针。
+extern "C" int CGSMainConnectionID();
+extern "C" CGError CGSSetConnectionProperty(int connection, int target, CFStringRef key, CFTypeRef value);
+
+// 本程序不在前台时，AppKit 不换鼠标指针。它在鼠标移进 view、在里面移动，或者 Qt 换了指针时，把 Qt 的指针交给系统。
+@interface StasisCursorKeeper : NSObject
+- (instancetype)initWithView:(NSView *)view;
+@end
+
+@implementation StasisCursorKeeper {
+    __weak NSView *_view;
+}
+
+- (instancetype)initWithView:(NSView *)view
+{
+    self = [super init];
+    _view = view;
+    // cursor 是 Qt 的 QNSView 的属性。
+    [view addObserver:self forKeyPath:@"cursor" options:0 context:nil];
+    const NSTrackingAreaOptions options =
+        NSTrackingMouseEnteredAndExited | NSTrackingMouseMoved | NSTrackingActiveAlways | NSTrackingInVisibleRect;
+    [view addTrackingArea:[[NSTrackingArea alloc] initWithRect:NSZeroRect options:options owner:self userInfo:nil]];
+    return self;
+}
+
+- (void)showCursor
+{
+    // 工具栏旁边透明的地方属于下面的程序，由它决定指针。
+    if ([NSWindow windowNumberAtPoint:NSEvent.mouseLocation belowWindowWithWindowNumber:0] == _view.window.windowNumber)
+        [static_cast<NSCursor *>([_view valueForKey:@"cursor"]) set];
+}
+
+- (void)mouseEntered:(NSEvent *)event
+{
+    [self showCursor];
+}
+
+- (void)mouseMoved:(NSEvent *)event
+{
+    [self showCursor];
+}
+
+- (void)mouseExited:(NSEvent *)event
+{
+}
+
+- (void)observeValueForKeyPath:(NSString *)keyPath
+                      ofObject:(id)object
+                        change:(NSDictionary *)change
+                       context:(void *)context
+{
+    [self showCursor];
+}
+
+@end
 
 namespace stasis::platform {
 
@@ -31,6 +90,38 @@ void prepareOverlayWindow(QWidget *window)
     // 接收鼠标的窗口默认值也是 NO，但明确设置过，系统才把整个窗口范围内的点击都交给它。
     // 否则鼠标顶到屏幕最上沿时，点击会穿过 Qt 的窗口，落到下面的菜单栏上。
     nsWindow.ignoresMouseEvents = window->windowFlags().testFlag(Qt::WindowTransparentForInput);
+}
+
+void preparePinnedWindow(QWidget *window)
+{
+    NSWindow *nsWindow = nativeWindow(window);
+    nsWindow.level = kPinnedLevel;
+    nsWindow.collectionBehavior = NSWindowCollectionBehaviorCanJoinAllSpaces
+        | NSWindowCollectionBehaviorFullScreenAuxiliary | NSWindowCollectionBehaviorIgnoresCycle;
+    nsWindow.animationBehavior = NSWindowAnimationBehaviorNone;
+    // Qt::Tool 窗口默认在本程序不在前台时隐藏。
+    nsWindow.hidesOnDeactivate = NO;
+    // 贴图自己处理边和角的拖动，不让系统同时缩放窗口。
+    nsWindow.styleMask = (nsWindow.styleMask & ~NSWindowStyleMaskResizable) | NSWindowStyleMaskNonactivatingPanel;
+    // 窗口创建以后才加上 NonactivatingPanel 时，系统不会更新“点击时不激活程序”的标记，只能用这个没有公开的方法设置。
+    const SEL preventActivation = NSSelectorFromString(@"_setPreventsActivation:");
+    if ([nsWindow respondsToSelector:preventActivation])
+        reinterpret_cast<void (*)(id, SEL, BOOL)>([nsWindow methodForSelector:preventActivation])(
+            nsWindow, preventActivation, YES);
+
+    static const char kCursorKeeper = 0;
+    NSView *view = nsWindow.contentView;
+    if (objc_getAssociatedObject(view, &kCursorKeeper))
+        return;
+    CGSSetConnectionProperty(CGSMainConnectionID(), CGSMainConnectionID(), CFSTR("SetsCursorInBackground"),
+                             kCFBooleanTrue);
+    objc_setAssociatedObject(view, &kCursorKeeper, [[StasisCursorKeeper alloc] initWithView:view],
+                             OBJC_ASSOCIATION_RETAIN);
+}
+
+void releaseKeyboard(QWidget *window)
+{
+    [nativeWindow(window) resignKeyWindow];
 }
 
 void preparePopupWindow(QWidget *popup)

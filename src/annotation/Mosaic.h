@@ -8,9 +8,13 @@
 #include <QImage>
 #include <QRandomGenerator>
 
+#include <memory>
+#include <utility>
+
 namespace stasis::annotation {
 
 // 同一块屏幕上的矩形和笔迹共用纹理。纹理固定在画布上，画笔只决定露出哪一部分。
+// 贴图翻转、旋转或缩放后换成新的，已有的马赛克继续用原来的，颜色不变。
 class MosaicTextures {
 public:
     // Style::variant 的取值。
@@ -41,9 +45,9 @@ private:
 
 class MosaicRectangle : public RectangleAnnotation {
 public:
-    MosaicRectangle(const Style &style, const QPointF &start, const MosaicTextures &textures)
+    MosaicRectangle(const Style &style, const QPointF &start, std::shared_ptr<const MosaicTextures> textures)
         : RectangleAnnotation(style, start)
-        , m_textures(textures)
+        , m_textures(std::move(textures))
     {
     }
 
@@ -53,16 +57,16 @@ protected:
     QPainterPath area() const override { return outerArea(); }
 
 private:
-    const MosaicTextures &m_textures;
+    std::shared_ptr<const MosaicTextures> m_textures;
 };
 
 // 一次按下到松开是一笔。保留路径和当时的样式，不参与选中和编辑。
 class MosaicStroke : public Paintable {
 public:
-    MosaicStroke(const Style &style, const QPointF &start, const MosaicTextures &textures)
+    MosaicStroke(const Style &style, const QPointF &start, std::shared_ptr<const MosaicTextures> textures)
         : m_style(style)
         , m_parts{{QPainterPath(start), {}}}
-        , m_textures(textures)
+        , m_textures(std::move(textures))
     {
     }
 
@@ -80,7 +84,7 @@ private:
 
     Style m_style;
     QList<Part> m_parts;
-    const MosaicTextures &m_textures;
+    std::shared_ptr<const MosaicTextures> m_textures;
 };
 
 } // namespace stasis::annotation
