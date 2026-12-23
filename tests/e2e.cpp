@@ -848,12 +848,12 @@ private slots:
     void qrLinkCanBeOpened_data();
     void qrLinkCanBeOpened();
     void longQrContentCanBeScrolled();
-    void qrContentIsReadableInDarkMode();
     void qrContentStandsOutFromButtons();
     void qrMarkerLeavesSelectionUsable();
     void qrMarkersHideWhileAnnotating();
     void toolbarCoversQrMarker();
     void qrMarkersFollowLongCapture();
+    void panelsLookTheSameInDarkMode();
     void ownRulesCoverText();
     void ownRulesCanBeDeleted();
     void wrongRuleIsExplained_data();
@@ -9726,33 +9726,6 @@ void CaptureTest::longQrContentCanBeScrolled()
     QCOMPARE(QGuiApplication::clipboard()->text(), text);
 }
 
-// 面板的底色总是浅的，系统是深色外观时文字也要看得清。
-void CaptureTest::qrContentIsReadableInDarkMode()
-{
-    const auto restore = qScopeGuard([before = QApplication::palette()] { QApplication::setPalette(before); });
-    QPalette palette = QApplication::palette();
-    for (const auto role : {QPalette::WindowText, QPalette::Text, QPalette::ButtonText})
-        palette.setColor(role, Qt::white);
-    QApplication::setPalette(palette);
-    openWithSelection(qrFrame({{{300, 200}, "https://example.com"}}));
-    QVERIFY(openQrCard({300, 200}));
-    const auto hasDarkText = [this](const QWidget *widget, const QRect &area) {
-        const QImage image = m_overlay->grab(QRect(widget->mapTo(m_overlay, area.topLeft()), area.size())).toImage();
-        for (int y = 0; y < image.height(); ++y) {
-            for (int x = 0; x < image.width(); ++x) {
-                if (qGray(image.pixel(x, y)) < 80)
-                    return true;
-            }
-        }
-        return false;
-    };
-    const auto *content = qrCard()->findChild<QTextEdit *>();
-    QVERIFY(hasDarkText(content, content->rect()));
-    // 按钮左边是图标，右边是文字。
-    for (const QToolButton *button : qrCard()->findChildren<QToolButton *>())
-        QVERIFY(hasDarkText(button, button->rect().adjusted(28, 0, 0, 0)));
-}
-
 // 内容和按钮的底色不同，看得出哪些是二维码里的文字。
 void CaptureTest::qrContentStandsOutFromButtons()
 {
@@ -9863,6 +9836,76 @@ void CaptureTest::qrMarkersFollowLongCapture()
     QCOMPARE(qrMarkers(), QList{code});
     QVERIFY(openQrCard(code));
     QCOMPARE(qrText(), "第一个");
+}
+
+// 面板的底色总是浅的。系统是深色外观时，上面的文字、输入框和滑杆也要和浅色外观时一样。
+void CaptureTest::panelsLookTheSameInDarkMode()
+{
+    std::vector<std::pair<QString, QImage>> panels;
+    const auto add = [&](const QString &name, QWidget *panel) {
+        QVERIFY2(panel, qPrintable(name));
+        panels.emplace_back(name, panel->grab().toImage());
+    };
+    const auto openAll = [&] {
+        panels.clear();
+        openWithSelection(qrFrame({{{300, 200}, "https://example.com"}}));
+        QVERIFY(openQrCard({300, 200}));
+        add("二维码", qrCard());
+        add("工具栏", toolbar());
+        for (const ToolSpec &spec : toolSpecs()) {
+            QVERIFY(openTool(spec));
+            // 有的样式不能调粗细，滑杆和数值是停用的。
+            for (qsizetype i = 0; i < spec.variants.size(); ++i) {
+                if (spec.variants.size() > 1)
+                    QTest::mouseClick(variantButtons()[i], Qt::LeftButton);
+                add(spec.name + spec.variants[i].name, propertyBar());
+            }
+        }
+        QVERIFY(openTool(toolSpec(Tool::Mosaic)));
+        runSmartMosaic();
+        add("智能打码", propertyBar());
+        QWidget *picker = openColorPicker();
+        add("选色面板", picker);
+        picker->findChild<QLineEdit *>()->clear();
+        add("选色面板的提示", picker);
+        picker->close();
+        QVERIFY(openTool(toolSpec(Tool::Text)));
+        pointAt(variantButtons()[0]);
+        add("描边", outlineMenu());
+        QTest::mouseClick(fontBox(), Qt::LeftButton);
+        add("字体", fontList());
+        typeKeys("zzqqzz");
+        add("没有匹配的字体", fontList());
+
+        const ScrollingPage page({5000, 5000});
+        startLongCapture(page);
+        add("长截图", scrollWindow("scrollPreview"));
+        openRecorder();
+        add("录屏", recordingBar());
+        clickButton(recordingBar(), "开始录制");
+        add("正在录屏", recordingBar());
+    };
+    openAll();
+    if (QTest::currentTestFailed())
+        return;
+    const auto light = std::move(panels);
+
+    const auto restore = qScopeGuard([before = QApplication::palette()] { QApplication::setPalette(before); });
+    QPalette palette = QApplication::palette();
+    // 不改 QPalette::Window：离屏模式的样式用它淡化停用的图标，macOS 的样式只改透明度。
+    for (const auto role : {QPalette::Base, QPalette::Button})
+        palette.setColor(role, QColor(30, 30, 30));
+    for (const auto role : {QPalette::WindowText, QPalette::Text, QPalette::ButtonText, QPalette::PlaceholderText})
+        palette.setColor(role, Qt::white);
+    QApplication::setPalette(palette);
+    openAll();
+    QCOMPARE(panels.size(), light.size());
+    QStringList changed;
+    for (size_t i = 0; i < panels.size(); ++i) {
+        if (const QString text = difference(panels[i].second, light[i].second); !text.isEmpty())
+            changed.append(panels[i].first + "：" + text);
+    }
+    QVERIFY2(changed.isEmpty(), qPrintable(changed.join("；")));
 }
 
 void CaptureTest::textCanBeCopied()

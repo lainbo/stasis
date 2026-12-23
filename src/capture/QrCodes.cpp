@@ -90,9 +90,8 @@ public:
         setObjectName(QStringLiteral("qrCard"));
         ui::applyPanelStyle(this);
         setCursor(Qt::ArrowCursor);
-        // 面板的底色总是浅的，系统是深色外观时默认的文字是白色。
         setStyleSheet(styleSheet()
-                      + QStringLiteral("QTextEdit, QToolButton { color: black; }"
+                      + QStringLiteral("QTextEdit { color: black; }"
                                        "#qrContent { background: white; border-radius: 6px; }"));
 
         m_text->setTextInteractionFlags(Qt::NoTextInteraction);
