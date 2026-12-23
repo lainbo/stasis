@@ -10,6 +10,7 @@ class QHBoxLayout;
 namespace stasis::ui {
 
 class ColorPicker;
+class ColorSwatch;
 
 // 选颜色的控件：一排常用色，加一个打开选色面板的按钮。前面没有列出的颜色显示在这个按钮中间。
 class ColorControl : public QWidget {
@@ -29,15 +30,15 @@ signals:
     void colorChanged(const QColor &color);
 
 private:
-    class Swatch;
-
     void choose(const QColor &color);
+    // 现在的颜色不在常用色里时，记到最近用过的颜色里。
+    void rememberCustomColor();
 
     QColorTransform m_toDisplay;
     QHBoxLayout *m_layout = nullptr;
     QColor m_color;
-    QList<Swatch *> m_presets;
-    Swatch *m_custom = nullptr;
+    QList<ColorSwatch *> m_presets;
+    ColorSwatch *m_custom = nullptr;
     ColorPicker *m_picker = nullptr;
 };
 

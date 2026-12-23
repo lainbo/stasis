@@ -868,6 +868,9 @@ private slots:
     void commonColorsAreListedInOrder();
     void typedColorIsExported();
     void colorCanBePickedFromGradient();
+    void customColorsCanBeReused();
+    void recentColorsAreLimited();
+    void replacedColorCanBeFoundAgain();
     void wheelChangesWidth_data();
     void wheelChangesWidth();
     void drawingCursorShowsWidthAndColor();
@@ -1072,9 +1075,17 @@ private:
     {
         return propertyBar()->findChildren<QToolButton *>(Qt::FindDirectChildrenOnly);
     }
-    // 二级菜单里的颜色按钮，从左到右。最后一个打开选色面板。
-    QList<QAbstractButton *> colorButtons() const;
-    QWidget *openColorPicker() const;
+    // menu 里的颜色按钮，从左到右。最后一个打开选色面板。
+    static QList<QAbstractButton *> colorButtons(const QWidget *menu);
+    static QWidget *openColorPicker(const QWidget *menu);
+    // 二级菜单里的。
+    QList<QAbstractButton *> colorButtons() const { return colorButtons(propertyBar()); }
+    QWidget *openColorPicker() const { return openColorPicker(propertyBar()); }
+    // 打开二级菜单里的选色面板，输入 color 后按回车。
+    void typeColor(const QString &color) const;
+    // 选色面板里最近用过的颜色，从左到右。
+    static QList<QAbstractButton *> recentColors(const QWidget *picker);
+    static QStringList recentColorNames(const QWidget *picker);
     // 打开保存对话框，按 finish 的方式结束它。
     void saveWith(const std::function<void(QFileDialog *)> &finish);
     // 像用户那样从工具栏打开工具。工具栏里没有这个工具时返回 false。
@@ -3748,11 +3759,7 @@ void CaptureTest::noiseAdaptsToLightness()
     QImage previous;
     int last = 0;
     for (int level : {0, 1, 16, 32, 48, 64, 80, 96, 128, 160, 176, 192, 208, 224, 240, 254, 255}) {
-        QWidget *picker = openColorPicker();
-        QVERIFY(picker);
-        auto *input = picker->findChild<QLineEdit *>();
-        input->setText(QColor(level, level, level).name());
-        QTest::keyClick(input, Qt::Key_Return);
+        typeColor(QColor(level, level, level).name());
         const QImage current = exported().copy(area);
         const int gap = qRed(current.pixel(0, 0));
         int darkest = 255;
@@ -4105,6 +4112,7 @@ void CaptureTest::colorCanBePickedFromGradient()
     // 渐变区域从上到下依次是饱和度和明度、色相。
     auto *input = picker->findChild<QLineEdit *>();
     QList<QWidget *> gradients = input->parentWidget()->findChildren<QWidget *>(Qt::FindDirectChildrenOnly);
+    gradients.removeIf([](const QWidget *widget) { return !widget->isVisible(); });
     gradients.removeOne(input);
     QCOMPARE(gradients.size(), 2);
     QWidget *field = gradients[0];
@@ -4144,18 +4152,144 @@ void CaptureTest::colorCanBePickedFromGradient()
     QVERIFY(custom->grab().toImage().pixelColor(2, 12) != normal.pixelColor(2, 12));
 }
 
-QList<QAbstractButton *> CaptureTest::colorButtons() const
+// 用过的自定义颜色列在选色面板下面，点一下就能再用。
+void CaptureTest::customColorsCanBeReused()
+{
+    const QImage blank = exported();
+    QVERIFY(openTool(toolSpec(Tool::Arrow)));
+    // 没有用过时，面板里不留空位。
+    QWidget *picker = openColorPicker();
+    const QSize empty = picker->size();
+    QCOMPARE(recentColorNames(picker), QStringList());
+    picker->close();
+    typeColor("#8a2be2");
+    // 第一次列出时，面板马上变高，新的一行完整显示。
+    openColorPicker();
+    QCOMPARE(recentColorNames(picker), QStringList{"#8a2be2"});
+    QVERIFY(picker->height() > empty.height());
+    QCOMPARE(picker->width(), empty.width());
+    const auto isShownWhole = [&](const QWidget *widget) {
+        return widget->isVisible()
+            && picker->rect().contains(QRect(widget->mapTo(picker, QPoint()), widget->minimumSizeHint()));
+    };
+    QVERIFY(isShownWhole(recentColors(picker).first()));
+    QVERIFY(isShownWhole(picker->findChild<QLineEdit *>()));
+    QVERIFY(isShownWhole(picker->findChild<QLabel *>()));
+    picker->close();
+    // 常用色在二级菜单里就能点到，不用列出。
+    typeColor("#00b42a");
+    // 在渐变里挑颜色时经过很多种，只列出最后停下的。
+    picker = openColorPicker();
+    QCOMPARE(recentColorNames(picker), QStringList{"#8a2be2"});
+    auto *input = picker->findChild<QLineEdit *>();
+    QWidget *field = input->parentWidget()->findChildren<QWidget *>(Qt::FindDirectChildrenOnly).first();
+    for (int x = 40; x <= 160; x += 30)
+        QTest::mouseClick(field, Qt::LeftButton, {}, {x, 50});
+    const QString picked = input->text();
+    picker->close();
+
+    // 所有工具共用，最近用的在最前面。
+    QVERIFY(openTool(toolSpec(Tool::Line)));
+    picker = openColorPicker();
+    QCOMPARE(recentColorNames(picker), (QStringList{picked, "#8a2be2"}));
+    QAbstractButton *violet = recentColors(picker)[1];
+    const QImage shown = violet->grab().toImage();
+    const auto toDisplay = ui::fromSRgb(QColorSpace::DisplayP3);
+    QVERIFY(sameColor(shown.pixelColor(shown.rect().center()), toDisplay.map(QColor("#8a2be2"))));
+    QTest::mouseClick(violet, Qt::LeftButton);
+    QVERIFY(!picker->isVisible());
+    drag(m_overlay, {200, 150}, {420, 260});
+    const QColor color = mainColor(exported(), changedPixels(blank, exported()));
+    QVERIFY2(sameColor(color, QColor("#8a2be2")), qPrintable("导出的颜色是 " + color.name()));
+
+    // 文字的描边也用同一份，刚才点的排到了最前面。
+    QVERIFY(openTool(toolSpec(Tool::Text)));
+    pointAt(toolbar());
+    pointAt(variantButtons()[0]);
+    picker = openColorPicker(outlineMenu());
+    QCOMPARE(recentColorNames(picker), (QStringList{"#8a2be2", picked}));
+    picker->close();
+
+    // 下次截图还在。
+    openWithSelection();
+    QVERIFY(openTool(toolSpec(Tool::Rectangle)));
+    QCOMPARE(recentColorNames(openColorPicker()), (QStringList{"#8a2be2", picked}));
+}
+
+void CaptureTest::recentColorsAreLimited()
+{
+    QVERIFY(openTool(toolSpec(Tool::Arrow)));
+    QWidget *picker = openColorPicker();
+    const int width = picker->width();
+    picker->close();
+    QStringList expected;
+    for (int i = 1; i <= 9; ++i) {
+        const QString color = QColor(i * 20, 60, 120).name();
+        typeColor(color);
+        expected.prepend(color);
+    }
+    // 只留最近的 8 种，刚好排成一行，面板不变宽。
+    expected.removeLast();
+    openColorPicker();
+    QCOMPARE(recentColorNames(picker), expected);
+    QCOMPARE(picker->width(), width);
+    const QList<QAbstractButton *> buttons = recentColors(picker);
+    for (const QAbstractButton *button : buttons) {
+        QCOMPARE(button->mapTo(picker, QPoint()).y(), buttons.first()->mapTo(picker, QPoint()).y());
+        QVERIFY(picker->rect().contains(QRect(button->mapTo(picker, QPoint()), button->size())));
+    }
+    picker->close();
+    // 再用一次已经列出的，只换位置，不重复列出。
+    typeColor(expected[5]);
+    expected.move(5, 0);
+    openColorPicker();
+    QCOMPARE(recentColorNames(picker), expected);
+}
+
+// 上次截图留下的自定义颜色，换成别的以后还能找回来。
+void CaptureTest::replacedColorCanBeFoundAgain()
+{
+    QSettings().setValue("annotation/arrow/color", "#123456");
+    openWithSelection();
+    QVERIFY(openTool(toolSpec(Tool::Arrow)));
+    typeColor("#654321");
+    QCOMPARE(recentColorNames(openColorPicker()), (QStringList{"#654321", "#123456"}));
+}
+
+QList<QAbstractButton *> CaptureTest::colorButtons(const QWidget *menu)
 {
     QList<QAbstractButton *> buttons =
-        propertyBar()->findChild<ui::ColorControl *>()->findChildren<QAbstractButton *>();
+        menu->findChild<ui::ColorControl *>()->findChildren<QAbstractButton *>(Qt::FindDirectChildrenOnly);
     std::ranges::sort(buttons, {}, &QWidget::x);
     return buttons;
 }
 
-QWidget *CaptureTest::openColorPicker() const
+QWidget *CaptureTest::openColorPicker(const QWidget *menu)
 {
-    QTest::mouseClick(colorButtons().last(), Qt::LeftButton);
+    QTest::mouseClick(colorButtons(menu).last(), Qt::LeftButton);
     return QApplication::activePopupWidget();
+}
+
+void CaptureTest::typeColor(const QString &color) const
+{
+    auto *input = openColorPicker()->findChild<QLineEdit *>();
+    input->setText(color);
+    QTest::keyClick(input, Qt::Key_Return);
+}
+
+QList<QAbstractButton *> CaptureTest::recentColors(const QWidget *picker)
+{
+    QList<QAbstractButton *> buttons = picker->findChildren<QAbstractButton *>();
+    std::ranges::sort(buttons, {}, &QWidget::x);
+    return buttons;
+}
+
+QStringList CaptureTest::recentColorNames(const QWidget *picker)
+{
+    QStringList names;
+    for (const QAbstractButton *button : recentColors(picker))
+        names.append(button->toolTip());
+    return names;
 }
 
 void CaptureTest::wheelChangesWidth_data()
@@ -4806,10 +4940,7 @@ void CaptureTest::outlineMenuStaysWhileInUse()
     // 选自定义颜色时鼠标在选色面板上，三级菜单也留着，关掉面板后才收起。
     pointAt(variantButtons()[0]);
     pointAt(outlineMenu());
-    QList<QAbstractButton *> colors = outlineMenu()->findChildren<QAbstractButton *>();
-    std::ranges::sort(colors, {}, &QWidget::x);
-    QTest::mouseClick(colors.last(), Qt::LeftButton);
-    QWidget *picker = QApplication::activePopupWidget();
+    QWidget *picker = openColorPicker(outlineMenu());
     QVERIFY(picker);
     QCursor::setPos(m_overlay->mapToGlobal(away));
     QTest::qWait(800);
@@ -4832,8 +4963,7 @@ void CaptureTest::outlineCanBeChanged()
     pointAt(toolbar());
     pointAt(variantButtons()[0]);
     auto *slider = outlineMenu()->findChild<QSlider *>();
-    QList<QAbstractButton *> colors = outlineMenu()->findChildren<QAbstractButton *>();
-    std::ranges::sort(colors, {}, &QWidget::x);
+    const QList<QAbstractButton *> colors = colorButtons(outlineMenu());
 
     // 默认是 2 像素的白色。
     QCOMPARE(slider->value(), 2);
@@ -9846,6 +9976,9 @@ void CaptureTest::panelsLookTheSameInDarkMode()
         QVERIFY2(panel, qPrintable(name));
         panels.emplace_back(name, panel->grab().toImage());
     };
+    // 选色面板里要有最近用过的颜色。
+    QVERIFY(openTool(toolSpec(Tool::Arrow)));
+    typeColor("#8a2be2");
     const auto openAll = [&] {
         panels.clear();
         openWithSelection(qrFrame({{{300, 200}, "https://example.com"}}));

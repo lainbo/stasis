@@ -1,0 +1,76 @@
+#include "ui/ColorSwatch.h"
+
+#include "ui/Colors.h"
+
+#include <QConicalGradient>
+#include <QPainter>
+
+namespace stasis::ui {
+
+namespace {
+
+constexpr int kSwatchSize = 24;
+constexpr qreal kDotRadius = 8;
+
+} // namespace
+
+ColorSwatch::ColorSwatch(const QColorTransform &toDisplay, const QColor &color, bool custom, QWidget *parent)
+    : QAbstractButton(parent)
+    , m_toDisplay(toDisplay)
+    , m_color(color)
+    , m_custom(custom)
+{
+    setFixedSize(kSwatchSize, kSwatchSize);
+    setFocusPolicy(Qt::NoFocus);
+    setAttribute(Qt::WA_Hover);
+}
+
+void ColorSwatch::setColor(const QColor &color)
+{
+    m_color = color;
+    update();
+}
+
+void ColorSwatch::setSelected(bool selected)
+{
+    m_selected = selected;
+    update();
+}
+
+void ColorSwatch::paintEvent(QPaintEvent *)
+{
+    QPainter painter(this);
+    painter.setRenderHint(QPainter::Antialiasing);
+    const QPointF center = QRectF(rect()).center();
+
+    if (underMouse()) {
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(QColor(0, 0, 0, 20));
+        painter.drawRoundedRect(rect(), 6, 6);
+    }
+    if (m_selected) {
+        painter.setPen(QPen(QColor(0, 0, 0, 150), 1.5));
+        painter.setBrush(Qt::NoBrush);
+        painter.drawEllipse(center, kDotRadius + 2.5, kDotRadius + 2.5);
+    }
+
+    if (!m_custom) {
+        painter.setPen(QPen(QColor(0, 0, 0, 40), 1));
+        painter.setBrush(m_toDisplay.map(m_color));
+        painter.drawEllipse(center, kDotRadius, kDotRadius);
+        return;
+    }
+    QConicalGradient ring(center, 90);
+    ring.setStops(hueGradientStops());
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(ring);
+    painter.drawEllipse(center, kDotRadius, kDotRadius);
+    painter.setBrush(Qt::white);
+    painter.drawEllipse(center, kDotRadius - 2.5, kDotRadius - 2.5);
+    if (m_color.isValid()) {
+        painter.setBrush(m_toDisplay.map(m_color));
+        painter.drawEllipse(center, kDotRadius - 4, kDotRadius - 4);
+    }
+}
+
+} // namespace stasis::ui

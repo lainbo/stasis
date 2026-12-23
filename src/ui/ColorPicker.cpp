@@ -1,11 +1,13 @@
 #include "ui/ColorPicker.h"
 
 #include "platform/Windowing.h"
+#include "ui/ColorSwatch.h"
 #include "ui/Colors.h"
 #include "ui/Panel.h"
+#include "ui/RecentColors.h"
 
-#include <QColorTransform>
 #include <QHBoxLayout>
+#include <QLabel>
 #include <QLineEdit>
 #include <QMouseEvent>
 #include <QPainter>
@@ -124,6 +126,7 @@ private:
 
 ColorPicker::ColorPicker(const QColorTransform &toDisplay, QWidget *parent)
     : QWidget(parent, Qt::Popup | Qt::FramelessWindowHint)
+    , m_toDisplay(toDisplay)
 {
     // 半透明的顶层窗口不画样式表背景，面板的外观放在里面的子控件上，窗口本身只留出圆角外的透明区域。
     setAttribute(Qt::WA_TranslucentBackground);
@@ -174,6 +177,19 @@ ColorPicker::ColorPicker(const QColorTransform &toDisplay, QWidget *parent)
     connect(m_input, &QLineEdit::returnPressed, this, &ColorPicker::applyInput);
     connect(m_input, &QLineEdit::textEdited, this, [this] { setInputValid(true); });
 
+    m_recent = new QWidget(panel);
+    auto *recentLayout = new QVBoxLayout(m_recent);
+    // 色块的圆点四周有空白，少留一些边距，圆点才和上面的渐变左边对齐。
+    recentLayout->setContentsMargins(2, 0, 2, 2);
+    recentLayout->setSpacing(2);
+    auto *title = new QLabel(tr("最近使用"), m_recent);
+    title->setIndent(4);
+    recentLayout->addWidget(title);
+    m_recentRow = new QHBoxLayout;
+    m_recentRow->setSpacing(2);
+    recentLayout->addLayout(m_recentRow);
+    recentLayout->setAlignment(m_recentRow, Qt::AlignLeft);
+
     auto *layout = new QVBoxLayout(panel);
     layout->setContentsMargins(4, 4, 4, 4);
     layout->setSpacing(2);
@@ -183,11 +199,13 @@ ColorPicker::ColorPicker(const QColorTransform &toDisplay, QWidget *parent)
     inputRow->setContentsMargins(int(kMarkerRadius), 4, int(kMarkerRadius), int(kMarkerRadius));
     inputRow->addWidget(m_input);
     layout->addLayout(inputRow);
+    layout->addWidget(m_recent);
 }
 
 void ColorPicker::popup(const QColor &color, const QRect &anchor)
 {
     setColor(color);
+    listRecentColors();
     adjustSize();
 
     const QRect area = parentWidget()->screen()->geometry();
@@ -242,9 +260,35 @@ void ColorPicker::applyInput()
         setInputValid(false);
         return;
     }
-    setColor(*parsed);
-    emit colorPicked(*parsed);
+    choose(*parsed);
+}
+
+void ColorPicker::choose(const QColor &color)
+{
+    setColor(color);
+    emit colorPicked(color);
     hide();
+}
+
+void ColorPicker::listRecentColors()
+{
+    qDeleteAll(m_recentSwatches);
+    m_recentSwatches.clear();
+    for (const QColor &color : recentColors()) {
+        auto *swatch = new ColorSwatch(m_toDisplay, color, false, m_recent);
+        swatch->setToolTip(color.name());
+        connect(swatch, &QAbstractButton::clicked, this, [this, color] { choose(color); });
+        m_recentRow->addWidget(swatch);
+        m_recentSwatches.append(swatch);
+    }
+    m_recent->setVisible(!m_recentSwatches.isEmpty());
+    // 立即更新布局，接着算面板尺寸时才包括新出现的这一行。
+    m_recent->parentWidget()->layout()->activate();
+}
+
+void ColorPicker::hideEvent(QHideEvent *)
+{
+    emit closed();
 }
 
 void ColorPicker::setInputValid(bool valid)
