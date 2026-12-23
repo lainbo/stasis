@@ -8,11 +8,14 @@
 #include <QToolButton>
 #include <QWidget>
 
+#include <algorithm>
+
 namespace stasis::ui {
 
 namespace {
 
 // %1 是输入有误时边框的颜色，%2、%3 和 %4 依次是 PanelColors 里的三种颜色，%4 写成“0, 0, 0”这样。
+// shortcut 和 detail 是提示里的快捷键和说明。
 constexpr auto kStyleSheet = R"(
 *[stasisPanel="true"] {
     background: %2;
@@ -24,6 +27,15 @@ QLabel, QLineEdit, QListView, QTextEdit {
 }
 QLabel:disabled, QToolButton:disabled, QListView::item:disabled {
     color: rgba(%4, 0.25);
+}
+QLabel#shortcut {
+    background: rgba(%4, 0.08);
+    border-radius: 4px;
+    color: rgba(%4, 0.7);
+    padding: 1px 5px;
+}
+QLabel#detail {
+    color: rgba(%4, 0.6);
 }
 QToolButton {
     color: rgba(%4, 0.85);
@@ -124,6 +136,11 @@ QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
 }
 )";
 
+bool isPanel(const QWidget *widget)
+{
+    return widget->property("stasisPanel").toBool();
+}
+
 } // namespace
 
 PanelColors panelColors()
@@ -145,6 +162,23 @@ void applyPanelStyle(QWidget *panel)
     };
     update();
     QObject::connect(QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged, panel, update);
+}
+
+const QWidget *enclosingPanel(const QWidget *widget)
+{
+    for (const QWidget *panel = widget; panel; panel = panel->parentWidget()) {
+        if (isPanel(panel))
+            return panel;
+    }
+    return widget;
+}
+
+bool coversPanel(const QRect &area, const QWidget *window)
+{
+    return std::ranges::any_of(window->findChildren<QWidget *>(), [&](const QWidget *widget) {
+        return isPanel(widget) && widget->isVisible()
+            && area.intersects(QRect(widget->mapToGlobal(QPoint()), widget->size()));
+    });
 }
 
 QToolButton *createPanelButton(QWidget *parent)

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "capture/CaptureHistory.h"
+#include "ui/ToolTip.h"
 
 #include <QMenu>
 #include <QObject>
@@ -42,6 +43,7 @@ private:
     void showPermissionHelp();
     void showWarning(const QString &title, const QString &text);
 
+    ui::ToolTip m_toolTip;
     QMenu m_menu;
     QSystemTrayIcon m_trayIcon;
     GlobalShortcuts *m_globalShortcuts = nullptr;
