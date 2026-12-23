@@ -36,6 +36,8 @@ public:
 signals:
     // 截图界面已经关闭，可以销毁这个对象。
     void finished();
+    // 开始录屏，或者不再录了。
+    void recordingChanged(bool recording);
 
 private:
     CaptureOverlay *selectedOverlay() const;

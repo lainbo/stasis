@@ -30,6 +30,8 @@ public:
 private:
     void pinCopied();
     void openSettings();
+    // 换菜单栏图标，看得出是不是正在录屏。
+    void showRecording(bool recording);
     void showPermissionHelp();
     void showWarning(const QString &title, const QString &text);
 

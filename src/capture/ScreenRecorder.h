@@ -41,6 +41,8 @@ public:
     void hide();
 
 signals:
+    // 开始录制，或者不再录了。
+    void recordingChanged(bool recording);
     // 录屏已经复制、保存或放弃，窗口可能还在。
     void finished();
 

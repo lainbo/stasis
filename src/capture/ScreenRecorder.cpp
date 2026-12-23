@@ -332,6 +332,7 @@ void ScreenRecorder::startRecording()
     for (QAction *action : m_recordingActions->actions())
         items.append({action});
     setToolbar(items, timeText(0));
+    emit recordingChanged(true);
     // 让用户马上能操作要录的程序。
     platform::leaveFront();
 }
@@ -340,6 +341,7 @@ void ScreenRecorder::stopWatching()
 {
     m_clicks.reset();
     m_keys.reset();
+    emit recordingChanged(false);
 }
 
 void ScreenRecorder::stopRecording()

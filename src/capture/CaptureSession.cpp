@@ -246,6 +246,7 @@ void CaptureSession::setRecording(bool recording)
     m_recorder = std::make_unique<ScreenRecorder>(overlay->geometry(), overlay->selection(), overlay->imageScale(),
                                                   m_recordAction, m_leaveAction);
     connect(m_recorder.get(), &ScreenRecorder::finished, this, &CaptureSession::finish);
+    connect(m_recorder.get(), &ScreenRecorder::recordingChanged, this, &CaptureSession::recordingChanged);
     m_recorder->show();
     for (const auto &other : m_overlays)
         other->hide();

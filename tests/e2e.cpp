@@ -1046,6 +1046,7 @@ private slots:
     void recordingIsSavedElsewhereWhenFolderFails();
     void recordingFolderCanBeChanged();
     void recordingCanBeDiscarded();
+    void menuBarIconShowsRecording();
     void interruptedRecordingIsKept();
     void failedRecordingIsReported_data();
     void failedRecordingIsReported();
@@ -8341,6 +8342,19 @@ void CaptureTest::recordingCanBeDiscarded()
     finishRecording("放弃");
     QVERIFY(!directory.exists(files.first()));
     QCOMPARE(savedRecordings(), QStringList());
+}
+
+// 菜单栏图标只在录制时变化，由 Application 按这个信号更换。
+void CaptureTest::menuBarIconShowsRecording()
+{
+    for (const QString &button : {"完成", "复制", "放弃"}) {
+        openRecorder();
+        QSignalSpy changes(m_session.get(), &CaptureSession::recordingChanged);
+        clickButton(recordingBar(), "开始录制");
+        QCOMPARE(changes, QList<QVariantList>{{true}});
+        finishRecording(button);
+        QCOMPARE(changes, (QList<QVariantList>{{true}, {false}}));
+    }
 }
 
 void CaptureTest::interruptedRecordingIsKept()

@@ -46,10 +46,7 @@ Application::Application(QObject *parent)
     m_menu.addAction(tr("重启 Stasis"), qApp, [] { QApplication::exit(kRestartExitCode); });
     m_menu.addAction(tr("退出 Stasis"), qApp, &QApplication::quit);
 
-    QIcon trayIcon(QStringLiteral(":/icons/tray.svg"));
-    trayIcon.setIsMask(true);
-    m_trayIcon.setIcon(trayIcon);
-    m_trayIcon.setToolTip(QStringLiteral("Stasis"));
+    showRecording(false);
     m_trayIcon.setContextMenu(&m_menu);
     m_trayIcon.show();
 
@@ -92,6 +89,15 @@ void Application::openSettings()
     platform::showInFront(m_settings);
 }
 
+void Application::showRecording(bool recording)
+{
+    QIcon icon(recording ? QStringLiteral(":/icons/tray-recording.svg") : QStringLiteral(":/icons/tray.svg"));
+    // 平时由系统按菜单栏的深浅上色，录制时保留图标自己的红色。
+    icon.setIsMask(!recording);
+    m_trayIcon.setIcon(icon);
+    m_trayIcon.setToolTip(recording ? tr("Stasis 正在录屏") : QStringLiteral("Stasis"));
+}
+
 void Application::startCapture()
 {
     if (m_capturing)
@@ -114,6 +120,7 @@ void Application::startCapture()
             m_session = nullptr;
             m_capturing = false;
         });
+        connect(m_session, &CaptureSession::recordingChanged, this, &Application::showRecording);
         m_session->start();
     });
 }
