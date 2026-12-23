@@ -9,7 +9,7 @@
 namespace stasis {
 
 // 一块屏幕上的选区及其鼠标交互：拖出新选区、拖动选区、拖动边和角调整大小。
-// 坐标是覆盖窗口内的逻辑像素，与界面控件无关，方便以后复用到历史区域等功能。
+// 坐标是覆盖窗口内的逻辑像素，与界面控件无关。
 class RegionSelector {
 public:
     enum class Handle {

@@ -38,6 +38,11 @@ CaptureSession::CaptureSession(const QList<platform::ScreenFrame> &frames, const
     , m_moments(history.momentsOn(frames))
     , m_shown(m_moments.size())
 {
+    if (!m_moments.isEmpty()) {
+        const auto screen =
+            std::ranges::find_if_not(m_moments.last().screens, &QRect::isEmpty, &CaptureOverlay::Content::selection);
+        m_lastSelection = screen->selection.translated(screen->geometry.topLeft());
+    }
     m_moments.append(CaptureMoment{.screens = {}, .windows = windows});
     QList<QRect> screens;
     for (const platform::ScreenFrame &frame : frames)
@@ -74,6 +79,10 @@ CaptureSession::CaptureSession(const QList<platform::ScreenFrame> &frames, const
     };
     const QList<QAction *> steps{createStep(tr("上一次截图"), kEarlierKeys, -1),
                                  createStep(tr("下一次截图"), kLaterKeys, 1)};
+    m_restoreAction = new QAction(tr("恢复上次的选区"), this);
+    m_restoreAction->setShortcuts(kRestoreKeys);
+    m_restoreAction->setAutoRepeat(false);
+    connect(m_restoreAction, &QAction::triggered, this, &CaptureSession::restoreSelection);
 
     m_scrollAction = createAction(longCaptureCommand());
     m_scrollAction->setCheckable(true);
@@ -116,6 +125,7 @@ CaptureSession::CaptureSession(const QList<platform::ScreenFrame> &frames, const
             m_overlays.emplace_back(std::make_unique<CaptureOverlay>(frame, toolbarItems, m_tools, m_picker));
         CaptureOverlay *current = overlay.get();
         current->addActions(steps);
+        current->addAction(m_restoreAction);
         connect(current, &CaptureOverlay::selectionStarted, this, [this, current] {
             for (const auto &other : m_overlays) {
                 if (other.get() != current)
@@ -187,6 +197,7 @@ void CaptureSession::updateActions()
     if (m_magnifier)
         m_magnifier->setActive(!hasSelection || overlay->isResizingSelection());
     m_tools->setEnabled(hasSelection);
+    m_restoreAction->setEnabled(!hasSelection && !m_lastSelection.isEmpty());
     for (QAction *action : m_selectionActions)
         action->setEnabled(hasSelection);
     // 以前的画面和现在的页面接不上。
@@ -251,6 +262,17 @@ void CaptureSession::showMoment(qsizetype index)
     start();
     if (CaptureOverlay *overlay = selectedOverlay())
         overlay->activateWindow();
+}
+
+void CaptureSession::restoreSelection()
+{
+    const auto it = std::ranges::find_if(
+        m_overlays, [this](const auto &overlay) { return overlay->geometry().contains(m_lastSelection); });
+    CaptureOverlay *overlay = it->get();
+    // 选区在另一块屏幕上时，也能在这里画出看不见的标注，不能带进恢复的选区。
+    overlay->clearSelection();
+    overlay->setSelection(m_lastSelection.translated(-overlay->geometry().topLeft()));
+    overlay->activateWindow();
 }
 
 void CaptureSession::setScrolling(bool scrolling)

@@ -79,6 +79,7 @@ void CaptureOverlay::setSelection(const QRect &selection)
         return;
     m_selector.setRect(selection);
     onSelectionUpdated();
+    updateCursor(mapFromGlobal(QCursor::pos()));
 }
 
 void CaptureOverlay::clearSelection()

@@ -52,6 +52,8 @@ private:
     const CaptureMoment &keepMoment();
     // 截图界面换成 m_moments 里的第 index 个，超出范围时什么也不做。
     void showMoment(qsizetype index);
+    // 选中 m_lastSelection，只在还没有选区时调用。
+    void restoreSelection();
     // 开始或停止长截图的滚动截取。停止后在截图窗口里显示拼好的长图。
     void setScrolling(bool scrolling);
     // 收起截图窗口，准备录屏，或者还没有录就回到截图。
@@ -73,6 +75,7 @@ private:
     QAction *m_pinAction = nullptr;
     // 有选区时才能用的动作。
     QList<QAction *> m_selectionActions;
+    QAction *m_restoreAction = nullptr;
     // 勾选表示正在滚动截取。
     QAction *m_scrollAction = nullptr;
     // 滚动截取时工具栏里的按钮，比截图窗口多了滚动方向。
@@ -89,6 +92,8 @@ private:
     // 可以来回切换的截图，从旧到新，最后一个是现在的画面。正在显示的那个，离开时才更新。
     QList<CaptureMoment> m_moments;
     qsizetype m_shown = 0;
+    // 上一次截图的选区，是屏幕上的位置。没有时为空。
+    QRect m_lastSelection;
     std::vector<std::unique_ptr<CaptureOverlay>> m_overlays;
     // 用户关掉放大镜时为空。它是截图窗口的子控件，要先于截图窗口销毁。
     std::unique_ptr<Magnifier> m_magnifier;

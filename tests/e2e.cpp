@@ -1275,6 +1275,13 @@ private slots:
     void browsingDiscardsSmartMosaic();
     void oldestCapturesAreForgotten();
     void historyLimitCanBeChanged();
+    void lastSelectionCanBeRestored();
+    void canceledSelectionIsNotRestored();
+    void restoreKeyHasNoOtherUse();
+    void restoredSelectionFollowsScreens();
+    void browsingKeepsLastSelection();
+    void restoredSelectionStartsBlank();
+    void longCaptureSelectionCanBeRestored();
     void shortcutsOpenEveryTool();
     void shortcutsRunEveryFeature();
     void shortcutsWaitForSelection();
@@ -1405,6 +1412,8 @@ private:
     // 重新开始截图，一直往回翻，返回每次的选区宽度，从新到旧。
     QList<int> rememberedCaptures();
     void showLater() const { QTest::keyClick(m_overlay, Qt::Key_Period); }
+    // 按空格键，恢复上次的选区。
+    void restoreSelection() const { QTest::keyClick(m_overlay, Qt::Key_Space); }
     // 打开设置窗口。
     void openSettings();
     // 设置窗口里名字是 name 的功能那一行。
@@ -11735,6 +11744,180 @@ void CaptureTest::historyLimitCanBeChanged()
     QCOMPARE(openPage()->text(), "3 张");
 }
 
+// 恢复以后和重新框选同一个地方完全一样，画面是现在的，没有上次的标注。
+void CaptureTest::lastSelectionCanBeRestored()
+{
+    QVERIFY(openTool(toolSpec(Tool::Rectangle)));
+    drag(m_overlay, {200, 150}, {300, 250});
+    QTest::keyClick(m_overlay, Qt::Key_Return);
+
+    openWithSelection(gradientFrame());
+    const QImage selected = shown();
+    const QImage image = exported();
+    QTest::keyClick(m_overlay, Qt::Key_Escape);
+
+    QCursor::setPos(kSelection.center());
+    open({gradientFrame()}, kWindows);
+    QVERIFY(magnifier(m_overlay));
+    QCOMPARE(m_overlay->cursor().shape(), Qt::CrossCursor);
+    QVERIFY(repaintsEverythingChangedBy([this] { restoreSelection(); }));
+    QCOMPARE(m_overlay->selection(), kSelection);
+    QCOMPARE(difference(shown(), selected), "");
+    QCOMPARE(difference(exported(), image), "");
+    QVERIFY(!magnifier(m_overlay));
+    QVERIFY(!canUndo());
+    QCOMPARE(m_overlay->cursor().shape(), Qt::SizeAllCursor);
+
+    // 可以接着调整，下次恢复的是调整以后的。
+    drag(m_overlay, kSelection.center(), kSelection.center() + QPoint(30, 20));
+    QTest::keyClick(m_overlay, Qt::Key_Return);
+    for (int i = 0; i < 2; ++i) {
+        open({plainFrame()});
+        restoreSelection();
+        QCOMPARE(m_overlay->selection(), kSelection.translated(30, 20));
+        QTest::keyClick(m_overlay, Qt::Key_Return);
+    }
+}
+
+void CaptureTest::canceledSelectionIsNotRestored()
+{
+    QTest::keyClick(m_overlay, Qt::Key_Escape);
+    open({plainFrame()});
+    restoreSelection();
+    QVERIFY(!m_overlay->hasSelection());
+
+    drag(m_overlay, {200, 200}, {300, 260});
+    QTest::keyClick(m_overlay, Qt::Key_Return);
+    openWithSelection();
+    QTest::keyClick(m_overlay, Qt::Key_Escape);
+    open({plainFrame()});
+    restoreSelection();
+    QCOMPARE(m_overlay->selection(), QRect(200, 200, 100, 60));
+}
+
+// 手快连按几下，或者一直按着，都不会接着触发别的功能。
+void CaptureTest::restoreKeyHasNoOtherUse()
+{
+    const QPoint origin(kScreenSize.width(), 0);
+    QTest::keyClick(m_overlay, Qt::Key_Return);
+
+    // 正在框选时不恢复。
+    open({plainFrame()});
+    pressMouse(m_overlay, {20, 20});
+    tapKey(m_overlay, Qt::Key_Space);
+    QVERIFY(!m_overlay->hasSelection());
+    tapKey(m_overlay, Qt::Key_D, 40);
+    tapKey(m_overlay, Qt::Key_S, 30);
+    tapKey(m_overlay, Qt::Key_Space);
+    releaseMouse(m_overlay);
+    QCOMPARE(m_overlay->selection(), QRect(20, 20, 40, 30));
+    QTest::keyClick(m_overlay, Qt::Key_Escape);
+
+    // 选区在鼠标所在的屏幕上，或者在另一块屏幕上。
+    QCursor::setPos(400, 300);
+    for (const bool onOther : {false, true}) {
+        open({plainFrame(), plainFrame(origin)});
+        CaptureOverlay *overlay = onOther ? secondOverlay() : m_overlay;
+        drag(overlay, {100, 80}, {400, 300});
+        QTest::keyClick(m_overlay, Qt::Key_Return);
+
+        open({plainFrame(), plainFrame(origin)});
+        m_view = overlay = onOther ? secondOverlay() : m_overlay;
+        QTRY_VERIFY(m_overlay->isActiveWindow());
+        tapKey(m_overlay, Qt::Key_Space);
+        QTRY_VERIFY(overlay->isActiveWindow());
+        const QImage restored = overlay->grab().toImage();
+        tapKey(overlay, Qt::Key_Space, 3);
+        for (int i = 0; i < 3; ++i)
+            QTest::simulateEvent(overlay, true, Qt::Key_Space, Qt::NoModifier, " ", true);
+        QCOMPARE(overlay->selection(), QRect(100, 80, 300, 220));
+        QCOMPARE(openedTool(), "");
+        QCOMPARE(difference(overlay->grab().toImage(), restored), "");
+        QTest::keyClick(overlay, Qt::Key_Escape);
+    }
+}
+
+void CaptureTest::restoredSelectionFollowsScreens()
+{
+    const QPoint origin(kScreenSize.width(), 0);
+    QTest::keyClick(m_overlay, Qt::Key_Return);
+    open({plainFrame(), plainFrame(origin)});
+    const QRect selection(100, 80, 300, 220);
+    drag(secondOverlay(), {100, 80}, {400, 300});
+    QTest::keyClick(m_overlay, Qt::Key_Return);
+
+    // 鼠标在另一块屏幕上也可以，之后的按键交给有选区的那块。
+    QCursor::setPos(400, 300);
+    open({plainFrame(), plainFrame(origin)});
+    QTRY_VERIFY(m_overlay->isActiveWindow());
+    restoreSelection();
+    QVERIFY(!m_overlay->hasSelection());
+    QCOMPARE(secondOverlay()->selection(), selection);
+    QTRY_VERIFY(secondOverlay()->isActiveWindow());
+    QTest::keyClick(m_overlay, Qt::Key_Escape);
+
+    // 那块屏幕断开或者换了位置，改用更早的一次。
+    for (const QList<platform::ScreenFrame> &frames :
+         {QList{plainFrame()}, QList{plainFrame(), plainFrame({0, kScreenSize.height()})}}) {
+        open(frames);
+        restoreSelection();
+        QCOMPARE(m_overlay->selection(), kSelection);
+        QTest::keyClick(m_overlay, Qt::Key_Escape);
+    }
+
+    // 接回来又可以用。
+    open({plainFrame(), plainFrame(origin)});
+    restoreSelection();
+    QCOMPARE(secondOverlay()->selection(), selection);
+}
+
+// 翻看以前的截图时改了选区，没有复制，恢复的仍然是上次截的。
+void CaptureTest::browsingKeepsLastSelection()
+{
+    QTest::keyClick(m_overlay, Qt::Key_Return);
+
+    open({plainFrame()});
+    showEarlier();
+    QTest::mouseClick(m_overlay, Qt::RightButton, {}, {300, 200});
+    drag(m_overlay, {20, 20}, {60, 50});
+    showLater();
+    restoreSelection();
+    QCOMPARE(m_overlay->selection(), kSelection);
+}
+
+// 选区在另一块屏幕上时画出的标注看不见，不能带进恢复的选区。
+void CaptureTest::restoredSelectionStartsBlank()
+{
+    QTest::keyClick(m_overlay, Qt::Key_Return);
+
+    open({plainFrame(), plainFrame({kScreenSize.width(), 0})});
+    drag(secondOverlay(), {100, 80}, {400, 300});
+    QTest::keyClick(secondOverlay(), Qt::Key_3);
+    drag(m_overlay, {200, 150}, {300, 250});
+    QTest::mouseClick(secondOverlay(), Qt::RightButton, {}, {200, 200});
+    QVERIFY(!secondOverlay()->hasSelection());
+    restoreSelection();
+    QCOMPARE(m_overlay->selection(), kSelection);
+    const QRect pixels(kSelection.topLeft() * kScale, kSelection.size() * kScale);
+    QCOMPARE(difference(exported(), plainFrame().image.copy(pixels)), "");
+    QVERIFY(!canUndo());
+}
+
+// 恢复的是屏幕上的范围，不是整张长图。
+void CaptureTest::longCaptureSelectionCanBeRestored()
+{
+    ScrollingPage page;
+    startLongCapture(page);
+    page.scrollTo({0, 900});
+    stoppedLongCapture();
+    QTest::keyClick(m_overlay, Qt::Key_Return);
+
+    open({plainFrame()});
+    restoreSelection();
+    QCOMPARE(m_overlay->selection(), kSelection);
+    QCOMPARE(exported().size(), kSelection.size() * kScale);
+}
+
 QString CaptureTest::openedTool() const
 {
     if (!propertyBar()->isVisible())
@@ -12030,6 +12213,7 @@ void CaptureTest::unusableShortcutsAreExplained_data()
     add("撤销", "箭头", Qt::Key_Z, Qt::ControlModifier, "⌘ Z 已用于“撤销”，请换一个");
     add("以前的截图", "箭头", Qt::Key_Comma, {}, ", 已用于“上一次截图”，请换一个");
     add("以前的截图，按住 Shift", "箭头", Qt::Key_Period, Qt::ShiftModifier, "⇧ . 已用于“下一次截图”，请换一个");
+    add("恢复选区", "箭头", Qt::Key_Space, {}, "Space 已用于“恢复上次的选区”，请换一个");
     add("重做", "箭头", Qt::Key_Z, Qt::ControlModifier | Qt::ShiftModifier, "⇧ ⌘ Z 已用于“重做”，请换一个");
     // 单独一个字母会让用户在别的程序里打不出这个字母。
     add("截图只有字母", "截图", Qt::Key_X, {}, "要加上 ⌘、⌃ 或 ⌥，否则会影响打字");

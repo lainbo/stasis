@@ -193,6 +193,7 @@ QString Shortcuts::useOf(const QKeySequence &shortcut, const Command &command) c
              std::pair(kConfirmKeys, copyCommand().name),
              std::pair(kEarlierKeys, tr("上一次截图")),
              std::pair(kLaterKeys, tr("下一次截图")),
+             std::pair(kRestoreKeys, tr("恢复上次的选区")),
              std::pair(kDeleteKeys, tr("删除标注")),
              std::pair(QKeySequence::keyBindings(QKeySequence::Undo), tr("撤销")),
              std::pair(QKeySequence::keyBindings(QKeySequence::Redo), tr("重做")),

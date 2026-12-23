@@ -52,6 +52,8 @@ inline const QList<QKeySequence> kConfirmKeys{Qt::Key_Return, Qt::Key_Enter};
 // 回到上一次和下一次截图，是键盘上印着 < 和 > 的键，按不按 Shift 都可以。
 inline const QList<QKeySequence> kEarlierKeys{Qt::Key_Comma, Qt::ShiftModifier | Qt::Key_Comma};
 inline const QList<QKeySequence> kLaterKeys{Qt::Key_Period, Qt::ShiftModifier | Qt::Key_Period};
+// 恢复上次的选区。
+inline const QList<QKeySequence> kRestoreKeys{Qt::Key_Space};
 // Mac 键盘上的 delete 键在 Qt 里是 Backspace。
 inline const QList<QKeySequence> kDeleteKeys{Qt::Key_Backspace, Qt::Key_Delete};
 
