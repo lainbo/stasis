@@ -86,7 +86,7 @@ Stasis 是一个常驻菜单栏的截图工具，用 C++ 和 Qt 6 编写。目�
 
 需要：
 
-- Apple 芯片的 Mac，macOS 14.4 或更新版本
+- Apple 芯片的 Mac，macOS 26 或更新版本
 - Xcode Command Line Tools（`xcode-select --install`），不需要完整的 Xcode
 - Homebrew
 
@@ -118,15 +118,17 @@ cmake --workflow --preset debug
 open build/debug/Stasis.app
 ```
 
-发布用的构建不运行检查，产物在 `build/release/Stasis.app`：
+### 生成安装包
 
 ```bash
-cmake --preset release
+./scripts/package.sh
 ```
 
-```bash
-cmake --build --preset release
-```
+生成 `build/Stasis-<版本号>.dmg`，里面有运行需要的全部库，可以发给其他 Apple 芯片、macOS 26 及以后的 Mac 使用，不需要安装 Homebrew。第一次运行会下载官方的 Qt（31 MB）。脚本不运行 `cmake --workflow --preset debug` 里的检查，发布前要先运行一遍。
+
+安装：打开 DMG，把 Stasis 拖进“应用程序”，再从“应用程序”里打开。程序没有经过 Apple 公证，第一次打开会被系统拦截，到“系统设置 → 隐私与安全性”里点“仍要打开”。
+
+每次发布都要用同一张签名证书，换了证书，用户要重新授予录屏权限。证书和私钥只在创建它的 Mac 的登录钥匙串里，要自己备份。
 
 ### 签名证书和录屏权限
 
