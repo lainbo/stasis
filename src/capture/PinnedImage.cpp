@@ -306,7 +306,7 @@ void PinnedImage::updateImage()
     m_image.setDevicePixelRatio(
         std::min(qreal(m_pixels.width()) / m_place.width(), qreal(m_pixels.height()) / m_place.height()));
     m_textures = std::make_shared<annotation::MosaicTextures>(m_image);
-    m_textures->setSelection(QRect(QPoint(), m_image.deviceIndependentSize().toSize()));
+    m_textures->setSelection(exportedArea());
 }
 
 void PinnedImage::mouseMoveEvent(QMouseEvent *event)

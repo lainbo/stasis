@@ -47,6 +47,8 @@ protected:
 
     // 窗口里显示图片的范围，没有时为空。
     virtual QRect frame() const = 0;
+    // 会被导出的画面，坐标从图片的左上角算起。只有长截图时和看得见的画面不同。
+    virtual QRect exportedArea() const = 0;
     // 图片的左上角在窗口里的位置。标注的坐标都从图片的左上角算起。
     virtual QPoint imageOffset() const = 0;
     // pos 是否在图片范围的边上，在那里拖动时调整范围，不画标注。
@@ -85,6 +87,8 @@ protected:
     void hidePanels();
     // windowPos 是鼠标在窗口里的位置。
     void updateCursor(const QPointF &windowPos);
+    // 从逻辑像素换算到图片的像素。
+    QRect toPixels(const QRect &rect) const;
     // 图片的 pixels 范围加上标注，pixels 是图片的像素。
     QImage annotatedImage(const QRect &pixels) const;
     // 画 area 里的遮罩和标注。坐标从图片的左上角算起。
@@ -115,6 +119,12 @@ protected:
 private:
     // 删除选中的标注，没有选中的标注时什么也不做。
     void deleteSelectedAnnotation();
+    // 识别会被导出的画面，给里面的隐私信息打码。识别时可以继续操作。
+    void startSmartMosaic();
+    // 给 pos 处的那行文字打码并选中，没有识别出文字时什么也不做。
+    void coverTextLine(const QPointF &pos);
+    // 用现在的样式盖住 area 的马赛克。
+    std::unique_ptr<annotation::Annotation> createMosaic(const annotation::Style &style, const QRectF &area) const;
     QCursor handleCursor(const annotation::Handle &handle) const;
     void showDrawingCursor();
     // 开始编辑选中的文字，已经在编辑时什么也不做。

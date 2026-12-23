@@ -179,6 +179,8 @@ PropertyBar::PropertyBar(ToolState *tools, const QColorTransform &toDisplay, QWi
     , m_variantSeparator(ui::createPanelSeparator(this))
     , m_modes(new QWidget(this))
     , m_modeButtons(new QButtonGroup(this))
+    , m_smartMosaic(ui::createPanelButton(m_modes))
+    , m_smartMosaicStatus(new QLabel(m_modes))
     , m_font(new ui::FontBox(this))
     , m_numberGroup(new QWidget(this))
     , m_numbering(ui::createPanelButton(m_numberGroup))
@@ -221,6 +223,13 @@ PropertyBar::PropertyBar(ToolState *tools, const QColorTransform &toDisplay, QWi
     addMode(0, QStringLiteral("rectangle"), QStringLiteral(":/icons/rectangle-filled.svg"), tr("用矩形打码"));
     addMode(1, QStringLiteral("brush"), QStringLiteral(":/icons/brush.svg"),
             tr("用画笔打码。滚轮调粗细，画完不能修改，只能撤销"));
+    m_smartMosaic->setObjectName(QStringLiteral("smartMosaic"));
+    m_smartMosaic->setIcon(QIcon(QStringLiteral(":/icons/smart-mosaic.svg")));
+    m_smartMosaic->setToolTip(tr("智能打码：自动盖住手机号、邮箱、证件号、银行卡号、地址、密码和二维码。"
+                                 "可能有遗漏，发出去之前检查一下"));
+    m_smartMosaicStatus->setObjectName(QStringLiteral("smartMosaicStatus"));
+    modes->addWidget(m_smartMosaic);
+    modes->addWidget(m_smartMosaicStatus);
 
     m_font->setToolTip(tr("字体"));
     createNumberGroup();
@@ -274,6 +283,7 @@ PropertyBar::PropertyBar(ToolState *tools, const QColorTransform &toDisplay, QWi
     connect(m_variantButtons, &QButtonGroup::idClicked, m_tools, &ToolState::setVariant);
     connect(m_modeButtons, &QButtonGroup::idClicked, this, [this](int id) { m_tools->setBrush(id == 1); });
     connect(m_tools, &ToolState::brushChanged, this, &PropertyBar::syncWithStyle);
+    connect(m_smartMosaic, &QToolButton::clicked, this, &PropertyBar::smartMosaicRequested);
     connect(m_blockSize, &QSlider::valueChanged, m_tools, &ToolState::setBlockSize);
     connect(m_width, &QSlider::valueChanged, m_tools, &ToolState::setWidth);
     connect(m_font, &ui::FontBox::opened, m_outline, &QWidget::hide);
@@ -371,6 +381,8 @@ void PropertyBar::syncWithStyle()
     const ToolSpec &spec = toolSpec(*m_tools->tool());
     const bool brush = m_tools->isBrush();
     m_modeButtons->button(brush ? 1 : 0)->setChecked(true);
+    // 提示说的是点文字补上，用画笔时点一下是画一个点。
+    m_smartMosaicStatus->setVisible(!brush && !m_smartMosaicStatus->text().isEmpty());
     const bool text = spec.tool == Tool::Text;
     m_font->setVisible(text);
     m_font->setFamily(style.fontFamily);
@@ -400,8 +412,11 @@ void PropertyBar::syncWithStyle()
     m_cornerRadius->setValue(style.cornerRadius);
     m_color->setColor(style.color);
     m_outline->setStyle(style);
-    if (spec.tool == Tool::Mosaic)
+    if (spec.tool == Tool::Mosaic) {
+        // 里面的提示换了文字，要先算好它们占的大小。
+        m_modes->updateGeometry();
         adjustSize();
+    }
 }
 
 void PropertyBar::focusSlider()
@@ -418,6 +433,18 @@ void PropertyBar::setEditor(QWidget *editor)
 {
     m_width->setFocusProxy(editor);
     m_outline->slider()->setFocusProxy(editor);
+}
+
+void PropertyBar::setSmartMosaicEnabled(bool enabled)
+{
+    m_smartMosaic->setEnabled(enabled);
+}
+
+void PropertyBar::setSmartMosaicStatus(const QString &status)
+{
+    m_smartMosaicStatus->setText(status);
+    if (m_tools->tool())
+        syncWithStyle();
 }
 
 // 只监听有描边的样式按钮。

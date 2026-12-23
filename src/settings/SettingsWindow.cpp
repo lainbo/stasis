@@ -2,6 +2,7 @@
 
 #include "platform/Windowing.h"
 #include "settings/Icon.h"
+#include "settings/MosaicPage.h"
 #include "settings/ShortcutsPage.h"
 #include "ui/Colors.h"
 
@@ -78,6 +79,8 @@ SettingsWindow::SettingsWindow(GlobalShortcuts *globalShortcuts)
 
     new QListWidgetItem(QIcon(QStringLiteral(":/icons/keyboard.svg")), tr("快捷键"), menu);
     pages->addWidget(new ShortcutsPage(globalShortcuts));
+    new QListWidgetItem(QIcon(QStringLiteral(":/icons/smart-mosaic.svg")), tr("智能打码"), menu);
+    pages->addWidget(new MosaicPage);
     menu->setCurrentRow(0);
 
     auto *layout = new QHBoxLayout(this);

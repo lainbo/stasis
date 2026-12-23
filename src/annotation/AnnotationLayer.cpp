@@ -124,6 +124,13 @@ QRectF AnnotationLayer::begin(std::unique_ptr<Annotation> annotation, const QPoi
     return wasMasked == hasMask() ? before | paintedArea(*m_selected) : kEverywhere;
 }
 
+QRectF AnnotationLayer::add(std::unique_ptr<Annotation> annotation)
+{
+    const QRectF area = paintedArea(*annotation);
+    m_items.push_back(std::move(annotation));
+    return area;
+}
+
 QRectF AnnotationLayer::press(const QPointF &pos, const QRectF &visibleArea)
 {
     m_lastPos = pos;
@@ -264,6 +271,8 @@ void AnnotationLayer::clear()
     m_history.resize(1);
     m_history.front().nextNumber = m_nextNumber;
     m_current = 0;
+    m_textLines.clear();
+    ++m_canvasVersion;
 }
 
 bool AnnotationLayer::record(bool merged)
@@ -331,12 +340,21 @@ void AnnotationLayer::translate(const QPointF &offset)
 {
     for (Paintable *item : allItems())
         item->translate(offset);
+    for (QRectF &line : m_textLines)
+        line.translate(offset);
+    ++m_canvasVersion;
 }
 
 void AnnotationLayer::transform(const QTransform &change)
 {
+    // 只移动贴图时画面没有变。
+    if (change.isIdentity())
+        return;
     for (Paintable *item : allItems())
         item->transform(change);
+    for (QRectF &line : m_textLines)
+        line = change.mapRect(line);
+    ++m_canvasVersion;
 }
 
 QRegion AnnotationLayer::handleArea() const
@@ -374,6 +392,20 @@ void AnnotationLayer::paintMask(QPainter &painter, const QRectF &area) const
     }
     maskPainter.end();
     painter.drawImage(area.topLeft(), mask);
+}
+
+bool AnnotationLayer::hasMosaicAt(const QPointF &pos) const
+{
+    return std::ranges::any_of(m_items, [&pos](const auto &item) {
+        const auto *mosaic = dynamic_cast<const MosaicRectangle *>(item.get());
+        return mosaic && mosaic->contains(toItem(*mosaic, pos), 0);
+    });
+}
+
+std::optional<QRectF> AnnotationLayer::textLineAt(const QPointF &pos) const
+{
+    const auto line = std::ranges::find_if(m_textLines, [&pos](const QRectF &line) { return line.contains(pos); });
+    return line != m_textLines.end() ? std::optional(*line) : std::nullopt;
 }
 
 bool AnnotationLayer::hasMask() const

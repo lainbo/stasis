@@ -1,7 +1,7 @@
 #include "settings/ShortcutRow.h"
 
 #include "settings/Icon.h"
-#include "ui/Colors.h"
+#include "settings/PageLayout.h"
 #include "ui/ShortcutField.h"
 
 #include <QGridLayout>
@@ -43,23 +43,15 @@ ShortcutRow::ShortcutRow(Command command, QWidget *parent)
     , m_command(std::move(command))
     , m_field(new ui::ShortcutField(this))
     , m_clearButton(new QPushButton(tr("清除"), this))
-    , m_problem(new QLabel(this))
+    , m_problem(createProblem(this))
 {
     m_clearButton->setObjectName("clear");
     // 按下时焦点留在按键的框里，否则框会先取消，按钮跟着消失，点不中。
     m_clearButton->setFocusPolicy(Qt::ClickFocus);
     m_clearButton->setFocusProxy(m_field);
     m_clearButton->hide();
-    m_problem->setObjectName("problem");
-    QPalette palette;
-    palette.setColor(QPalette::WindowText, ui::kPrimaryColor);
-    m_problem->setPalette(palette);
-    m_problem->hide();
 
-    auto *layout = new QGridLayout(this);
-    layout->setContentsMargins(12, 6, 12, 6);
-    layout->setHorizontalSpacing(12);
-    layout->setVerticalSpacing(4);
+    QGridLayout *layout = createRowLayout(this);
     layout->setColumnStretch(1, 1);
     layout->addWidget(new Icon(m_command.icon, this), 0, 0);
     layout->addWidget(new QLabel(m_command.name, this), 0, 1);

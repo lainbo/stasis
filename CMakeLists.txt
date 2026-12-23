@@ -162,6 +162,7 @@ target_link_libraries(Stasis PRIVATE
     "-framework CoreVideo"
     "-framework ScreenCaptureKit"
     "-framework VideoToolbox"
+    "-framework Vision"
 )
 
 set_target_properties(Stasis PROPERTIES

@@ -33,6 +33,13 @@ public:
     void focusSlider();
     // 正在编辑文字时，点粗细和描边的滑杆后按键仍然交给 editor。为空时恢复。
     void setEditor(QWidget *editor);
+    // 能不能点“智能打码”。
+    void setSmartMosaicEnabled(bool enabled);
+    // 智能打码的结果，或者正在识别的提示。为空时不显示。菜单的大小会变，要重新摆放。
+    void setSmartMosaicStatus(const QString &status);
+
+signals:
+    void smartMosaicRequested();
 
 protected:
     bool eventFilter(QObject *object, QEvent *event) override;
@@ -52,6 +59,8 @@ private:
     QWidget *m_variantSeparator = nullptr;
     QWidget *m_modes = nullptr;
     QButtonGroup *m_modeButtons = nullptr;
+    QToolButton *m_smartMosaic = nullptr;
+    QLabel *m_smartMosaicStatus = nullptr;
     ui::FontBox *m_font = nullptr;
     // 数字类型和下一个序号，只在选中序号工具时显示。
     QWidget *m_numberGroup = nullptr;

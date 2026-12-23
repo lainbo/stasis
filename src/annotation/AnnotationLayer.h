@@ -2,7 +2,9 @@
 
 #include "annotation/Annotation.h"
 
+#include <QList>
 #include <QPointF>
+#include <QRectF>
 #include <QRegion>
 #include <QSet>
 
@@ -47,6 +49,8 @@ public:
     QRectF beginStroke(std::unique_ptr<MosaicStroke> stroke, const QPointF &pos);
     // 从 pos 开始画 annotation，画完后它成为选中的标注。序号用 nextNumber() 的数字，下一个随之加 1。
     QRectF begin(std::unique_ptr<Annotation> annotation, const QPointF &pos);
+    // 加上一个已经画好的标注，不选中它，也不影响正在画的。
+    QRectF add(std::unique_ptr<Annotation> annotation);
     // 开始拖动 pos 处的手柄；没有手柄时选中这里的标注并开始拖动。只在两者有其一时调用。
     QRectF press(const QPointF &pos, const QRectF &visibleArea);
     // constrained 表示按住了 Shift，见 Annotation::dragTo()。
@@ -77,6 +81,16 @@ public:
     int nextNumber() const { return m_nextNumber; }
     // 用户改了下一个序号。这不算一步，但是撤销之后放的序号时要退回到这个数字。
     void setNextNumber(int number);
+    // pos 处有没有矩形的马赛克。
+    bool hasMosaicAt(const QPointF &pos) const;
+
+    // 画面里每行文字的范围，跟着画面变，清空标注时一起清空。没有识别过文字时为空。
+    void setTextLines(const QList<QRectF> &lines) { m_textLines = lines; }
+    // pos 处那行文字的范围，没有时为空。
+    std::optional<QRectF> textLineAt(const QPointF &pos) const;
+    // 清空过标注，或者画面移动、翻转、旋转或缩放过，就会变。变了以后，之前算好的坐标不能再用。
+    int canvasVersion() const { return m_canvasVersion; }
+
     // 有没有聚光灯。有的时候显示遮罩。
     bool hasMask() const;
 
@@ -134,6 +148,8 @@ private:
     std::vector<State> m_history = std::vector<State>(1);
     // 现在是第几步，后面的是撤销掉的。
     size_t m_current = 0;
+    QList<QRectF> m_textLines;
+    int m_canvasVersion = 0;
     MosaicStroke *m_stroke = nullptr;
     bool m_spotlightActive = false;
     Annotation *m_selected = nullptr;

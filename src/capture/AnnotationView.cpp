@@ -3,8 +3,10 @@
 #include "annotation/TextAnnotation.h"
 #include "capture/CaptureToolbar.h"
 #include "capture/DrawingCursor.h"
+#include "capture/MosaicRules.h"
 #include "capture/MouseKeys.h"
 #include "capture/PanelLayout.h"
+#include "capture/PrivateContent.h"
 #include "capture/PropertyBar.h"
 #include "capture/Shortcuts.h"
 #include "capture/ToolState.h"
@@ -20,7 +22,9 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPixmap>
+#include <QRegularExpression>
 #include <QWheelEvent>
+#include <QtConcurrentRun>
 
 #include <algorithm>
 #include <array>
@@ -91,6 +95,7 @@ AnnotationView::AnnotationView(const QImage &image, ToolState *tools, Qt::Window
     // 二级菜单先于本窗口连接工具切换的信号：换好按钮、算好尺寸后，本窗口再摆放它。
     m_propertyBar = new PropertyBar(tools, m_toDisplay, this);
     m_propertyBar->hide();
+    connect(m_propertyBar, &PropertyBar::smartMosaicRequested, this, &AnnotationView::startSmartMosaic);
     connect(tools, &ToolState::toolChanged, this, &AnnotationView::onToolChanged);
     connect(tools, &ToolState::styleChanged, this, &AnnotationView::onStyleChanged);
     connect(tools, &ToolState::brushChanged, this, [this] {
@@ -251,6 +256,8 @@ void AnnotationView::mouseReleaseEvent(QMouseEvent *event)
             deleteSelectedAnnotation();
         else if (m_editOnRelease)
             startEditing();
+        else if (drawing && m_tools->tool() == Tool::Mosaic && !m_annotations.selected())
+            coverTextLine(m_pressPos);
         // 上面的操作可能移动了贴图的窗口。
         updateCursor(mapFromGlobal(event->globalPosition()));
         return;
@@ -470,7 +477,68 @@ void AnnotationView::clearAnnotations()
 {
     m_annotations.clear();
     m_annotations.setNextNumber(m_tools->nextNumber());
+    m_propertyBar->setSmartMosaicStatus({});
     updateAnnotations({});
+}
+
+void AnnotationView::startSmartMosaic()
+{
+    // 盖住的地方要能选中和调整，漏掉的要能点一下补上，用画笔时都做不到。
+    m_tools->setBrush(false);
+    m_propertyBar->setSmartMosaicEnabled(false);
+    m_propertyBar->setSmartMosaicStatus(tr("正在识别…"));
+    updatePanels();
+
+    const QRect pixels = toPixels(exportedArea()) & m_image.rect();
+    const auto showContent = [this, pixels, scale = m_image.devicePixelRatio(), style = m_tools->style(),
+                              version = m_annotations.canvasVersion()](const PrivateContent &content) {
+        m_propertyBar->setSmartMosaicEnabled(true);
+        if (version != m_annotations.canvasVersion()) {
+            m_propertyBar->setSmartMosaicStatus({});
+            updatePanels();
+            return;
+        }
+        const auto toImage = [&](const QRect &found) {
+            const QRect rect = found.translated(pixels.topLeft()) & pixels;
+            return QRectF(QPointF(rect.topLeft()) / scale, QSizeF(rect.size()) / scale);
+        };
+        QList<QRectF> lines;
+        for (const QRect &line : content.lines)
+            lines.append(toImage(line));
+        m_annotations.setTextLines(lines);
+        QRectF changed;
+        for (const QRect &secret : content.secrets) {
+            // 之前已经盖住的不再叠一层。
+            if (const QRectF area = toImage(secret); !m_annotations.hasMosaicAt(area.center()))
+                changed |= m_annotations.add(createMosaic(style, area));
+        }
+        if (!content.secrets.isEmpty())
+            m_propertyBar->setSmartMosaicStatus(tr("盖住了 %1 处，漏掉的点一下补上").arg(content.secrets.size()));
+        else if (!lines.isEmpty())
+            m_propertyBar->setSmartMosaicStatus(tr("没有找到隐私信息，点文字盖住整行"));
+        else
+            m_propertyBar->setSmartMosaicStatus(tr("没有识别到文字，请手动打码"));
+        updateAnnotations(changed);
+        updatePanels();
+    };
+    QtConcurrent::run(findPrivateContent, m_image.copy(pixels), mosaicPatterns()).then(this, showContent);
+}
+
+void AnnotationView::coverTextLine(const QPointF &pos)
+{
+    const auto line = m_annotations.textLineAt(pos);
+    if (!line)
+        return;
+    const QRectF changed = m_annotations.begin(createMosaic(m_tools->style(), *line), pos);
+    updateAnnotations(changed | m_annotations.finish(visibleArea()));
+}
+
+std::unique_ptr<annotation::Annotation> AnnotationView::createMosaic(const annotation::Style &style,
+                                                                     const QRectF &area) const
+{
+    auto mosaic = createAnnotation(Tool::Mosaic, style, area.topLeft(), m_textures);
+    mosaic->dragTo(area.bottomRight(), false);
+    return mosaic;
 }
 
 void AnnotationView::finishAnnotating()
@@ -560,6 +628,16 @@ void AnnotationView::paintAnnotations(QPainter &painter, const QRect &area) cons
 void AnnotationView::deleteSelectedAnnotation()
 {
     updateAnnotations(m_annotations.removeSelected());
+}
+
+QRect AnnotationView::toPixels(const QRect &rect) const
+{
+    const qreal dpr = m_image.devicePixelRatio();
+    const int left = qRound(rect.x() * dpr);
+    const int top = qRound(rect.y() * dpr);
+    const int right = qRound((rect.x() + rect.width()) * dpr);
+    const int bottom = qRound((rect.y() + rect.height()) * dpr);
+    return QRect(left, top, right - left, bottom - top);
 }
 
 QImage AnnotationView::annotatedImage(const QRect &pixels) const

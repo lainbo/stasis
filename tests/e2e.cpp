@@ -13,6 +13,7 @@
 #include "capture/PropertyBar.h"
 #include "capture/Shortcuts.h"
 #include "capture/Tools.h"
+#include "platform/ContentDetection.h"
 #include "platform/FontNames.h"
 #include "platform/GlobalHotkey.h"
 #include "platform/KeyPresses.h"
@@ -52,6 +53,7 @@
 #include <QMimeData>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QPushButton>
 #include <QRandomGenerator>
 #include <QScreen>
 #include <QScrollArea>
@@ -246,6 +248,12 @@ struct FakeFinder : platform::ElementFinder {
     std::function<void(QList<QRect>)> done;
 };
 
+// 系统能认出的电话和地址。
+const QStringList kKnownContacts{"021-61234567", "上海市浦东新区世纪大道100号"};
+// 代替二维码的色块，边长是物理像素。
+constexpr QRgb kQrColor = qRgb(255, 0, 255);
+constexpr int kQrSize = 120;
+
 // 被其他程序占用、不能再注册的全局快捷键。
 QList<QKeySequence> takenHotkeys;
 // 本程序已经注册的全局快捷键。和 macOS 一样，同一个不能注册两次。
@@ -407,6 +415,30 @@ void closeOutsideMenus()
 std::unique_ptr<ElementFinder> createElementFinder()
 {
     return std::make_unique<FakeFinder>();
+}
+
+QList<TextRange> findContacts(const QString &text)
+{
+    QList<TextRange> found;
+    for (const QString &contact : kKnownContacts) {
+        if (const qsizetype from = text.indexOf(contact); from >= 0)
+            found.append({from, contact.size()});
+    }
+    return found;
+}
+
+QList<QRect> findQrCodes(const QImage &image)
+{
+    QList<QRect> found;
+    for (int y = 0; y < image.height(); ++y) {
+        for (int x = 0; x < image.width(); ++x) {
+            const bool isCorner = image.pixel(x, y) == kQrColor && (x == 0 || image.pixel(x - 1, y) != kQrColor)
+                && (y == 0 || image.pixel(x, y - 1) != kQrColor);
+            if (isCorner)
+                found.append({x, y, kQrSize, kQrSize});
+        }
+    }
+    return found;
 }
 
 // 系统语言是简体中文时的几个名字，测试的结果和运行它的机器的语言无关。
@@ -753,6 +785,21 @@ private slots:
     void mosaicKeepsMutedColors();
     void mosaicStaysPutWhenCropping();
     void mosaicSamplesSurroundings();
+    void smartMosaicCoversPrivateContent();
+    void smartMosaicLeavesOtherTextAlone();
+    void smartMosaicCanBeCorrected();
+    void clickingTextCoversItsLine();
+    void smartMosaicReportsNothingFound_data();
+    void smartMosaicReportsNothingFound();
+    void smartMosaicWaitsForDrawing();
+    void reselectingDiscardsSmartMosaic();
+    void smartMosaicCoversWholeLongCapture();
+    void smartMosaicFollowsPin();
+    void ownRulesCoverText();
+    void ownRulesCanBeDeleted();
+    void wrongRuleIsExplained_data();
+    void wrongRuleIsExplained();
+    void ownRulesScrollIntoView();
     void savedStylesStayReadable();
     void panelsKeepShortcutsWorking();
     void panelsFitAfterSwitchingTools();
@@ -973,6 +1020,12 @@ private:
     void saveWith(const std::function<void(QFileDialog *)> &finish);
     // 像用户那样从工具栏打开工具。工具栏里没有这个工具时返回 false。
     bool openTool(const ToolSpec &spec);
+    // 点马赛克的“智能打码”，不等它识别完。
+    void startSmartMosaic();
+    // 同上，等到识别完。
+    void runSmartMosaic();
+    // 智能打码按钮旁边的提示，没有时为空。
+    QString smartMosaicStatus() const;
     // 用打开的工具从 from 拖到 to 画一个标注，坐标是屏幕上的位置。文字工具拖出的是空的框，还要输入内容再结束编辑。
     void draw(const ToolSpec &spec, const QPoint &from, const QPoint &to);
     // 正在编辑文字时的输入框，没有在编辑时为空。
@@ -1021,6 +1074,18 @@ private:
     QString shownShortcut(const QString &name) const;
     // 这一行下面显示的问题，没有时为空。
     QString shortcutProblem(const QString &name) const;
+    // 打开设置窗口里的“智能打码”。
+    void openMosaicSettings();
+    // “智能打码”里的规则，从上到下，空着的也算。
+    QList<QLineEdit *> ruleFields() const;
+    // 点 parent 里写着 text 的按钮。
+    void clickPushButton(const QWidget *parent, const QString &text) const;
+    // 点“添加规则”，再输入 rule。
+    void addRule(const QString &rule);
+    // 点 field 右边的“删除”。
+    void deleteRule(const QLineEdit *field) const;
+    // field 下面显示的问题，没有时为空。
+    QString ruleProblem(const QLineEdit *field) const;
     // 点设置窗口里名字是 name 的标签。
     void openTab(const QString &name) const;
     // 现在看得到 name 这一行。
@@ -8927,6 +8992,384 @@ platform::ScreenFrame textFrame(const QList<std::pair<QPoint, QString>> &lines, 
     return frame;
 }
 
+// textFrame() 里从 pos 开始写的文字，prefix 后面的 text 在屏幕上的范围。
+QRect textArea(const QPoint &pos, const QString &prefix, const QString &text)
+{
+    QFont font("PingFang SC");
+    font.setPixelSize(14);
+    const QFontMetrics metrics(font);
+    const int left = metrics.horizontalAdvance(prefix);
+    return metrics.tightBoundingRect(text).translated(pos + QPoint(left, 0));
+}
+
+// 屏幕上的 area 在导出的图片里的内容。
+QImage partOf(const QImage &image, const QRect &area)
+{
+    return image.copy(QRect((area.topLeft() - kSelection.topLeft()) * kScale, area.size() * kScale));
+}
+
+// 图片里的文字全部被蓝色的噪点色块盖住，除了空白的地方看不到别的。
+bool isCovered(const QImage &image)
+{
+    int covered = 0;
+    for (int y = 0; y < image.height(); ++y) {
+        for (int x = 0; x < image.width(); ++x) {
+            const QColor color = image.pixelColor(x, y);
+            if (color.blue() - color.red() >= 80)
+                ++covered;
+            else if (color != Qt::white)
+                return false;
+        }
+    }
+    return covered > 0;
+}
+
+void CaptureTest::startSmartMosaic()
+{
+    QVERIFY(openTool(toolSpec(Tool::Mosaic)));
+    auto *button = propertyBar()->findChild<QToolButton *>("smartMosaic");
+    QVERIFY(button && button->isVisible() && button->isEnabled());
+    QTest::mouseClick(button, Qt::LeftButton);
+    // 识别完之前不能再点。
+    QVERIFY(!button->isEnabled());
+}
+
+void CaptureTest::runSmartMosaic()
+{
+    startSmartMosaic();
+    QTRY_VERIFY_WITH_TIMEOUT(propertyBar()->findChild<QToolButton *>("smartMosaic")->isEnabled(), 20000);
+}
+
+QString CaptureTest::smartMosaicStatus() const
+{
+    const auto *label = propertyBar()->findChild<QLabel *>("smartMosaicStatus");
+    if (!label->isVisible())
+        return {};
+    const bool complete = label->width() >= label->sizeHint().width()
+        && propertyBar()->rect().contains(QRect(label->mapTo(propertyBar(), QPoint()), label->size()))
+        && m_view->rect().contains(propertyBar()->geometry());
+    return complete ? label->text() : "显示不全：" + label->text();
+}
+
+// 只盖住隐私信息，同一行里的其他文字仍然看得见。
+void CaptureTest::smartMosaicCoversPrivateContent()
+{
+    struct Line {
+        QString before;
+        QString secret;
+        QString after;
+    };
+    const QList<Line> lines{
+        {"邮箱 ", "zhang.wei@example.com", " 用于接收各种通知"},
+        {"手机号码：", "13812345678", "（已经验证过了）"},
+        {"备用号码 ", "+86 139 1234 5678", " 只在上班时间接听"},
+        {"身份证号 ", "11010519491231002X", " 有效期至 2036.05.01"},
+        {"银行卡 ", "6222 0212 3456 7894", " 储蓄卡，尾号不变"},
+        {"车牌号 ", "沪A·12345", " 停在地下二层"},
+        {"服务器 ", "192.168.31.25", " 端口 2222，已经启动"},
+        {"访问密钥 ", "sk-proj-Ab3dEfGh1JkLmN0pQrStUvWx", " 每月更换"},
+        {"DB_PASSWORD=", "hunter2Secret!", " DB_PORT=5432"},
+        {"密码：", "correct-horse", " 请不要告诉别人"},
+        {"password: ", "Tq9(x7Lm2", " 每月更换一次"},
+        {"客服座机 ", "021-61234567", " 工作日有人接听"},
+        {"收货地址：", "上海市浦东新区世纪大道100号", " 放在门口就行"},
+    };
+    const auto place = [](qsizetype line) { return QPoint(120, 110 + int(line) * 22); };
+    QList<std::pair<QPoint, QString>> texts;
+    for (const Line &line : lines)
+        texts.append({place(texts.size()), line.before + line.secret + line.after});
+    platform::ScreenFrame frame = textFrame(texts);
+    const QRect code({500, 100}, QSize(kQrSize, kQrSize) / kScale);
+    QPainter(&frame.image).fillRect(code, QColor(kQrColor));
+    openWithSelection(frame);
+    const QImage blank = exported();
+    QVERIFY(openTool(toolSpec(Tool::Mosaic)));
+    variantButtons()[1]->click();
+    // 识别出来的要能选中和调整，所以换成矩形。
+    QTest::mouseClick(propertyBar()->findChild<QToolButton *>("brush"), Qt::LeftButton);
+    startSmartMosaic();
+    QVERIFY(propertyBar()->findChild<QToolButton *>("rectangle")->isChecked());
+    QCOMPARE(smartMosaicStatus(), "正在识别…");
+    QVERIFY(repaintsEverythingChangedBy(
+        [&] { QTRY_VERIFY_WITH_TIMEOUT(propertyBar()->findChild<QToolButton *>("smartMosaic")->isEnabled(), 20000); }));
+    QCOMPARE(smartMosaicStatus(), "盖住了 14 处，漏掉的点一下补上");
+
+    const QImage covered = exported();
+    QVERIFY(isCovered(partOf(covered, code)));
+    for (qsizetype i = 0; i < lines.size(); ++i) {
+        const auto &[before, secret, after] = lines[i];
+        QVERIFY2(isCovered(partOf(covered, textArea(place(i), before, secret))), qPrintable(secret));
+        // 紧挨着的一两个字可能盖住一点。
+        const QRect start = textArea(place(i), {}, before.chopped(2));
+        const QRect end = textArea(place(i), before + secret + after.first(3), after.sliced(3));
+        QCOMPARE(partOf(covered, start), partOf(blank, start));
+        QCOMPARE(partOf(covered, end), partOf(blank, end));
+    }
+
+    // 算一步，一次撤销全部去掉。
+    clickButton(toolbar(), "撤销");
+    QCOMPARE(difference(exported(), blank), "");
+    QVERIFY(!canUndo());
+    clickButton(toolbar(), "重做");
+    QCOMPARE(difference(exported(), covered), "");
+}
+
+void CaptureTest::smartMosaicLeavesOtherTextAlone()
+{
+    openWithSelection(textFrame({
+        {{120, 110}, "订单号 202612231234567890 一共 128 件，金额 ¥1,288.00"},
+        {{120, 140}, "版本 26.4.1 (20E246) 构建于 2026-12-23 16:22:08"},
+        {{120, 170}, "commit 6f41cde8a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5"},
+        // 末位校验不对，不是银行卡号。
+        {{120, 200}, "流水号 6222021234567890 已经入账"},
+        {{120, 230}, "本机地址 127.0.0.1:8080，尺寸 1920 x 1080"},
+        {{120, 260}, "const token = readToken2(input); 忘记密码？"},
+        {{120, 290}, "password: string; 新iPhone 的 risk-assessment-framework-v2"},
+    }));
+    const QImage blank = exported();
+    runSmartMosaic();
+    QCOMPARE(difference(exported(), blank), "");
+    QCOMPARE(smartMosaicStatus(), "没有找到隐私信息，点文字盖住整行");
+    QVERIFY(!canUndo());
+}
+
+// 盖住的地方和自己画的矩形一样，可以选中、调整和删除。
+void CaptureTest::smartMosaicCanBeCorrected()
+{
+    const QString phone = "13812345678";
+    const QString email = "zhang.wei@example.com";
+    openWithSelection(textFrame({{{150, 150}, phone}, {{150, 250}, email}}));
+    const QRect phoneArea = textArea({150, 150}, {}, phone);
+    const QRect emailArea = textArea({150, 250}, {}, email);
+    const QImage blank = exported();
+    QVERIFY(openTool(toolSpec(Tool::Mosaic)));
+    variantButtons()[1]->click();
+    // 指着手机号的箭头不算打过码。
+    QVERIFY(openTool(toolSpec(Tool::Arrow)));
+    drag(m_overlay, {300, 200}, phoneArea.center());
+    runSmartMosaic();
+    QVERIFY(isCovered(partOf(exported(), phoneArea)));
+    QVERIFY(isCovered(partOf(exported(), emailArea)));
+
+    // 再点一次不会叠上第二层，删掉以后就露出来。
+    const QImage covered = exported();
+    runSmartMosaic();
+    QCOMPARE(difference(exported(), covered), "");
+    clickView(emailArea.center());
+    QTest::keyClick(m_overlay, Qt::Key_Backspace);
+    QCOMPARE(partOf(exported(), emailArea), partOf(blank, emailArea));
+    QVERIFY(isCovered(partOf(exported(), phoneArea)));
+    // 删掉的再点一次会重新盖上。
+    runSmartMosaic();
+    QCOMPARE(difference(exported(), covered), "");
+}
+
+// 漏掉的文字点一下就盖住整行，再拖两头调整长度。
+void CaptureTest::clickingTextCoversItsLine()
+{
+    const QString text = "手机号 1234567 没有被识别到";
+    openWithSelection(textFrame({{{150, 150}, text}, {{150, 250}, "第二行也要盖住"}}));
+    const QRect first = textArea({150, 150}, {}, text);
+    const QRect second = textArea({150, 250}, {}, "第二行也要盖住");
+    const QImage blank = exported();
+    QVERIFY(openTool(toolSpec(Tool::Mosaic)));
+    variantButtons()[1]->click();
+    // 还没有识别过，点了没有反应。
+    clickView(first.center());
+    QCOMPARE(difference(exported(), blank), "");
+
+    runSmartMosaic();
+    QCOMPARE(difference(exported(), blank), "");
+    QVERIFY(repaintsEverythingChangedBy([&] { clickView(first.center()); }));
+    QVERIFY(isCovered(partOf(exported(), first)));
+    QCOMPARE(partOf(exported(), second), partOf(blank, second));
+    // 刚盖住的是选中的，拖右边的手柄缩短。
+    const QRect changed = [&] {
+        const QList<QPoint> pixels = changedPixels(blank, exported());
+        const auto [left, right] = std::ranges::minmax_element(pixels, {}, &QPoint::x);
+        return QRect(QPoint(left->x(), 0) / kScale, QPoint(right->x(), 0) / kScale).translated(kSelection.topLeft());
+    }();
+    const QRect number = textArea({150, 150}, "手机号 ", "1234567");
+    const QRect rest = textArea({150, 150}, "手机号 1234567 没", "有被识别到");
+    drag(m_overlay, {changed.right() + 1, first.center().y()}, {number.right() + 6, first.center().y()});
+    QVERIFY(isCovered(partOf(exported(), number)));
+    QCOMPARE(partOf(exported(), rest), partOf(blank, rest));
+
+    // 接着点另一行，不用先取消选中。
+    clickView(second.center());
+    QVERIFY(isCovered(partOf(exported(), second)));
+    // 点空白的地方只取消选中，拖动仍然是画矩形。
+    const QImage covered = exported();
+    clickView({450, 330});
+    QCOMPARE(difference(exported(), covered), "");
+    QVERIFY(drawnOnce({450, 300, 60, 40}) != covered);
+    clickButton(toolbar(), "撤销");
+    clickButton(toolbar(), "撤销");
+    clickButton(toolbar(), "撤销");
+    QCOMPARE(partOf(exported(), second), partOf(blank, second));
+    QVERIFY(isCovered(partOf(exported(), number)));
+
+    // 用其他工具点文字，不会打码。
+    QVERIFY(openTool(toolSpec(Tool::Rectangle)));
+    const QImage before = exported();
+    clickView(second.center());
+    QCOMPARE(difference(exported(), before), "");
+    // 用画笔时点一下是补一个圆点，不显示点文字的提示。
+    QVERIFY(openTool(toolSpec(Tool::Mosaic)));
+    QVERIFY(!smartMosaicStatus().isEmpty());
+    QTest::mouseClick(propertyBar()->findChild<QToolButton *>("brush"), Qt::LeftButton);
+    QCOMPARE(smartMosaicStatus(), "");
+    clickView(second.center());
+    QVERIFY(!isCovered(partOf(exported(), second)));
+}
+
+void CaptureTest::smartMosaicReportsNothingFound_data()
+{
+    QTest::addColumn<QString>("text");
+    QTest::addColumn<QString>("status");
+    QTest::newRow("没有文字") << "" << "没有识别到文字，请手动打码";
+    QTest::newRow("没有隐私信息") << "今天天气不错" << "没有找到隐私信息，点文字盖住整行";
+}
+
+void CaptureTest::smartMosaicReportsNothingFound()
+{
+    QFETCH(QString, text);
+    QFETCH(QString, status);
+    openWithSelection(textFrame({{{150, 150}, text}}));
+    const QImage blank = exported();
+    runSmartMosaic();
+    QCOMPARE(smartMosaicStatus(), status);
+    QCOMPARE(difference(exported(), blank), "");
+}
+
+// 识别时可以接着画，画到一半识别完了也不会打断。
+void CaptureTest::smartMosaicWaitsForDrawing()
+{
+    const QString phone = "13812345678";
+    openWithSelection(textFrame({{{150, 150}, phone}}));
+    const QRect area = textArea({150, 150}, {}, phone);
+    QVERIFY(openTool(toolSpec(Tool::Mosaic)));
+    variantButtons()[1]->click();
+    startSmartMosaic();
+    const auto *button = propertyBar()->findChild<QToolButton *>("smartMosaic");
+    QVERIFY(openTool(toolSpec(Tool::Rectangle)));
+    variantButtons()[kFilled]->click();
+    QTest::mousePress(m_overlay, Qt::LeftButton, {}, {300, 250});
+    QTest::mouseMove(m_overlay, {350, 280});
+    QTRY_VERIFY_WITH_TIMEOUT(button->isEnabled(), 20000);
+    QVERIFY(isCovered(partOf(exported(), area)));
+    QTest::mouseMove(m_overlay, {400, 300});
+    QTest::mouseRelease(m_overlay, Qt::LeftButton, {}, {400, 300});
+    QCOMPARE(openedTool(), "矩形");
+    // 正在画的是选中的，删掉它以后打的码还在。
+    const QImage drawn = exported();
+    QTest::keyClick(m_overlay, Qt::Key_Backspace);
+    QVERIFY(exported() != drawn);
+    QVERIFY(isCovered(partOf(exported(), area)));
+}
+
+// 识别时换了选区，之前的结果不能画到新的选区里。
+void CaptureTest::reselectingDiscardsSmartMosaic()
+{
+    openWithSelection(textFrame({{{150, 150}, "13812345678"}}));
+    const QImage blank = exported();
+    startSmartMosaic();
+    const auto *button = propertyBar()->findChild<QToolButton *>("smartMosaic");
+    QTest::mouseClick(m_overlay, Qt::RightButton, {}, {300, 300});
+    QVERIFY(!m_overlay->hasSelection());
+    closeTool();
+    drag(m_overlay, kSelection.topLeft(), kSelection.topLeft() + QPoint(kSelection.width(), kSelection.height()));
+    QTRY_VERIFY_WITH_TIMEOUT(button->isEnabled(), 20000);
+    QCOMPARE(difference(exported(), blank), "");
+    QVERIFY(openTool(toolSpec(Tool::Mosaic)));
+    QCOMPARE(smartMosaicStatus(), "");
+    // 上一个选区里识别出的文字也不再有反应。
+    runSmartMosaic();
+    QVERIFY(exported() != blank);
+    QTest::keyClick(m_overlay, Qt::Key_Z, Qt::ControlModifier);
+    QTest::mouseClick(m_overlay, Qt::RightButton, {}, {300, 300});
+    closeTool();
+    drag(m_overlay, kSelection.topLeft(), kSelection.topLeft() + QPoint(kSelection.width(), kSelection.height()));
+    QVERIFY(openTool(toolSpec(Tool::Mosaic)));
+    QCOMPARE(smartMosaicStatus(), "");
+    clickView({180, 146});
+    QCOMPARE(difference(exported(), blank), "");
+}
+
+// 长图里翻到别处才看得见的内容也一起处理。
+void CaptureTest::smartMosaicCoversWholeLongCapture()
+{
+    ScrollingPage page({1360, 6000});
+    page.page.fill(Qt::white);
+    QPainter painter(&page.page);
+    QFont font("PingFang SC");
+    font.setPixelSize(28);
+    painter.setFont(font);
+    // 滚动时靠这些文字对上相邻的两帧。
+    for (int y = 140; y < 5800; y += 44)
+        painter.drawText(900, y, QString("第 %1 行").arg(y));
+    painter.drawText(120, 300, "13812345678");
+    painter.drawText(120, 4000, "13987654321");
+    painter.fillRect(QRect(120, 4400, kQrSize, kQrSize), QColor(kQrColor));
+    painter.end();
+    startLongCapture(page);
+    page.scrollTo({0, 4300});
+    const QImage blank = stoppedLongCapture();
+    QVERIFY(openTool(toolSpec(Tool::Mosaic)));
+    variantButtons()[1]->click();
+    runSmartMosaic();
+    QCOMPARE(smartMosaicStatus(), "盖住了 3 处，漏掉的点一下补上");
+    const QImage covered = exported();
+    const QPoint start = page.visible(kSelection, {}).topLeft();
+    for (const QRect &area :
+         {QRect(110, 270, 240, 40), QRect(110, 3970, 240, 40), QRect(120, 4400, kQrSize, kQrSize)}) {
+        const QRect place = area.translated(-start);
+        QVERIFY(blank.rect().contains(place));
+        QVERIFY(isCovered(covered.copy(place)));
+    }
+}
+
+// 贴图也能用。移动、翻转或改变大小以后，点文字补上的位置仍然是对的。
+void CaptureTest::smartMosaicFollowsPin()
+{
+    const QString phone = "13812345678";
+    const QString missed = "第二行也要盖住";
+    PinnedImage *pin = pinSelection(textFrame({{{150, 150}, phone}, {{150, 250}, missed}}));
+    const QRect phoneArea = textArea({150, 150}, {}, phone);
+    const QRect missedArea = textArea({150, 250}, {}, missed);
+    const QPoint missedCenter = missedArea.center() - kSelection.topLeft();
+    annotatePin(pin);
+    const auto *button = propertyBar()->findChild<QToolButton *>("smartMosaic");
+    QVERIFY(openTool(toolSpec(Tool::Mosaic)));
+    variantButtons()[1]->click();
+    // 识别时移动贴图没有影响。
+    startSmartMosaic();
+    closeTool();
+    dragPin(pin, pin->mapFromGlobal(QPoint(400, 300)), {20, 10});
+    QTRY_VERIFY_WITH_TIMEOUT(button->isEnabled(), 20000);
+    QVERIFY(isCovered(partOf(copiedPin(pin), phoneArea)));
+
+    // 水平翻转，再从右下角缩小到一半，然后点第二行。
+    choosePinMenu(pin, "水平翻转");
+    const QPoint corner = kSelection.topLeft() + QPoint(20, 10);
+    dragPin(pin, pin->mapFromGlobal(corner + QPoint(kSelection.width() - 1, kSelection.height() - 1)), {-250, -150});
+    QVERIFY(openTool(toolSpec(Tool::Mosaic)));
+    clickView(corner + QPoint(kSelection.width() - missedCenter.x(), missedCenter.y()) / 2);
+    const QImage image = copiedPin(pin).flipped(Qt::Horizontal);
+    QVERIFY(isCovered(partOf(image, missedArea)));
+    QVERIFY(isCovered(partOf(image, phoneArea)));
+
+    // 识别到一半翻转了贴图，结果对不上了，不画上去。
+    clickButton(toolbar(), "撤销");
+    clickButton(toolbar(), "撤销");
+    const QImage blank = copiedPin(pin);
+    startSmartMosaic();
+    choosePinMenu(pin, "水平翻转");
+    QTRY_VERIFY_WITH_TIMEOUT(button->isEnabled(), 20000);
+    QCOMPARE(smartMosaicStatus(), "");
+    QCOMPARE(difference(copiedPin(pin), blank.flipped(Qt::Horizontal)), "");
+}
+
 void CaptureTest::textCanBeCopied()
 {
     // 同一行里隔得远的文字用空格隔开。选区外面的文字不识别。
@@ -9627,12 +10070,220 @@ void CaptureTest::changedShortcutsReachOpenPins()
     QCOMPARE(openedTool(), "箭头");
 }
 
+void CaptureTest::openMosaicSettings()
+{
+    openSettings();
+    auto *menu = m_settings->findChild<QListWidget *>();
+    const auto items = menu->findItems("智能打码", Qt::MatchExactly);
+    QCOMPARE(items.size(), 1);
+    QTest::mouseClick(menu->viewport(), Qt::LeftButton, {}, menu->visualItemRect(items.first()).center());
+    QVERIFY(!shortcutRow("截图")->isVisible());
+}
+
+QList<QLineEdit *> CaptureTest::ruleFields() const
+{
+    QList<QLineEdit *> fields = m_settings->findChildren<QLineEdit *>();
+    fields.removeIf([](const QLineEdit *field) { return !field->isVisible(); });
+    std::ranges::sort(fields, {},
+                      [this](const QLineEdit *field) { return field->mapTo(m_settings.get(), QPoint()).y(); });
+    return fields;
+}
+
+void CaptureTest::clickPushButton(const QWidget *parent, const QString &text) const
+{
+    for (auto *button : parent->findChildren<QPushButton *>()) {
+        if (button->text() == text && button->isVisible()) {
+            QTest::mouseClick(button, Qt::LeftButton);
+            return;
+        }
+    }
+    QFAIL(qPrintable("没有显示按钮：" + text));
+}
+
+void CaptureTest::addRule(const QString &rule)
+{
+    clickPushButton(m_settings.get(), "添加规则");
+    // 光标已经在新的一行里，直接输入。
+    QTest::qWait(0);
+    auto *field = qobject_cast<QLineEdit *>(QApplication::focusWidget());
+    QVERIFY(field);
+    QCOMPARE(field, ruleFields().last());
+    QCOMPARE(field->text(), "");
+    typeText(rule);
+    QCOMPARE(field->text(), rule);
+}
+
+void CaptureTest::deleteRule(const QLineEdit *field) const
+{
+    clickPushButton(field->parentWidget(), "删除");
+}
+
+QString CaptureTest::ruleProblem(const QLineEdit *field) const
+{
+    const auto *problem = field->parentWidget()->findChild<QLabel *>("problem");
+    if (!problem->isVisible())
+        return {};
+    return problem->width() >= problem->sizeHint().width() ? problem->text() : "显示不全：" + problem->text();
+}
+
+// 用户自己写的规则和内置的规则一起用。
+void CaptureTest::ownRulesCoverText()
+{
+    openMosaicSettings();
+    // 默认有一个例子。
+    QCOMPARE(ruleFields().size(), 1);
+    QCOMPARE(ruleFields().first()->text(), R"(工号[:：]\s*(\w+))");
+    // 写错的规则不影响其他规则，前后多出的空格不算，没有匹配到的括号也不算。
+    for (const QString &rule :
+         {R"((没写完)", " 张小明|李雷 ", R"(工位(\d+)|设备\s*(emp-\d{6}))", R"(从(\S+)到(\S+)出差)", R"(v1\.0)"})
+        addRule(rule);
+    QCOMPARE(ruleFields().size(), 6);
+    QTest::keySequence(m_settings.get(), QKeySequence::Close);
+
+    struct Line {
+        QString before;
+        QString secret;
+        QString after;
+    };
+    const QList<Line> lines{
+        {"我的工号：", "E10086", " 已经登记好了"},
+        {"负责人 ", "张小明", " 今天在公司上班"},
+        {"接手的是 ", "李雷", " 明天在公司上班"},
+        // 不区分大小写。
+        {"借出设备 ", "EMP-204815", " 已经还给公司了"},
+        // 几对括号都盖住，括号外面的留着。
+        {"下周从", "上海", "到广州出差三天"},
+        {"下周从上海到", "广州", "出差，一共三天"},
+        {"联系邮箱 ", "zhang.wei@example.com", " 用于接收各种通知"},
+    };
+    const auto place = [](qsizetype line) { return QPoint(120, 110 + int(line) * 30); };
+    QList<std::pair<QPoint, QString>> texts;
+    for (const Line &line : lines)
+        texts.append({place(texts.size()), line.before + line.secret + line.after});
+    // 圆点前面加了 \，只匹配圆点。
+    const QPoint version = place(texts.size());
+    texts.append({version, "版本 v1x0 可以正常使用"});
+    openWithSelection(textFrame(texts));
+    const QImage blank = exported();
+    QVERIFY(openTool(toolSpec(Tool::Mosaic)));
+    variantButtons()[1]->click();
+    runSmartMosaic();
+    QCOMPARE(smartMosaicStatus(), "盖住了 9 处，漏掉的点一下补上");
+    const QImage covered = exported();
+    for (qsizetype i = 0; i < lines.size(); ++i) {
+        const auto &[before, secret, after] = lines[i];
+        QVERIFY2(isCovered(partOf(covered, textArea(place(i), before, secret))), qPrintable(secret));
+        const QRect start = textArea(place(i), {}, before.first(2));
+        const QRect end = textArea(place(i), before + secret + after.chopped(3), after.last(3));
+        QCOMPARE(partOf(covered, start), partOf(blank, start));
+        QCOMPARE(partOf(covered, end), partOf(blank, end));
+    }
+    const QRect plain = textArea(version, {}, "版本 v1x0 可以正常使用");
+    QCOMPARE(partOf(covered, plain), partOf(blank, plain));
+}
+
+// 规则都能删，包括默认的例子。删光以后留一个空的框，里面提示怎么写。
+void CaptureTest::ownRulesCanBeDeleted()
+{
+    openMosaicSettings();
+    const QString example = ruleFields().first()->text();
+    addRule("张小明");
+    deleteRule(ruleFields().first());
+    QCOMPARE(ruleFields().size(), 1);
+    QCOMPARE(ruleFields().first()->text(), "张小明");
+    deleteRule(ruleFields().first());
+    const auto isEmpty = [&] {
+        const QList<QLineEdit *> fields = ruleFields();
+        return fields.size() == 1 && fields.first()->text().isEmpty()
+            && fields.first()->placeholderText() == "例如 " + example
+            && !fields.first()->parentWidget()->findChild<QPushButton *>()->isVisible();
+    };
+    QTRY_VERIFY(isEmpty());
+    // 已经有空的框时，添加规则就用它。
+    clickPushButton(m_settings.get(), "添加规则");
+    QVERIFY(isEmpty());
+    QCOMPARE(QApplication::focusWidget(), ruleFields().first());
+
+    // 重新打开以后，删掉的例子不会回来。
+    openMosaicSettings();
+    QVERIFY(isEmpty());
+    openWithSelection(textFrame({{{120, 110}, "我的工号：E10086，负责人张小明"}}));
+    runSmartMosaic();
+    QCOMPARE(smartMosaicStatus(), "没有找到隐私信息，点文字盖住整行");
+
+    // 在空的框里输入就是一条新规则，清空文字等于删掉。
+    openMosaicSettings();
+    QTest::mouseClick(ruleFields().first(), Qt::LeftButton);
+    typeText("张小明");
+    openMosaicSettings();
+    QCOMPARE(ruleFields().first()->text(), "张小明");
+    QTest::keyClick(ruleFields().first(), Qt::Key_A, Qt::ControlModifier);
+    QTest::keyClick(ruleFields().first(), Qt::Key_Backspace);
+    openMosaicSettings();
+    QVERIFY(isEmpty());
+}
+
+void CaptureTest::wrongRuleIsExplained_data()
+{
+    QTest::addColumn<QString>("rule");
+    QTest::addColumn<QString>("problem");
+    QTest::newRow("星号开头") << "*@corp.cn" << "不起作用：开头不能是 *，任意内容要写成 .*";
+    QTest::newRow("括号没写完") << R"(工号(\d+)" << "不起作用：第 6 个字附近写错了，看看括号是否成对";
+    QTest::newRow("位置在最前面") << R"((?<=\d+)号)" << "不起作用：第 1 个字附近写错了，看看括号是否成对";
+    QTest::newRow("两边有斜杠") << R"(/EMP-\d{6}/)" << "两边不用加 /，只写中间的部分";
+    QTest::newRow("斜杠后面有选项") << R"(/a\/b/gi)" << "两边不用加 /，只写中间的部分";
+    QTest::newRow("正常的路径") << R"(/Users/\w+/)" << "";
+    QTest::newRow("正常的规则") << R"(EMP-\d{6})" << "";
+}
+
+// 规则写错了，写完时在下面说明，再改就收起。
+void CaptureTest::wrongRuleIsExplained()
+{
+    QFETCH(QString, rule);
+    QFETCH(QString, problem);
+    openMosaicSettings();
+    addRule(rule);
+    QLineEdit *field = ruleFields().last();
+    // 还在输入时不打扰。
+    QCOMPARE(ruleProblem(field), "");
+    QTest::keyClick(field, Qt::Key_Return);
+    QCOMPARE(ruleProblem(field), problem);
+    QTest::keyClick(field, Qt::Key_End);
+    QTest::keyClicks(field, "x");
+    QCOMPARE(ruleProblem(field), "");
+    QTest::keyClick(field, Qt::Key_Backspace);
+    // 点空白处也算写完。
+    QTest::mouseClick(m_settings.get(), Qt::LeftButton, {}, m_settings->rect().bottomLeft() + QPoint(3, -3));
+    QCOMPARE(ruleProblem(field), problem);
+    // 重新打开设置时，写错的规则还在，问题也还显示着。
+    openMosaicSettings();
+    QCOMPARE(ruleFields().last()->text(), rule);
+    QCOMPARE(ruleProblem(ruleFields().last()), problem);
+}
+
+// 规则很多时可以滚动，刚添加的一行自动露出来。
+void CaptureTest::ownRulesScrollIntoView()
+{
+    openMosaicSettings();
+    const QSize size = m_settings->size();
+    for (int i = 0; i < 20; ++i) {
+        addRule(QString("规则%1").arg(i));
+        const QLineEdit *field = ruleFields().last();
+        QCOMPARE(field->visibleRegion().boundingRect(), field->rect());
+    }
+    QCOMPARE(m_settings->size(), size);
+    const auto areas = m_settings->findChildren<QScrollArea *>();
+    const QScrollArea *area = *std::ranges::find_if(areas, &QWidget::isVisible);
+    QVERIFY(area->widget()->height() > area->viewport()->height());
+    QVERIFY(area->widget()->width() <= area->viewport()->width());
+}
+
 // 左边选一类设置，右边再按标签页分开，不排成很长的一列。
 void CaptureTest::settingsAreGrouped()
 {
     openSettings();
     const auto *menu = m_settings->findChild<QListWidget *>();
-    QCOMPARE(menu->count(), 1);
+    QCOMPARE(menu->count(), 2);
     QCOMPARE(menu->currentItem()->text(), "快捷键");
     QVERIFY(menu->mapTo(m_settings.get(), menu->rect().topRight()).x()
             < shortcutRow("截图")->mapTo(m_settings.get(), QPoint()).x());

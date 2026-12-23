@@ -65,6 +65,7 @@ signals:
 
 protected:
     QRect frame() const override { return m_selector.rect(); }
+    QRect exportedArea() const override;
     // 普通截图铺满窗口，长图随着翻看移动。
     QPoint imageOffset() const override;
     bool isFrameEdge(const QPoint &pos) const override;
@@ -98,8 +99,6 @@ private:
     bool isSelectionFixed() const;
     // 在 pos 按住选区或它的边、角，都不在时开始框选新的区域。
     void pressSelection(const QPoint &pos);
-    // 会被导出的画面，坐标从截图画面的左上角算起。只有长截图时和看得见的画面不同。
-    QRect exportedArea() const;
     // 翻到最后时，选区里显示的内容从长图的哪里开始。
     int lastViewStart() const;
     // 翻到长图的 start 处，超出范围时停在两头。
@@ -110,7 +109,6 @@ private:
     void updatePreview(const QRect &panels);
     RegionSelector::Handle selectionHandleAt(const QPoint &pos) const;
 
-    QRect toPixels(const QRect &rect) const;
     // 全局坐标的 rect 在这块屏幕上的部分，换算到窗口里的坐标。
     QRect onScreen(const QRect &rect) const;
     // framed 是标签说明的选区或预览框。

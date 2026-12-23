@@ -35,6 +35,7 @@ public:
 protected:
     // 图片可能有一部分在屏幕外，文字放在看得见的部分里面。
     QRect frame() const override;
+    QRect exportedArea() const override { return {QPoint(), m_image.deviceIndependentSize().toSize()}; }
     QPoint imageOffset() const override { return m_place.topLeft() - pos(); }
     Target targetAt(const QPointF &pos) const override;
     bool isFrameEdge(const QPoint &pos) const override;

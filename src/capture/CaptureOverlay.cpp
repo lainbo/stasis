@@ -394,16 +394,6 @@ void CaptureOverlay::updatePanels()
         updatePreview(m_tools->tool() ? m_toolbar->geometry() | m_propertyBar->geometry() : m_toolbar->geometry());
 }
 
-QRect CaptureOverlay::toPixels(const QRect &rect) const
-{
-    const qreal dpr = m_image.devicePixelRatio();
-    const int left = qRound(rect.x() * dpr);
-    const int top = qRound(rect.y() * dpr);
-    const int right = qRound((rect.x() + rect.width()) * dpr);
-    const int bottom = qRound((rect.y() + rect.height()) * dpr);
-    return QRect(left, top, right - left, bottom - top);
-}
-
 QRect CaptureOverlay::onScreen(const QRect &rect) const
 {
     return rect.translated(-geometry().topLeft()) & this->rect();

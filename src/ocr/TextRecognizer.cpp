@@ -40,12 +40,6 @@ constexpr int kMargin = 32;
 constexpr int kPartHeight = 1920;
 constexpr int kPartOverlap = 256;
 
-// 图片里的一段文字。同一行里隔得远的文字是不同的段。
-struct Segment {
-    QRect box;
-    QString text;
-};
-
 // 颜色归一化的参数，依次是蓝、绿、红。
 struct Normalization {
     std::array<float, 3> mean;
@@ -165,34 +159,37 @@ QList<Segment> detectSegments(Ort::Session &session, const QImage &image)
             const QRect box = found.translated(-kMargin, top - kMargin) & image.rect();
             // 完全落在四周空白里的是误报。
             if (center >= from && center < to && !box.isEmpty())
-                segments.append({box, {}});
+                segments.append({box, {}, {}});
         }
     }
     return segments;
 }
 
-QString recognizeSegment(Ort::Session &session, const QImage &segment, const QStringList &characters)
+// 识别 image 里 segment.box 处的文字，写进 segment。
+void recognizeSegment(Ort::Session &session, const QImage &image, Segment &segment, const QStringList &characters)
 {
-    const QImage input = segment.scaled(std::max(1, segment.width() * kLineHeight / segment.height()), kLineHeight,
-                                        Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+    const QSize size = segment.box.size();
+    const QImage input = image.copy(segment.box)
+                             .scaled(std::max(1, size.width() * kLineHeight / size.height()), kLineHeight,
+                                     Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
     const Ort::Value output = run(session, input, kRecognition);
     // 从左到右每个位置上各个字符的概率。同一个字占几个连续的位置，只算一次。
     const float *scores = output.GetTensorData<float>();
     const int64_t positions = output.GetTensorTypeAndShapeInfo().GetShape()[1];
-    QString text;
     qsizetype last = 0;
     for (int64_t i = 0; i < positions; ++i, scores += characters.size()) {
         const qsizetype best = std::max_element(scores, scores + characters.size()) - scores;
-        if (best != last)
-            text += characters[best];
+        if (best != last) {
+            segment.text += characters[best];
+            // 少数汉字在 QString 里占两个字符，中心是同一处。
+            segment.centers.resize(segment.text.size(), int((2 * i + 1) * size.width() / (2 * positions)));
+        }
         last = best;
     }
-    return text.trimmed();
 }
 
 QString joinSegments(QList<Segment> segments)
 {
-    segments.removeIf([](const Segment &segment) { return segment.text.isEmpty(); });
     std::ranges::sort(segments, {}, [](const Segment &segment) { return segment.box.center().y(); });
     QStringList rows;
     for (auto row = segments.begin(); row != segments.end();) {
@@ -202,7 +199,7 @@ QString joinSegments(QList<Segment> segments)
         std::sort(row, next, [](const Segment &a, const Segment &b) { return a.box.x() < b.box.x(); });
         QStringList texts;
         for (; row != next; ++row)
-            texts.append(row->text);
+            texts.append(row->text.trimmed());
         rows.append(texts.join(u' '));
     }
     return rows.join(u'\n');
@@ -210,7 +207,15 @@ QString joinSegments(QList<Segment> segments)
 
 } // namespace
 
-QString recognizeText(const QImage &image)
+QRect Segment::rangeBox(qsizetype from, qsizetype to) const
+{
+    // 相邻两个字的分界在它们中心的正中间。
+    const int left = from > 0 ? (centers[from - 1] + centers[from]) / 2 : 0;
+    const int right = to < centers.size() ? (centers[to - 1] + centers[to]) / 2 : box.width();
+    return {box.x() + left, box.y(), right - left, box.height()};
+}
+
+QList<Segment> recognizeSegments(const QImage &image)
 {
     QImage source = image.convertToFormat(QImage::Format_RGB32);
     // 后面都按图片自己的像素计算。
@@ -224,10 +229,15 @@ QString recognizeText(const QImage &image)
     options.SetIntraOpNumThreads(1);
     Ort::Session recognition = openModel(env, QStringLiteral("/models/recognition.onnx"), options);
     const QStringList characters = loadCharacters();
-    QtConcurrent::blockingMap(segments, [&](Segment &segment) {
-        segment.text = recognizeSegment(recognition, source.copy(segment.box), characters);
-    });
-    return joinSegments(segments);
+    QtConcurrent::blockingMap(segments,
+                              [&](Segment &segment) { recognizeSegment(recognition, source, segment, characters); });
+    segments.removeIf([](const Segment &segment) { return segment.text.trimmed().isEmpty(); });
+    return segments;
+}
+
+QString recognizeText(const QImage &image)
+{
+    return joinSegments(recognizeSegments(image));
 }
 
 } // namespace stasis::ocr
