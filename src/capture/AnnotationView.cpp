@@ -481,6 +481,16 @@ void AnnotationView::clearAnnotations()
     updateAnnotations({});
 }
 
+void AnnotationView::replacePicture(const QImage &image, const std::shared_ptr<annotation::MosaicTextures> &textures,
+                                    const annotation::AnnotationLayer &annotations)
+{
+    m_image = image;
+    m_textures = textures;
+    m_annotations.replaceWith(annotations);
+    m_propertyBar->setSmartMosaicStatus({});
+    updateAnnotations({});
+}
+
 void AnnotationView::startSmartMosaic()
 {
     // 盖住的地方要能选中和调整，漏掉的要能点一下补上，用画笔时都做不到。

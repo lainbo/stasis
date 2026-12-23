@@ -97,7 +97,7 @@ void Application::pinCopied()
 void Application::openSettings()
 {
     if (!m_settings)
-        m_settings = new settings::SettingsWindow(m_globalShortcuts, m_updater);
+        m_settings = new settings::SettingsWindow(m_globalShortcuts, m_history, m_updater);
     platform::showInFront(m_settings);
 }
 
@@ -132,7 +132,7 @@ void Application::startCapture()
             showWarning(tr("截图失败"), result.error);
             return;
         }
-        m_session = new CaptureSession(result.frames, result.windows, this);
+        m_session = new CaptureSession(result.frames, result.windows, m_history, this);
         connect(m_session, &CaptureSession::finished, this, [this] {
             m_session->deleteLater();
             m_session = nullptr;

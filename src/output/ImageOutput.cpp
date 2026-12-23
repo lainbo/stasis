@@ -25,16 +25,17 @@ void copyImage(const QImage &image)
     QGuiApplication::clipboard()->setImage(image);
 }
 
-void saveImageWithDialog(const QImage &image)
+bool saveImageWithDialog(const QImage &image)
 {
     const QString fileName = QDateTime::currentDateTime().toString(tr("'截图 'yyyy-MM-dd HH.mm.ss'.png'"));
     const QString path = askSavePath(tr("保存截图"), fileName, tr("PNG 图片 (*.png)"));
     if (path.isEmpty())
-        return;
+        return false;
 
-    QImageWriter writer(path, "png");
-    if (!writer.write(image))
+    const bool saved = QImageWriter(path, "png").write(image);
+    if (!saved)
         showSaveError(tr("无法保存截图"), path);
+    return saved;
 }
 
 } // namespace stasis::output

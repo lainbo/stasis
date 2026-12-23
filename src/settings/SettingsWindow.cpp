@@ -2,6 +2,7 @@
 
 #include "platform/Windowing.h"
 #include "settings/AppearancePage.h"
+#include "settings/CapturePage.h"
 #include "settings/Icon.h"
 #include "settings/MosaicPage.h"
 #include "settings/RecordingPage.h"
@@ -63,7 +64,7 @@ public:
 
 } // namespace
 
-SettingsWindow::SettingsWindow(GlobalShortcuts *globalShortcuts, update::Updater *updater)
+SettingsWindow::SettingsWindow(GlobalShortcuts *globalShortcuts, CaptureHistory &history, update::Updater *updater)
 {
     setAttribute(Qt::WA_DeleteOnClose);
     setWindowTitle(tr("Stasis 设置"));
@@ -82,6 +83,8 @@ SettingsWindow::SettingsWindow(GlobalShortcuts *globalShortcuts, update::Updater
 
     new QListWidgetItem(QIcon(QStringLiteral(":/icons/keyboard.svg")), tr("快捷键"), menu);
     pages->addWidget(new ShortcutsPage(globalShortcuts));
+    new QListWidgetItem(QIcon(QStringLiteral(":/icons/capture.svg")), tr("截图"), menu);
+    pages->addWidget(new CapturePage(history));
     new QListWidgetItem(QIcon(QStringLiteral(":/icons/smart-mosaic.svg")), tr("智能打码"), menu);
     pages->addWidget(new MosaicPage);
     new QListWidgetItem(QIcon(QStringLiteral(":/icons/record.svg")), tr("录屏"), menu);

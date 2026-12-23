@@ -191,6 +191,8 @@ QString Shortcuts::useOf(const QKeySequence &shortcut, const Command &command) c
         return tr("移动鼠标");
     for (const auto &[keys, use] : {
              std::pair(kConfirmKeys, copyCommand().name),
+             std::pair(kEarlierKeys, tr("上一次截图")),
+             std::pair(kLaterKeys, tr("下一次截图")),
              std::pair(kDeleteKeys, tr("删除标注")),
              std::pair(QKeySequence::keyBindings(QKeySequence::Undo), tr("撤销")),
              std::pair(QKeySequence::keyBindings(QKeySequence::Redo), tr("重做")),

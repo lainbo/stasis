@@ -22,8 +22,11 @@ class TargetPicker : public QObject {
     Q_OBJECT
 
 public:
-    // windows 从最上层往下排。没有窗口的地方识别为 screens 里的整块屏幕。
-    TargetPicker(QList<platform::ScreenWindow> windows, const QList<QRect> &screens, QObject *parent);
+    // 没有窗口的地方识别为 screens 里的整块屏幕。
+    TargetPicker(const QList<QRect> &screens, QObject *parent);
+
+    // 换成另一组窗口，从最上层往下排。收起预览，直到再次调用 pointAt()。
+    void setWindows(const QList<platform::ScreenWindow> &windows);
 
     // 识别出的范围，没有在预览时为空。
     QRect target() const { return m_levels.value(m_level); }
@@ -59,6 +62,8 @@ private:
     // 预览框直接到达识别出的范围，不播放动画。
     void showTarget();
 
+    QList<QRect> m_screens;
+    // 最后是 m_screens。
     QList<platform::ScreenWindow> m_windows;
     std::unique_ptr<platform::ElementFinder> m_finder;
     bool m_enabled = true;

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "capture/CaptureHistory.h"
+
 #include <QMenu>
 #include <QObject>
 #include <QPointer>
@@ -44,6 +46,7 @@ private:
     QSystemTrayIcon m_trayIcon;
     GlobalShortcuts *m_globalShortcuts = nullptr;
     update::Updater *m_updater = nullptr;
+    CaptureHistory m_history;
     CaptureSession *m_session = nullptr;
     // 没有打开时为空。
     QPointer<settings::SettingsWindow> m_settings;

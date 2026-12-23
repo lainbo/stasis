@@ -1,7 +1,6 @@
 #include "capture/TargetPicker.h"
 
 #include <algorithm>
-#include <utility>
 
 namespace stasis {
 
@@ -21,13 +20,11 @@ constexpr int kMotionTime = 140;
 
 } // namespace
 
-TargetPicker::TargetPicker(QList<platform::ScreenWindow> windows, const QList<QRect> &screens, QObject *parent)
+TargetPicker::TargetPicker(const QList<QRect> &screens, QObject *parent)
     : QObject(parent)
-    , m_windows(std::move(windows))
+    , m_screens(screens)
     , m_finder(platform::createElementFinder())
 {
-    for (const QRect &screen : screens)
-        m_windows.append({screen});
     m_findTimer.setSingleShot(true);
     connect(&m_findTimer, &QTimer::timeout, this, &TargetPicker::findElements);
     m_settle.setObjectName(QStringLiteral("settle"));
@@ -41,6 +38,14 @@ TargetPicker::TargetPicker(QList<platform::ScreenWindow> windows, const QList<QR
         m_shown = value.toRect();
         emit previewChanged();
     });
+}
+
+void TargetPicker::setWindows(const QList<platform::ScreenWindow> &windows)
+{
+    clear();
+    m_windows = windows;
+    for (const QRect &screen : m_screens)
+        m_windows.append({screen});
 }
 
 void TargetPicker::setEnabled(bool enabled)

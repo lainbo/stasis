@@ -73,6 +73,8 @@ public:
     QRectF removeSelected();
     // 删除全部标注和记下的步骤。
     void clear();
+    // 换成 other 的标注和步骤，两边都不能有选中的标注。标注由两边共用，修改时才复制，不影响 other。
+    void replaceWith(const AnnotationLayer &other);
 
     // 所有聚光灯共用的遮罩的深浅，见 kMaxDimming。
     int dimming() const { return m_dimming; }
@@ -88,7 +90,7 @@ public:
     void setTextLines(const QList<QRectF> &lines) { m_textLines = lines; }
     // pos 处那行文字的范围，没有时为空。
     std::optional<QRectF> textLineAt(const QPointF &pos) const;
-    // 清空过标注，或者画面移动、翻转、旋转或缩放过，就会变。变了以后，之前算好的坐标不能再用。
+    // 清空或者换过标注，或者画面移动、翻转、旋转或缩放过，就会变。变了以后，之前算好的坐标不能再用。
     int canvasVersion() const { return m_canvasVersion; }
 
     // 有没有聚光灯。有的时候显示遮罩。

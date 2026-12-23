@@ -30,6 +30,33 @@ class CaptureOverlay : public AnnotationView {
     Q_OBJECT
 
 public:
+    // 长截图的显示状态。
+    struct LongView {
+        Qt::Orientation direction;
+        std::shared_ptr<const ScrollStitcher> stitcher;
+        // 长图的左上角在内容里的位置，见 LongImage::origin。
+        QPointF origin;
+        // 选区里显示的内容从长图的哪里开始，单位是逻辑像素。
+        int start;
+        // 整块屏幕定格的画面。
+        QImage screen;
+    };
+
+    // 截图窗口里的全部内容。
+    struct Content {
+        // 显示器的位置，见 platform::ScreenFrame::geometry。
+        QRect geometry;
+        // 长截图时是长图。
+        QImage image;
+        std::shared_ptr<annotation::MosaicTextures> textures;
+        QRect selection = {};
+        annotation::AnnotationLayer annotations = {};
+        std::optional<LongView> longView = {};
+
+        // 整块屏幕定格的画面。
+        const QImage &screen() const { return longView ? longView->screen : image; }
+    };
+
     // toolbarItems 见 setToolbarItems()。
     // tools 是所有截图窗口共用的标注工具状态，picker 是共用的智能窗口识别。
     CaptureOverlay(const platform::ScreenFrame &frame, const QList<QList<QAction *>> &toolbarItems, ToolState *tools,
@@ -51,6 +78,11 @@ public:
 
     // 换成长截图，之前画的标注留在原来的内容上。选区从此固定。
     void showLongImage(const LongImage &image);
+
+    // 结束编辑，取消选中标注，返回现在的内容。
+    Content takeContent();
+    // 换成 content，它的 geometry 和这块显示器相同。调用之前要先 takeContent()。
+    void showContent(const Content &content);
 
     // 选区内的原始像素加上标注，带有显示器的色彩空间，DPI 按屏幕缩放比例设置。长截图返回整张长图。
     QImage selectedImage() const;
@@ -88,18 +120,6 @@ protected:
     void keyPressEvent(QKeyEvent *event) override;
 
 private:
-    // 长截图的显示状态。
-    struct LongView {
-        Qt::Orientation direction;
-        std::shared_ptr<const ScrollStitcher> stitcher;
-        // 长图的左上角在内容里的位置，见 LongImage::origin。
-        QPointF origin;
-        // 选区里显示的内容从长图的哪里开始，单位是逻辑像素。
-        int start;
-        // 整块屏幕定格的画面。
-        QImage screen;
-    };
-
     // 在这块屏幕上不能用左键改变选区。
     bool isSelectionFixed() const;
     // 在 pos 按住选区或它的边、角，都不在时开始框选新的区域。

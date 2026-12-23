@@ -1,5 +1,6 @@
 #pragma once
 
+#include "capture/CaptureHistory.h"
 #include "platform/ScreenCapture.h"
 
 #include <QList>
@@ -12,7 +13,6 @@ class QAction;
 
 namespace stasis {
 
-class CaptureOverlay;
 class Magnifier;
 class ScreenRecorder;
 class ScrollCapture;
@@ -26,9 +26,9 @@ class CaptureSession : public QObject {
     Q_OBJECT
 
 public:
-    // windows 见 platform::ScreenCaptureResult。
+    // windows 见 platform::ScreenCaptureResult。截图完成后记进 history，它要比这个对象活得久。
     CaptureSession(const QList<platform::ScreenFrame> &frames, const QList<platform::ScreenWindow> &windows,
-                   QObject *parent = nullptr);
+                   CaptureHistory &history, QObject *parent = nullptr);
     ~CaptureSession() override;
 
     void start();
@@ -46,6 +46,12 @@ private:
     // 选区里有标注或长图时不放弃，正在滚动的只停下来。
     void goBack(const QPoint &pos);
     void closeTool();
+    // 显示的是现在的画面，不是以前的截图。
+    bool isCurrent() const { return m_shown == m_moments.size() - 1; }
+    // 把截图界面现在的样子存进 m_moments，并返回它。
+    const CaptureMoment &keepMoment();
+    // 截图界面换成 m_moments 里的第 index 个，超出范围时什么也不做。
+    void showMoment(qsizetype index);
     // 开始或停止长截图的滚动截取。停止后在截图窗口里显示拼好的长图。
     void setScrolling(bool scrolling);
     // 收起截图窗口，准备录屏，或者还没有录就回到截图。
@@ -79,6 +85,10 @@ private:
     std::unique_ptr<ScrollCapture> m_scroll;
     // 在录屏的界面里才有。
     std::unique_ptr<ScreenRecorder> m_recorder;
+    CaptureHistory &m_history;
+    // 可以来回切换的截图，从旧到新，最后一个是现在的画面。正在显示的那个，离开时才更新。
+    QList<CaptureMoment> m_moments;
+    qsizetype m_shown = 0;
     std::vector<std::unique_ptr<CaptureOverlay>> m_overlays;
     // 用户关掉放大镜时为空。它是截图窗口的子控件，要先于截图窗口销毁。
     std::unique_ptr<Magnifier> m_magnifier;

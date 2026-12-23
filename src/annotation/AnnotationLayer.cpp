@@ -275,6 +275,13 @@ void AnnotationLayer::clear()
     ++m_canvasVersion;
 }
 
+void AnnotationLayer::replaceWith(const AnnotationLayer &other)
+{
+    const int version = m_canvasVersion;
+    *this = other;
+    m_canvasVersion = version + 1;
+}
+
 bool AnnotationLayer::record(bool merged)
 {
     if (TextAnnotation *text = selectedText()) {

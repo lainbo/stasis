@@ -47,12 +47,20 @@ std::array<QPoint, 8> handleCenters(const QRect &rect)
             QPoint(right, bottom), QPoint(midX, bottom), QPoint(left, bottom), QPoint(left, midY)};
 }
 
+// 选区外面看到的画面。
+QImage dimmed(const QImage &screen)
+{
+    QImage image = screen.copy();
+    QPainter(&image).fillRect(QRectF(QPointF(), image.deviceIndependentSize()), kDim);
+    return image;
+}
+
 } // namespace
 
 CaptureOverlay::CaptureOverlay(const platform::ScreenFrame &frame, const QList<QList<QAction *>> &toolbarItems,
                                ToolState *tools, TargetPicker *picker)
     : AnnotationView(frame.image, tools, Qt::Window | Qt::NoDropShadowWindowHint)
-    , m_dimmed(frame.image.copy())
+    , m_dimmed(dimmed(frame.image))
     , m_selector(QRect(QPoint(0, 0), frame.geometry.size()))
     , m_picker(picker)
 {
@@ -62,8 +70,6 @@ CaptureOverlay::CaptureOverlay(const platform::ScreenFrame &frame, const QList<Q
     setFixedSize(frame.geometry.size());
     move(frame.geometry.topLeft());
     setToolbarItems(toolbarItems);
-
-    QPainter(&m_dimmed).fillRect(QRectF(QPointF(), m_dimmed.deviceIndependentSize()), kDim);
 
     m_labelFont = font();
     m_labelFont.setPixelSize(12);
@@ -89,7 +95,8 @@ void CaptureOverlay::clearSelection()
     clearAnnotations();
     if (m_long) {
         m_image = m_long->screen;
-        m_textures->setSource(m_image);
+        // 原来的可能还用在以前的截图里，不能改。
+        m_textures = std::make_shared<annotation::MosaicTextures>(m_image);
         m_long.reset();
         m_preview->hide();
         update();
@@ -109,6 +116,25 @@ void CaptureOverlay::showLongImage(const LongImage &image)
     m_textures->setSource(m_image);
     m_selector.setRect(image.selection);
     onSelectionUpdated();
+    update();
+}
+
+CaptureOverlay::Content CaptureOverlay::takeContent()
+{
+    finishAnnotating();
+    return {geometry(), m_image, m_textures, m_selector.rect(), m_annotations, m_long};
+}
+
+void CaptureOverlay::showContent(const Content &content)
+{
+    m_long = content.longView;
+    m_dimmed = dimmed(content.screen());
+    m_selector.setRect(content.selection);
+    replacePicture(content.image, content.textures, content.annotations);
+    // 有长图时，updatePanels() 会再显示它。
+    m_preview->hide();
+    onSelectionUpdated();
+    updateCursor(mapFromGlobal(QCursor::pos()));
     update();
 }
 

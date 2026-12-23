@@ -104,9 +104,11 @@ void Magnifier::setActive(bool active)
 
 void Magnifier::pointAt(QWidget *overlay, const QPointF &pos)
 {
-    if (parentWidget() != overlay) {
+    if (parentWidget() != overlay)
         setParent(overlay);
-        m_frame = m_frames.value(overlay);
+    if (const platform::ScreenFrame frame = m_frames.value(overlay);
+        frame.image.cacheKey() != m_frame.image.cacheKey()) {
+        m_frame = frame;
         m_toSRgb = m_frame.image.colorSpace().transformationToColorSpace(QColorSpace::SRgb);
     }
     const QPointF pixel = pos * m_frame.image.devicePixelRatio();

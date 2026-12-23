@@ -5,8 +5,9 @@
 class QListWidget;
 
 namespace stasis {
+class CaptureHistory;
 class GlobalShortcuts;
-}
+} // namespace stasis
 
 namespace stasis::update {
 class Updater;
@@ -19,7 +20,7 @@ class SettingsWindow : public QWidget {
     Q_OBJECT
 
 public:
-    SettingsWindow(GlobalShortcuts *globalShortcuts, update::Updater *updater);
+    SettingsWindow(GlobalShortcuts *globalShortcuts, CaptureHistory &history, update::Updater *updater);
 
     // 切换到“更新”。
     void showUpdates();

@@ -4,6 +4,7 @@
 
 #include "annotation/Style.h"
 #include "capture/AnnotationView.h"
+#include "capture/CaptureHistory.h"
 #include "capture/CaptureOverlay.h"
 #include "capture/CaptureSession.h"
 #include "capture/CaptureToolbar.h"
@@ -75,6 +76,7 @@
 #include <QSettings>
 #include <QSignalSpy>
 #include <QSlider>
+#include <QSpinBox>
 #include <QStackedWidget>
 #include <QStandardPaths>
 #include <QStyleHints>
@@ -103,6 +105,7 @@
 #include <climits>
 #include <functional>
 #include <memory>
+#include <numeric>
 #include <utility>
 
 using namespace stasis;
@@ -1185,6 +1188,19 @@ private slots:
     void blankTextCopyIsReported();
     void copyAndSave();
     void saveCanBeCanceledOrFail();
+    void earlierCapturesCanBeShown();
+    void earlierAnnotationsCanBeEdited_data() { everyVariantCanBeDrawnAndEdited_data(); }
+    void earlierAnnotationsCanBeEdited();
+    void currentCaptureIsKeptWhileBrowsing();
+    void onlyFinishedCapturesAreKept();
+    void earlierCaptureCanBeReselected();
+    void earlierLongCaptureCanBeShown();
+    void longCaptureContinuesAfterBrowsing();
+    void earlierCapturesFollowScreens();
+    void numbersAndMaskFollowShownCapture();
+    void browsingDiscardsSmartMosaic();
+    void oldestCapturesAreForgotten();
+    void historyLimitCanBeChanged();
     void shortcutsOpenEveryTool();
     void shortcutsRunEveryFeature();
     void shortcutsWaitForSelection();
@@ -1305,6 +1321,14 @@ private:
     void closeTool();
     // 现在打开的工具，没有打开时为空。
     QString openedTool() const;
+    // 按 < 键，回到上一次截图。
+    void showEarlier() const { QTest::keyClick(m_overlay, Qt::Key_Comma); }
+    // 按 > 键，换成下一次截图，最后是现在的画面。
+    // 截几次图，选区的宽度依次是 first 到 last。
+    void takeCaptures(int first, int last);
+    // 重新开始截图，一直往回翻，返回每次的选区宽度，从新到旧。
+    QList<int> rememberedCaptures();
+    void showLater() const { QTest::keyClick(m_overlay, Qt::Key_Period); }
     // 打开设置窗口。
     void openSettings();
     // 设置窗口里名字是 name 的功能那一行。
@@ -1440,7 +1464,9 @@ private:
     }
     // 用户在 Retina 屏幕上看到的截图窗口，坐标是物理像素。不包括鼠标指针。
     QImage shown() const;
-    // 同上，加上停在 mouse 的指针。只有画标注时的准星是图片，其他指针由系统画，这里看不到。
+    // 同上，长截图按钮涂白。看以前的截图时它不能用，颜色变浅。
+    QImage shownBesidesLongCapture() const;
+    // shown() 加上停在 mouse 的指针。只有画标注时的准星是图片，其他指针由系统画，这里看不到。
     QImage shownWithCursor(const QPoint &mouse) const;
 
     // 设置和录屏的临时文件都放在这里，测试完一起删除。
@@ -1448,6 +1474,8 @@ private:
     // 设置里录屏保存到的文件夹，每个用例开始时是空的。
     const QString m_recordingDir = m_dataDir.filePath("录好的");
     WindowMonitor m_monitor;
+    // 以前的截图，每个用例开始时是空的。
+    CaptureHistory m_history;
     std::unique_ptr<CaptureSession> m_session;
     // 第一块屏幕的截图窗口。
     CaptureOverlay *m_overlay = nullptr;
@@ -1488,6 +1516,7 @@ void CaptureTest::init()
     FakeInstaller::error.clear();
     QCoreApplication::setApplicationVersion("0.1.0");
     m_updater = std::make_unique<update::Updater>();
+    m_history = {};
     openWithSelection();
 }
 
@@ -1506,7 +1535,7 @@ void CaptureTest::cleanup()
 
 void CaptureTest::open(const QList<platform::ScreenFrame> &frames, const QList<platform::ScreenWindow> &windows)
 {
-    m_session = std::make_unique<CaptureSession>(frames, windows);
+    m_session = std::make_unique<CaptureSession>(frames, windows, m_history);
     m_session->start();
     for (QWidget *window : QApplication::topLevelWidgets()) {
         if (auto *overlay = qobject_cast<CaptureOverlay *>(window);
@@ -1626,6 +1655,16 @@ QImage CaptureTest::shown() const
     QImage image(kScreenSize * kScale, QImage::Format_ARGB32_Premultiplied);
     image.setDevicePixelRatio(kScale);
     m_view->render(&image, m_view->pos());
+    return image;
+}
+
+QImage CaptureTest::shownBesidesLongCapture() const
+{
+    QImage image = shown();
+    for (const QToolButton *button : toolbar()->findChildren<QToolButton *>()) {
+        if (button->isVisible() && button->defaultAction()->text() == "长截图")
+            QPainter(&image).fillRect(QRect(button->mapTo(m_view, QPoint()), button->size()), Qt::white);
+    }
     return image;
 }
 
@@ -10602,6 +10641,459 @@ void CaptureTest::saveWith(const std::function<void(QFileDialog *)> &finish)
     QTest::keySequence(scrollToolbar() ? static_cast<QWidget *>(scrollToolbar()) : m_overlay, QKeySequence::Save);
 }
 
+// 截图界面整个换成那次截图完成时的样子，最后回到现在的画面。
+void CaptureTest::earlierCapturesCanBeShown()
+{
+    openWithSelection(gradientFrame());
+    QVERIFY(openTool(toolSpec(Tool::Arrow)));
+    drag(m_overlay, {200, 200}, {420, 260});
+    closeTool();
+    const QImage first = shownBesidesLongCapture();
+    const QImage firstImage = exported();
+    QTest::keyClick(m_overlay, Qt::Key_Return);
+
+    const QRect selection(300, 340, 200, 120);
+    open({grayFrame()});
+    drag(m_overlay, selection.topLeft(), selection.topLeft() + QPoint(selection.width(), selection.height()));
+    const QImage second = shownBesidesLongCapture();
+    QTest::keyClick(m_overlay, Qt::Key_F);
+    QCOMPARE(pins().size(), 1);
+
+    // 还没有选区时就可以用。
+    open({plainFrame()});
+    const QImage current = shownBesidesLongCapture();
+    QVERIFY(repaintsEverythingChangedBy([this] { showEarlier(); }));
+    QCOMPARE(difference(shownBesidesLongCapture(), second), "");
+    QCOMPARE(m_overlay->selection(), selection);
+    QVERIFY(repaintsEverythingChangedBy([this] { showEarlier(); }));
+    QCOMPARE(difference(shownBesidesLongCapture(), first), "");
+    QCOMPARE(m_overlay->selection(), kSelection);
+    // 没有更早的了。
+    showEarlier();
+    QCOMPARE(difference(shownBesidesLongCapture(), first), "");
+    showLater();
+    QCOMPARE(difference(shownBesidesLongCapture(), second), "");
+    showLater();
+    QCOMPARE(difference(shownBesidesLongCapture(), current), "");
+    QVERIFY(!m_overlay->hasSelection());
+    showLater();
+    QCOMPARE(difference(shownBesidesLongCapture(), current), "");
+
+    // 按住 Shift 也一样。
+    for (const Qt::Key key : {Qt::Key_Comma, Qt::Key_Comma, Qt::Key_Period, Qt::Key_Comma})
+        QTest::keyClick(m_overlay, key, Qt::ShiftModifier);
+    QCOMPARE(difference(exported(), firstImage), "");
+    // 当时没有截进去的也还在，可以把选区拖大。
+    drag(m_overlay, kSelection.topLeft(), {10, 10});
+    QCOMPARE(m_overlay->selection(), QRect(10, 10, 590, 370));
+    const QImage larger = exported();
+    QCOMPARE(larger.copy(0, 0, 180, 140), gradientFrame().image.copy(20, 20, 180, 140));
+    QTest::keyClick(m_overlay, Qt::Key_Return);
+    QCOMPARE(QGuiApplication::clipboard()->image(), larger);
+
+    // 刚复制的成了最近的一次，原来那次没有变。
+    open({plainFrame()});
+    showEarlier();
+    QCOMPARE(difference(exported(), larger), "");
+    showEarlier();
+    showEarlier();
+    QCOMPARE(difference(exported(), firstImage), "");
+}
+
+// 每种标注都能接着改，改过以后，原来那次截图不变。
+void CaptureTest::earlierAnnotationsCanBeEdited()
+{
+    QFETCH(int, tool);
+    QFETCH(int, variant);
+    const ToolSpec &spec = toolSpecs()[tool];
+    openWithSelection(gradientFrame());
+    const QImage blank = exported();
+    QVERIFY(openTool(spec));
+    variantButtons()[variant]->click();
+    draw(spec, {200, 200}, {420, 210});
+    const QImage drawn = exported();
+    QTest::keyClick(m_overlay, Qt::Key_Return);
+
+    openWithSelection();
+    showEarlier();
+    QCOMPARE(openedTool(), "");
+    QCOMPARE(difference(exported(), drawn), "");
+    const QPoint middle(310, 205);
+    const auto toMiddle = [&](const QPoint &pixel) {
+        return (kSelection.topLeft() + pixel / kScale - middle).manhattanLength();
+    };
+    const QList<QPoint> pixels = changedPixels(blank, drawn);
+    const QPoint grab = kSelection.topLeft() + *std::ranges::min_element(pixels, {}, toMiddle) / kScale;
+    drag(m_overlay, grab, grab + QPoint(24, 16));
+    QCOMPARE(m_overlay->selection(), kSelection);
+    const QImage moved = exported();
+    QVERIFY(moved != drawn);
+    QTest::keyClick(m_overlay, Qt::Key_Return);
+
+    open({plainFrame()});
+    showEarlier();
+    QCOMPARE(difference(exported(), moved), "");
+    showEarlier();
+    QCOMPARE(difference(exported(), drawn), "");
+    // 当时画的也可以撤销。
+    QTest::keySequence(m_overlay, QKeySequence::Undo);
+    QCOMPARE(difference(exported(), blank), "");
+    QTest::keySequence(m_overlay, QKeySequence::Redo);
+    QCOMPARE(difference(exported(), drawn), "");
+}
+
+void CaptureTest::currentCaptureIsKeptWhileBrowsing()
+{
+    QTest::keyClick(m_overlay, Qt::Key_Return);
+
+    openWithSelection(grayFrame());
+    const QImage blank = exported();
+    QVERIFY(openTool(toolSpec(Tool::Rectangle)));
+    drag(m_overlay, {200, 150}, {300, 250});
+    // 写文字时，按键属于输入框。
+    clickAndType({350, 200}, "文字");
+    typeKeys(",.");
+    QCOMPARE(textEditor()->toPlainText(), "文字,.");
+    QTest::keyClick(textEditor(), Qt::Key_Escape);
+    const QImage drawn = exported();
+    showEarlier();
+    QCOMPARE(openedTool(), "");
+    QVERIFY(!canUndo());
+    // 在以前的截图上画的，来回切换时也留着。
+    QVERIFY(openTool(toolSpec(Tool::Ellipse)));
+    drag(m_overlay, {200, 150}, {300, 250});
+    const QImage earlier = exported();
+    showLater();
+    QCOMPARE(openedTool(), "");
+    QCOMPARE(difference(exported(), drawn), "");
+    showEarlier();
+    QCOMPARE(difference(exported(), earlier), "");
+    showLater();
+    QTest::keySequence(m_overlay, QKeySequence::Undo);
+    QTest::keySequence(m_overlay, QKeySequence::Undo);
+    QCOMPARE(difference(exported(), blank), "");
+
+    // 正在拖动时不切换。
+    pressMouse(m_overlay, {300, 200});
+    tapKey(m_overlay, Qt::Key_Comma);
+    releaseMouse(m_overlay);
+    QCOMPARE(difference(exported(), blank), "");
+
+    // 没有复制，以前的截图不变。
+    QTest::keyClick(m_overlay, Qt::Key_Escape);
+    open({plainFrame()});
+    showEarlier();
+    QVERIFY(m_overlay->hasSelection());
+    QVERIFY(!canUndo());
+}
+
+// 复制、保存和固定才算截图成功。
+void CaptureTest::onlyFinishedCapturesAreKept()
+{
+    QTest::keyClick(m_overlay, Qt::Key_Escape);
+    openWithSelection();
+    saveWith([](QFileDialog *dialog) { dialog->reject(); });
+    openWithSelection(textFrame({{{120, 120}, "OCR 提取文字"}}));
+    QCOMPARE(recognizedText(), "OCR 提取文字");
+    open({plainFrame()});
+    showEarlier();
+    QVERIFY(!m_overlay->hasSelection());
+
+    openWithSelection(gradientFrame());
+    const QImage image = exported();
+    const QTemporaryDir directory;
+    saveWith([&](QFileDialog *dialog) {
+        dialog->selectFile(directory.filePath("截图.png"));
+        QMetaObject::invokeMethod(dialog, "accept");
+    });
+    open({plainFrame()});
+    showEarlier();
+    QCOMPARE(difference(exported(), image), "");
+}
+
+// 放弃以前的选区以后，可以在当时的画面上重新框选。
+void CaptureTest::earlierCaptureCanBeReselected()
+{
+    open({plainFrame()}, kWindows);
+    drag(m_overlay, {20, 20}, {60, 60});
+    QTest::keyClick(m_overlay, Qt::Key_Return);
+
+    open({grayFrame()});
+    hover(m_overlay, {400, 300});
+    const QString gray = magnifierText("color");
+    showEarlier();
+    QVERIFY(!magnifier(m_overlay));
+    QTest::mouseClick(m_overlay, Qt::RightButton, {}, {400, 300});
+    QVERIFY(!m_overlay->hasSelection());
+    // 放大镜和识别的窗口都是当时的。窗口现在可能已经移走，不再查找里面的元素。
+    QCOMPARE(magnifierText("color"), "#ffffff");
+    QCOMPARE(brightArea(), kFrontWindow);
+    hover(m_overlay, kInPost);
+    QCOMPARE(brightArea(), kVisibleBackWindow);
+    QCOMPARE(FakeFinder::current->count, 0);
+
+    showLater();
+    QCOMPARE(magnifierText("color"), gray);
+    showEarlier();
+    QVERIFY(!m_overlay->hasSelection());
+    QTest::mouseClick(m_overlay, Qt::LeftButton, {}, {400, 300});
+    QCOMPARE(m_overlay->selection(), kFrontWindow);
+    const QRect pixels(kFrontWindow.topLeft() * kScale, kFrontWindow.size() * kScale);
+    QCOMPARE(difference(exported(), plainFrame().image.copy(pixels)), "");
+}
+
+void CaptureTest::earlierLongCaptureCanBeShown()
+{
+    ScrollingPage page;
+    startLongCapture(page);
+    page.scrollTo({0, 900});
+    stoppedLongCapture();
+    QVERIFY(openTool(toolSpec(Tool::Rectangle)));
+    drag(m_overlay, {200, 150}, {300, 250});
+    closeTool();
+    const QImage image = exported();
+    const QImage view = shownBesidesLongCapture();
+    QTest::keyClick(m_overlay, Qt::Key_Return);
+
+    openWithSelection();
+    showEarlier();
+    QCOMPARE(difference(exported(), image), "");
+    QCOMPARE(difference(shownBesidesLongCapture(), view), "");
+    // 现在的页面和当时的长图接不上，不能接着滚动。
+    QVERIFY(!isButtonEnabled("长截图"));
+    QTest::keyClick(m_overlay, Qt::Key_L);
+    QVERIFY(!scrollToolbar());
+    showLater();
+    QVERIFY(!m_overlay->findChild<QWidget *>("scrollPreview")->isVisible());
+    QCOMPARE(exported().size(), kSelection.size() * kScale);
+    QVERIFY(isButtonEnabled("长截图"));
+
+    // 没有滚动过的长图可以放弃，露出当时整块屏幕的画面。
+    page.scroll = {};
+    startLongCapture(page);
+    const QImage frozen = stoppedLongCapture();
+    QTest::keyClick(m_overlay, Qt::Key_Return);
+    for (int i = 0; i < 2; ++i) {
+        open({plainFrame()});
+        showEarlier();
+        QCOMPARE(difference(exported(), frozen), "");
+        QVERIFY(openTool(toolSpec(Tool::Mosaic)));
+        variantButtons()[0]->click();
+        QVERIFY(drawnOnce({200, 200, 100, 60}) != frozen);
+        closeTool();
+        QTest::mouseClick(m_overlay, Qt::RightButton, {}, kSelection.center());
+        QVERIFY(!m_overlay->hasSelection());
+        drag(m_overlay, kSelection.topLeft(), kSelection.topLeft() + QPoint(kSelection.width(), kSelection.height()));
+        QCOMPARE(difference(exported(), frozen), "");
+    }
+}
+
+// 长截图停下来以后去看以前的截图，回来还能接着滚动。
+void CaptureTest::longCaptureContinuesAfterBrowsing()
+{
+    const QPoint origin(kScreenSize.width(), 0);
+    open({plainFrame(), plainFrame(origin)});
+    drag(secondOverlay(), {100, 80}, {400, 300});
+    QTest::keyClick(m_overlay, Qt::Key_Return);
+
+    ScrollingPage page;
+    open({{QRect({}, kScreenSize), page.screen()}, plainFrame(origin)});
+    drag(m_overlay, kSelection.topLeft(), kSelection.topLeft() + QPoint(kSelection.width(), kSelection.height()));
+    clickButton(toolbar(), "长截图");
+    page.sendFrame();
+    page.scrollTo({0, 450});
+    const QImage image = stoppedLongCapture();
+    // 长截图时收起了其他屏幕的窗口。
+    QVERIFY(!secondOverlay()->isVisible());
+    showEarlier();
+    QVERIFY(secondOverlay()->isVisible());
+    QVERIFY(secondOverlay()->hasSelection());
+    // 放弃的是以前的选区，不是正在做的长截图。
+    QTest::mouseClick(secondOverlay(), Qt::RightButton, {}, {200, 200});
+    QVERIFY(!secondOverlay()->hasSelection());
+    showLater();
+    QCOMPARE(difference(exported(), image), "");
+
+    clickButton(toolbar(), "长截图");
+    QVERIFY(!secondOverlay()->isVisible());
+    page.sendFrame();
+    page.scrollTo({0, 900});
+    const QImage continued = stoppedLongCapture();
+    QCOMPARE(difference(continued, page.content(page.visible(kSelection, {}).adjusted(0, 0, 0, 900))), "");
+}
+
+void CaptureTest::earlierCapturesFollowScreens()
+{
+    const QPoint origin(kScreenSize.width(), 0);
+    const auto grayScreen = makeFrame(origin, [](int, int) { return qRgb(128, 128, 128); });
+    open({gradientFrame(), grayScreen});
+    drag(secondOverlay(), {100, 80}, {400, 300});
+    const QImage image = secondOverlay()->selectedImage();
+    const QImage first = m_overlay->grab().toImage();
+    QTest::keyClick(m_overlay, Qt::Key_Return);
+
+    // 两块屏幕都换成当时的画面，按键交给有选区的那块。
+    open({plainFrame(), plainFrame(origin)});
+    showEarlier();
+    QVERIFY(!m_overlay->hasSelection());
+    QCOMPARE(secondOverlay()->selection(), QRect(100, 80, 300, 220));
+    QCOMPARE(difference(secondOverlay()->selectedImage(), image), "");
+    QCOMPARE(difference(m_overlay->grab().toImage(), first), "");
+    QTRY_VERIFY(secondOverlay()->isActiveWindow());
+
+    // 那块屏幕断开以后不能回到这次截图，接回来又可以。
+    open({plainFrame()});
+    showEarlier();
+    QVERIFY(!m_overlay->hasSelection());
+    drag(m_overlay, {100, 80}, {400, 300});
+    QTest::keyClick(m_overlay, Qt::Key_Return);
+
+    // 后来才接上的屏幕一直显示现在的画面，上面没有选区。
+    open({plainFrame(), grayScreen});
+    const QImage second = secondOverlay()->grab().toImage();
+    drag(secondOverlay(), {200, 200}, {300, 260});
+    showEarlier();
+    QVERIFY(m_overlay->hasSelection());
+    QVERIFY(!secondOverlay()->hasSelection());
+    QCOMPARE(difference(secondOverlay()->grab().toImage(), second), "");
+    showEarlier();
+    QVERIFY(!m_overlay->hasSelection());
+    QCOMPARE(difference(secondOverlay()->selectedImage(), image), "");
+    showLater();
+    showLater();
+    QCOMPARE(secondOverlay()->selection(), QRect(200, 200, 100, 60));
+}
+
+void CaptureTest::numbersAndMaskFollowShownCapture()
+{
+    QVERIFY(openTool(toolSpec(Tool::Number)));
+    clickView({140, 200});
+    clickView({220, 200});
+    QVERIFY(openTool(toolSpec(Tool::Spotlight)));
+    dimmingSlider()->setValue(70);
+    drag(m_overlay, {300, 150}, {400, 250});
+    const QImage drawn = exported();
+    QTest::keyClick(m_overlay, Qt::Key_Return);
+
+    openWithSelection();
+    QVERIFY(openTool(toolSpec(Tool::Spotlight)));
+    dimmingSlider()->setValue(20);
+    showEarlier();
+    QCOMPARE(difference(exported(), drawn), "");
+    QVERIFY(openTool(toolSpec(Tool::Spotlight)));
+    QCOMPARE(dimmingSlider()->value(), 70);
+    QVERIFY(openTool(toolSpec(Tool::Number)));
+    QCOMPARE(nextNumberInput()->text(), "3");
+    showLater();
+    QVERIFY(openTool(toolSpec(Tool::Spotlight)));
+    QCOMPARE(dimmingSlider()->value(), 20);
+    QVERIFY(openTool(toolSpec(Tool::Number)));
+    QCOMPARE(nextNumberInput()->text(), "1");
+
+    // 回到现在的画面以后才框选，也从头开始。
+    open({plainFrame()});
+    showEarlier();
+    showLater();
+    drag(m_overlay, {100, 80}, {400, 300});
+    QVERIFY(openTool(toolSpec(Tool::Number)));
+    QCOMPARE(nextNumberInput()->text(), "1");
+}
+
+// 识别时换了截图，识别出的位置不能用在另一张上。
+void CaptureTest::browsingDiscardsSmartMosaic()
+{
+    QTest::keyClick(m_overlay, Qt::Key_Return);
+
+    openWithSelection(textFrame({{{150, 150}, "13812345678"}}));
+    const QImage current = exported();
+    startSmartMosaic();
+    const auto *button = propertyBar()->findChild<QToolButton *>("smartMosaic");
+    showEarlier();
+    const QImage earlier = exported();
+    QTRY_VERIFY_WITH_TIMEOUT(button->isEnabled(), 20000);
+    QCOMPARE(difference(exported(), earlier), "");
+    QVERIFY(openTool(toolSpec(Tool::Mosaic)));
+    QCOMPARE(smartMosaicStatus(), "");
+    showLater();
+    QCOMPARE(difference(exported(), current), "");
+}
+
+// 占用的内存有上限，放不下时先忘掉最早的。
+void CaptureTest::takeCaptures(int first, int last)
+{
+    for (int width = first; width <= last; ++width) {
+        open({plainFrame()});
+        drag(m_overlay, {100, 100}, {100 + width, 140});
+        QTest::keyClick(m_overlay, Qt::Key_Return);
+    }
+}
+
+QList<int> CaptureTest::rememberedCaptures()
+{
+    open({plainFrame()});
+    QList<int> widths;
+    for (showEarlier(); m_overlay->hasSelection() && !widths.endsWith(m_overlay->selection().width()); showEarlier())
+        widths.append(m_overlay->selection().width());
+    return widths;
+}
+
+void CaptureTest::oldestCapturesAreForgotten()
+{
+    takeCaptures(21, 26);
+    QCOMPARE(rememberedCaptures(), (QList{26, 25, 24}));
+}
+
+void CaptureTest::historyLimitCanBeChanged()
+{
+    const auto openPage = [this] {
+        openSettingsPage("截图");
+        return m_settings->findChild<QSpinBox *>();
+    };
+    const auto type = [](QSpinBox *field, const QString &text) {
+        QTest::mouseClick(field, Qt::LeftButton, {}, QPoint(10, field->height() / 2));
+        QTest::keySequence(field, QKeySequence::SelectAll);
+        QTest::keyClick(field, Qt::Key_Backspace);
+        QTest::keyClicks(field, text);
+    };
+    const auto enter = [&](QSpinBox *field, const QString &text) {
+        type(field, text);
+        QTest::keyClick(field, Qt::Key_Return);
+        return field->text();
+    };
+
+    takeCaptures(21, 25);
+    QSpinBox *field = openPage();
+    QCOMPARE(field->text(), "3 张");
+    // 说明再长也不会把它挤出窗口。
+    QCOMPARE(field->visibleRegion(), QRegion(field->rect()));
+    // 输入 15 时，不会因为先输入的 1 丢掉以前的。
+    QCOMPARE(enter(field, "15"), "15 张");
+    QCOMPARE(rememberedCaptures(), (QList{25, 24, 23}));
+    // 改小后马上丢掉早的，再改大也回不来。
+    field = openPage();
+    QCOMPARE(enter(field, "2"), "2 张");
+    QCOMPARE(enter(field, "20"), "20 张");
+    QCOMPARE(rememberedCaptures(), (QList{25, 24}));
+    takeCaptures(31, 51);
+    QList<int> recent(20);
+    std::iota(recent.rbegin(), recent.rend(), 32);
+    QCOMPARE(rememberedCaptures(), recent);
+
+    // 只能是 1 到 20。
+    field = openPage();
+    QCOMPARE(field->text(), "20 张");
+    QTest::keyClick(field, Qt::Key_Up);
+    QCOMPARE(field->text(), "20 张");
+    QCOMPARE(enter(field, "9999999"), "9 张");
+    QCOMPARE(enter(field, "0"), "9 张");
+    QCOMPARE(enter(field, {}), "9 张");
+    // 没有按回车，直接关掉窗口也算。
+    type(field, "3");
+    m_settings->close();
+    QCOMPARE(rememberedCaptures(), (QList{51, 50, 49}));
+    QCOMPARE(openPage()->text(), "3 张");
+}
+
 QString CaptureTest::openedTool() const
 {
     if (!propertyBar()->isVisible())
@@ -10790,7 +11282,7 @@ void CaptureTest::openSettings()
 {
     m_session.reset();
     m_globalShortcuts.registerAll();
-    m_settings = std::make_unique<settings::SettingsWindow>(&m_globalShortcuts, m_updater.get());
+    m_settings = std::make_unique<settings::SettingsWindow>(&m_globalShortcuts, m_history, m_updater.get());
     m_settings->setAttribute(Qt::WA_DeleteOnClose, false);
     platform::showInFront(m_settings.get());
     QVERIFY(QTest::qWaitForWindowActive(m_settings.get()));
@@ -10898,6 +11390,8 @@ void CaptureTest::unusableShortcutsAreExplained_data()
     add("回车", "箭头", Qt::Key_Return, {}, "↵ 已用于“复制”，请换一个");
     add("删除", "箭头", Qt::Key_Backspace, {}, "⌫ 已用于“删除标注”，请换一个");
     add("撤销", "箭头", Qt::Key_Z, Qt::ControlModifier, "⌘ Z 已用于“撤销”，请换一个");
+    add("以前的截图", "箭头", Qt::Key_Comma, {}, ", 已用于“上一次截图”，请换一个");
+    add("以前的截图，按住 Shift", "箭头", Qt::Key_Period, Qt::ShiftModifier, "⇧ . 已用于“下一次截图”，请换一个");
     add("重做", "箭头", Qt::Key_Z, Qt::ControlModifier | Qt::ShiftModifier, "⇧ ⌘ Z 已用于“重做”，请换一个");
     // 单独一个字母会让用户在别的程序里打不出这个字母。
     add("截图只有字母", "截图", Qt::Key_X, {}, "要加上 ⌘、⌃ 或 ⌥，否则会影响打字");
@@ -11339,7 +11833,7 @@ void CaptureTest::settingsAreGrouped()
 {
     openSettings();
     const auto *menu = m_settings->findChild<QListWidget *>();
-    QCOMPARE(menu->count(), 5);
+    QCOMPARE(menu->count(), 6);
     QCOMPARE(menu->currentItem()->text(), "快捷键");
     QVERIFY(menu->mapTo(m_settings.get(), menu->rect().topRight()).x()
             < shortcutRow("截图")->mapTo(m_settings.get(), QPoint()).x());

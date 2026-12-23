@@ -99,6 +99,9 @@ protected:
     void finishAnnotating();
     // 删除全部标注，不能撤销。
     void clearAnnotations();
+    // 换成另一张图片和画在上面的标注。调用之前要用 finishAnnotating() 结束现在的编辑。
+    void replacePicture(const QImage &image, const std::shared_ptr<annotation::MosaicTextures> &textures,
+                        const annotation::AnnotationLayer &annotations);
     // area 里的标注变了，坐标从图片的左上角算起。没有在拖动时，把改动记成可以撤销的一步。
     // 重绘这个范围，正在编辑的文字、手柄和工具栏跟着更新。
     void updateAnnotations(const QRectF &area);

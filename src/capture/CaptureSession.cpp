@@ -31,14 +31,19 @@
 namespace stasis {
 
 CaptureSession::CaptureSession(const QList<platform::ScreenFrame> &frames, const QList<platform::ScreenWindow> &windows,
-                               QObject *parent)
+                               CaptureHistory &history, QObject *parent)
     : QObject(parent)
     , m_tools(new ToolState(this))
+    , m_history(history)
+    , m_moments(history.momentsOn(frames))
+    , m_shown(m_moments.size())
 {
+    m_moments.append(CaptureMoment{.screens = {}, .windows = windows});
     QList<QRect> screens;
     for (const platform::ScreenFrame &frame : frames)
         screens.append(frame.geometry);
-    m_picker = new TargetPicker(windows, screens, this);
+    m_picker = new TargetPicker(screens, this);
+    m_picker->setWindows(windows);
 
     m_leaveAction = new QAction(ui::createIcon(QStringLiteral(":/icons/close.svg")), tr("退出截图"), this);
     m_leaveAction->setShortcuts(kLeaveKeys);
@@ -58,6 +63,17 @@ CaptureSession::CaptureSession(const QList<platform::ScreenFrame> &frames, const
     connect(m_pinAction, &QAction::triggered, this, &CaptureSession::pinSelection);
     QAction *textAction = createAction(extractTextCommand());
     connect(textAction, &QAction::triggered, this, &CaptureSession::copyText);
+
+    // 只有快捷键，不放进工具栏。
+    const auto createStep = [this](const QString &text, const QList<QKeySequence> &keys, int step) {
+        auto *action = new QAction(text, this);
+        action->setShortcuts(keys);
+        action->setAutoRepeat(false);
+        connect(action, &QAction::triggered, this, [this, step] { showMoment(m_shown + step); });
+        return action;
+    };
+    const QList<QAction *> steps{createStep(tr("上一次截图"), kEarlierKeys, -1),
+                                 createStep(tr("下一次截图"), kLaterKeys, 1)};
 
     m_scrollAction = createAction(longCaptureCommand());
     m_scrollAction->setCheckable(true);
@@ -99,6 +115,7 @@ CaptureSession::CaptureSession(const QList<platform::ScreenFrame> &frames, const
         auto &overlay =
             m_overlays.emplace_back(std::make_unique<CaptureOverlay>(frame, toolbarItems, m_tools, m_picker));
         CaptureOverlay *current = overlay.get();
+        current->addActions(steps);
         connect(current, &CaptureOverlay::selectionStarted, this, [this, current] {
             for (const auto &other : m_overlays) {
                 if (other.get() != current)
@@ -172,6 +189,8 @@ void CaptureSession::updateActions()
     m_tools->setEnabled(hasSelection);
     for (QAction *action : m_selectionActions)
         action->setEnabled(hasSelection);
+    // 以前的画面和现在的页面接不上。
+    m_scrollAction->setEnabled(hasSelection && isCurrent());
 }
 
 void CaptureSession::goBack(const QPoint &pos)
@@ -186,7 +205,7 @@ void CaptureSession::goBack(const QPoint &pos)
         return;
     closeTool();
     overlay->clearSelection();
-    if (m_scroll) {
+    if (m_scroll && isCurrent()) {
         // 长截图时收起了其他屏幕的窗口。
         start();
         m_scroll.reset();
@@ -198,6 +217,40 @@ void CaptureSession::closeTool()
 {
     if (m_tools->tool())
         m_tools->action(*m_tools->tool())->setChecked(false);
+}
+
+const CaptureMoment &CaptureSession::keepMoment()
+{
+    closeTool();
+    CaptureMoment &moment = m_moments[m_shown];
+    moment.screens.clear();
+    for (const auto &overlay : m_overlays)
+        moment.screens.append(overlay->takeContent());
+    moment.nextNumber = m_tools->nextNumber();
+    moment.dimming = m_tools->dimming();
+    return moment;
+}
+
+void CaptureSession::showMoment(qsizetype index)
+{
+    if (index < 0 || index >= m_moments.size())
+        return;
+    keepMoment();
+    m_shown = index;
+    const CaptureMoment &moment = m_moments[index];
+    m_tools->setNextNumber(moment.nextNumber);
+    m_tools->setDimming(moment.dimming);
+    m_picker->setWindows(moment.windows);
+    for (qsizetype i = 0; i < moment.screens.size(); ++i) {
+        const CaptureOverlay::Content &content = moment.screens[i];
+        m_overlays[i]->showContent(content);
+        if (m_magnifier)
+            m_magnifier->watch(m_overlays[i].get(), {content.geometry, content.screen()});
+    }
+    // 长截图时收起了其他屏幕的窗口。
+    start();
+    if (CaptureOverlay *overlay = selectedOverlay())
+        overlay->activateWindow();
 }
 
 void CaptureSession::setScrolling(bool scrolling)
@@ -264,6 +317,7 @@ void CaptureSession::copySelection()
         takeLongImage();
     const CaptureOverlay *overlay = selectedOverlay();
     copyScreenshot(overlay->selectedImage(), overlay->selection().translated(overlay->geometry().topLeft()));
+    m_history.add(keepMoment());
     finish();
 }
 
@@ -295,6 +349,7 @@ void CaptureSession::pinSelection()
     // 关闭后自己销毁，截图结束后仍然留在屏幕上。
     auto *pin = new PinnedImage(overlay->selectedImage(), screen.topLeft() + overlay->selection().topLeft(), screen);
     pin->showPinned();
+    m_history.add(keepMoment());
     finish();
 }
 
@@ -305,7 +360,8 @@ void CaptureSession::saveSelection()
     const QImage image = selectedOverlay()->selectedImage();
     // 先收起覆盖窗口，保存对话框才不会被挡住。
     hideWindows();
-    output::saveImageWithDialog(image);
+    if (output::saveImageWithDialog(image))
+        m_history.add(keepMoment());
     finish();
 }
 
