@@ -10,7 +10,12 @@ QString newRecordingPath(const QString &suffix);
 // 复制 path 这个文件，可以粘贴到聊天软件或访达里。
 void copyFile(const QString &path);
 
-// 弹出保存对话框，把录好的 path 移到用户选的位置。返回有没有保存，没能写入时提示原因。
-bool saveRecordingWithDialog(const QString &path);
+// 录好以后保存到哪个文件夹，默认是系统的“影片”文件夹。
+QString recordingDirectory();
+void setRecordingDirectory(const QString &directory);
+
+// 把录好的 path 移到 recordingDirectory()，返回新的位置。没能写入时提示原因，让用户另选位置，
+// 用户取消时返回空。
+QString saveRecording(const QString &path);
 
 } // namespace stasis::output

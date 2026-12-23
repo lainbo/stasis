@@ -17,7 +17,7 @@ LAYERS = {
     "ocr": set(),
     "recording": {"ui"},
     "capture": {"annotation", "ocr", "output", "recording", "ui", "platform"},
-    "settings": {"capture", "ui", "platform"},
+    "settings": {"capture", "output", "ui", "platform"},
     "app": {"capture", "settings", "annotation", "output", "ui", "platform"},
 }
 # app 和 capture 直接用 stasis，其他目录用自己的名字。

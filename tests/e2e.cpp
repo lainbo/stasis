@@ -67,6 +67,7 @@
 #include <QSettings>
 #include <QSignalSpy>
 #include <QSlider>
+#include <QStandardPaths>
 #include <QStyleHints>
 #include <QTabBar>
 #include <QTemporaryDir>
@@ -1041,8 +1042,9 @@ private slots:
     void webmPlaysRecording();
     void recordingTimeIsShown();
     void recordingCanBeCopied();
-    void recordingCanBeSaved();
-    void recordingCanBeDiscarded_data();
+    void recordingIsSaved();
+    void recordingIsSavedElsewhereWhenFolderFails();
+    void recordingFolderCanBeChanged();
     void recordingCanBeDiscarded();
     void interruptedRecordingIsKept();
     void failedRecordingIsReported_data();
@@ -1282,8 +1284,12 @@ private:
     void openRecorder(const QStringList &options = {}, const QRect &selection = kSelection);
     // 同上，并开始录制。
     void startRecording(const QStringList &options = {}, const QRect &selection = kSelection);
-    // 点“完成”，等录好的文件可以复制或保存。
-    void finishRecording();
+    // 点 button 结束录制，等截图界面关闭。
+    void finishRecording(const QString &button = "完成");
+    // 自动保存的录屏的文件名。
+    QStringList savedRecordings() const;
+    // 之后弹出的对话框依次用 answers 回答。
+    void answerDialogs(QList<std::function<void(QDialog *)>> answers);
     // 录屏现在显示的工具栏，没有时为空。
     CaptureToolbar *recordingBar() const;
     // 录屏范围的边框。
@@ -1323,6 +1329,8 @@ private:
 
     // 设置和录屏的临时文件都放在这里，测试完一起删除。
     QTemporaryDir m_dataDir;
+    // 设置里录屏保存到的文件夹，每个用例开始时是空的。
+    const QString m_recordingDir = m_dataDir.filePath("录好的");
     WindowMonitor m_monitor;
     std::unique_ptr<CaptureSession> m_session;
     // 第一块屏幕的截图窗口。
@@ -1347,6 +1355,9 @@ void CaptureTest::init()
 {
     Shortcuts::shared()->restoreDefaults();
     QSettings().clear();
+    QDir(m_recordingDir).removeRecursively();
+    QDir().mkpath(m_recordingDir);
+    QSettings().setValue("recording/directory", m_recordingDir);
     ui::applySavedColorScheme();
     FakeAppearance::current->changeSystem(Qt::ColorScheme::Light);
     previousAppRestored = false;
@@ -7622,10 +7633,36 @@ void CaptureTest::startRecording(const QStringList &options, const QRect &select
     QVERIFY(FakeRecording::current);
 }
 
-void CaptureTest::finishRecording()
+void CaptureTest::finishRecording(const QString &button)
 {
-    clickButton(recordingBar(), "完成");
-    QVERIFY(QTest::qWaitFor([] { return !FakeRecording::current; }));
+    QSignalSpy finished(m_session.get(), &CaptureSession::finished);
+    clickButton(recordingBar(), button);
+    QVERIFY(finished.count() || finished.wait());
+    QVERIFY(!FakeRecording::current);
+    QVERIFY(!recordingBar());
+    QVERIFY(!recordingFrame());
+}
+
+QStringList CaptureTest::savedRecordings() const
+{
+    return QDir(m_recordingDir).entryList(QDir::Files);
+}
+
+void CaptureTest::answerDialogs(QList<std::function<void(QDialog *)>> answers)
+{
+    auto *timer = new QTimer(this);
+    connect(timer, &QTimer::timeout, this, [timer, answers]() mutable {
+        auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+        // 已经回答过，还没有关上。
+        if (!dialog || dialog->property("answered").toBool())
+            return;
+        dialog->setProperty("answered", true);
+        const auto answer = answers.takeFirst();
+        if (answers.isEmpty())
+            timer->deleteLater();
+        answer(dialog);
+    });
+    timer->start(20);
 }
 
 bool CaptureTest::isRecordingOptionOn(const QString &text) const
@@ -7694,7 +7731,7 @@ void CaptureTest::recordingShowsLiveScreen()
     QVERIFY(waiting != recording);
     // 录制时没有退回截图和改选项的按钮。
     for (const QToolButton *button : recordingBar()->findChildren<QToolButton *>())
-        QVERIFY(button->text() == "完成" || button->text() == "放弃");
+        QVERIFY((QStringList{"完成", "复制", "放弃"}).contains(button->text()));
 }
 
 void CaptureTest::recordingCanBeLeft()
@@ -8055,8 +8092,7 @@ void CaptureTest::gifPlaysRecording()
     for (const auto &[time, step] : sent)
         FakeRecording::send(frame(step), time);
     const QImage last = frame(3);
-    finishRecording();
-    clickButton(recordingBar(), "复制");
+    finishRecording("复制");
 
     QImageReader reader(copiedFile());
     QCOMPARE(reader.format(), "gif");
@@ -8089,8 +8125,7 @@ void CaptureTest::gifKeepsColors()
     // 之后换成另一种颜色很多的画面，两张都要对。
     const QImage second = frame.flipped(Qt::Horizontal);
     FakeRecording::send(second, 100);
-    finishRecording();
-    clickButton(recordingBar(), "复制");
+    finishRecording("复制");
     QImageReader reader(copiedFile());
     for (const QImage &expected : {frame, second}) {
         const QImage shown = reader.read().convertToFormat(QImage::Format_RGB32);
@@ -8120,8 +8155,7 @@ void CaptureTest::webmPlaysRecording()
         FakeRecording::current->handlers.onSound(QByteArray("\xfc\xff\xfe", 3), i * 20);
     }
     const QSize size = FakeRecording::current->options.size;
-    finishRecording();
-    clickButton(recordingBar(), "复制");
+    finishRecording("复制");
     QVERIFY(copiedFile().endsWith(".webm"));
 
     mkvparser::MkvReader reader;
@@ -8178,121 +8212,155 @@ void CaptureTest::recordingTimeIsShown()
     QCOMPARE(recordingStatus(), "01:05");
     FakeRecording::send(FakeRecording::blank(), 3'725'000);
     QCOMPARE(recordingStatus(), "1:02:05");
-    finishRecording();
-    // 录完显示时长和文件大小。
-    QVERIFY2(recordingStatus().startsWith("1:02:05") && recordingStatus().contains("3 "),
-             qPrintable(recordingStatus()));
-    QVERIFY(!recordingFrame());
 }
 
 void CaptureTest::recordingCanBeCopied()
 {
     startRecording();
     FakeRecording::send(FakeRecording::blank(), 0);
-    finishRecording();
-    QVERIFY(QTest::qWaitForWindowActive(recordingBar()->window()));
-    QSignalSpy finished(m_session.get(), &CaptureSession::finished);
-    QTest::keyClick(recordingBar(), Qt::Key_C, Qt::ControlModifier);
-    QCOMPARE(finished.count(), 1);
-    // 粘贴到聊天软件里就是这个文件，名字里有时间。
-    const QFileInfo file(copiedFile());
-    QVERIFY(file.exists());
-    QVERIFY2(QRegularExpression("^录屏 \\d{4}-\\d\\d-\\d\\d \\d\\d\\.\\d\\d\\.\\d\\d\\.mp4$")
-                 .match(file.fileName())
-                 .hasMatch(),
-             qPrintable(file.fileName()));
-    QVERIFY(QFile::remove(file.filePath()));
+    finishRecording("复制");
+    // 粘贴到聊天软件里就是这个文件，没有另外保存一份。
+    QFile file(copiedFile());
+    QVERIFY(file.open(QFile::ReadOnly));
+    QCOMPARE(file.readAll(), "mp4");
+    QCOMPARE(savedRecordings(), QStringList());
+    QVERIFY(file.remove());
 }
 
-void CaptureTest::recordingCanBeSaved()
+// 点“完成”就保存好了，不用再选位置。
+void CaptureTest::recordingIsSaved()
 {
+    QGuiApplication::clipboard()->setText("原来的内容");
     startRecording();
+    // 开始之前就知道会存到哪里。
+    const auto buttons = recordingBar()->findChildren<QToolButton *>();
+    const auto *button =
+        *std::ranges::find_if(buttons, [](const auto *item) { return item->defaultAction()->text() == "完成"; });
+    QVERIFY2(button->toolTip().contains(m_recordingDir), qPrintable(button->toolTip()));
     FakeRecording::send(FakeRecording::blank(), 0);
     const QString recorded = FakeRecording::current->options.mp4Path;
     finishRecording();
-    QTemporaryDir directory;
-    QSignalSpy finished(m_session.get(), &CaptureSession::finished);
-    const auto save = [&](const std::function<void(QFileDialog *)> &finish) {
-        QTimer::singleShot(0, this, [&] { finish(qobject_cast<QFileDialog *>(QApplication::activeModalWidget())); });
-        clickButton(recordingBar(), "保存");
-    };
-    // 取消以后还可以再保存，录好的内容不丢。
-    save([](QFileDialog *dialog) { dialog->reject(); });
-    QCOMPARE(finished.count(), 0);
-    QVERIFY(recordingBar());
-
-    // 写不进去时说明原因，也可以换个地方再保存。
-    QFile::setPermissions(directory.path(), QFile::ReadOwner | QFile::ExeOwner);
-    QString warning;
-    save([&](QFileDialog *dialog) {
-        dialog->selectFile(directory.filePath("录屏.mp4"));
-        QTimer::singleShot(100, this, [&] {
-            auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
-            warning = box->text();
-            box->close();
-        });
-        QMetaObject::invokeMethod(dialog, "accept");
-    });
-    QFile::setPermissions(directory.path(), QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
-    QCOMPARE(warning, "无法保存录屏");
-    QCOMPARE(finished.count(), 0);
-
-    // 用户在对话框里同意了替换已有的文件。
-    const QString path = directory.filePath("录屏.mp4");
-    QFile existing(path);
-    QVERIFY(existing.open(QFile::WriteOnly));
-    existing.write("原来的文件");
-    existing.close();
-    save([&](QFileDialog *dialog) {
-        dialog->setOption(QFileDialog::DontConfirmOverwrite);
-        dialog->selectFile(path);
-        QMetaObject::invokeMethod(dialog, "accept");
-    });
-    QCOMPARE(finished.count(), 1);
-    QFile saved(path);
+    QCOMPARE(savedRecordings().size(), 1);
+    // 名字里有时间。
+    const QString name = savedRecordings().first();
+    QVERIFY2(QRegularExpression("^录屏 \\d{4}-\\d\\d-\\d\\d \\d\\d\\.\\d\\d\\.\\d\\d\\.mp4$").match(name).hasMatch(),
+             qPrintable(name));
+    QFile saved(QDir(m_recordingDir).filePath(name));
     QVERIFY(saved.open(QFile::ReadOnly));
     QCOMPARE(saved.readAll(), "mp4");
     QVERIFY(!QFile::exists(recorded));
-    QCOMPARE(QSettings().value("output/lastSaveDirectory").toString(), directory.path());
+    QCOMPARE(QGuiApplication::clipboard()->text(), "原来的内容");
 }
 
-void CaptureTest::recordingCanBeDiscarded_data()
+// 设置里的文件夹写不进去时（例如移动硬盘拔掉了），录好的内容不丢，让用户另选位置。
+void CaptureTest::recordingIsSavedElsewhereWhenFolderFails()
 {
-    QTest::addColumn<bool>("isFinished");
-    QTest::newRow("录制时") << false;
-    QTest::newRow("录完以后") << true;
+    QVERIFY(QDir(m_recordingDir).removeRecursively());
+    QTemporaryDir locked;
+    QTemporaryDir directory;
+    QFile existing(directory.filePath("录屏.mp4"));
+    QVERIFY(existing.open(QFile::WriteOnly));
+    existing.write("原来的文件");
+    existing.close();
+
+    QStringList warnings;
+    const auto closeWarning = [&](QDialog *dialog) {
+        auto *box = qobject_cast<QMessageBox *>(dialog);
+        warnings.append(box->text() + box->informativeText());
+        box->close();
+    };
+    const auto choose = [](const QString &path) {
+        return [path](QDialog *dialog) {
+            auto *files = qobject_cast<QFileDialog *>(dialog);
+            // 用户同意了替换已有的文件。
+            files->setOption(QFileDialog::DontConfirmOverwrite);
+            files->findChild<QLineEdit *>("fileNameEdit")->setText(path);
+            QMetaObject::invokeMethod(files, "accept");
+        };
+    };
+    startRecording();
+    FakeRecording::send(FakeRecording::blank(), 0);
+    QFile::setPermissions(locked.path(), QFile::ReadOwner | QFile::ExeOwner);
+    answerDialogs({closeWarning, choose(locked.filePath("录屏.mp4")), closeWarning, choose(existing.fileName())});
+    finishRecording();
+    QFile::setPermissions(locked.path(), QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+    QCOMPARE(warnings.size(), 2);
+    QVERIFY2(warnings[0].startsWith("无法保存录屏") && warnings[0].contains(m_recordingDir), qPrintable(warnings[0]));
+    QVERIFY2(warnings[1].contains(locked.path()), qPrintable(warnings[1]));
+    QVERIFY(existing.open(QFile::ReadOnly));
+    QCOMPARE(existing.readAll(), "mp4");
+
+    // 取消就不保存了。
+    startRecording();
+    FakeRecording::send(FakeRecording::blank(), 0);
+    answerDialogs({closeWarning, [](QDialog *dialog) { dialog->reject(); }});
+    finishRecording();
+    QCOMPARE(warnings.size(), 3);
+}
+
+void CaptureTest::recordingFolderCanBeChanged()
+{
+    const auto shownFolder = [this] { return m_settings->findChild<QLabel *>("recordingDirectory")->toolTip(); };
+    // 没有选过时是系统的“影片”文件夹。
+    QSettings().remove("recording/directory");
+    openSettingsPage("录屏");
+    QCOMPARE(shownFolder(), QStandardPaths::writableLocation(QStandardPaths::MoviesLocation));
+
+    const auto change = [this](const std::function<void(QFileDialog *)> &answer) {
+        answerDialogs({[&](QDialog *dialog) { answer(qobject_cast<QFileDialog *>(dialog)); }});
+        clickPushButton(m_settings.get(), "更改…");
+    };
+    const QString before = shownFolder();
+    change([](QFileDialog *dialog) { dialog->reject(); });
+    QCOMPARE(shownFolder(), before);
+    QTemporaryDir directory;
+    change([&](QFileDialog *dialog) {
+        dialog->setDirectory(directory.path());
+        QMetaObject::invokeMethod(dialog, "accept");
+    });
+    QCOMPARE(shownFolder(), directory.path());
+    // 名字再长也不会把按钮挤出去，看得到开头和结尾。
+    const auto *label = m_settings->findChild<QLabel *>("recordingDirectory");
+    QVERIFY(label->fontMetrics().horizontalAdvance(label->text()) <= label->width());
+    openSettingsPage("录屏");
+    QCOMPARE(shownFolder(), directory.path());
+
+    startRecording();
+    FakeRecording::send(FakeRecording::blank(), 0);
+    finishRecording();
+    QCOMPARE(QDir(directory.path()).entryList(QDir::Files).size(), 1);
 }
 
 void CaptureTest::recordingCanBeDiscarded()
 {
-    QFETCH(bool, isFinished);
     startRecording({"WebM"});
     FakeRecording::send(FakeRecording::blank(), 0);
     const QDir directory(QDir::temp().filePath("Stasis"));
     const QStringList files = directory.entryList({"*.webm"}, QDir::Files, QDir::Time);
     QVERIFY(!files.isEmpty());
-    QSignalSpy finished(m_session.get(), &CaptureSession::finished);
-    if (isFinished)
-        finishRecording();
-    clickButton(recordingBar(), "放弃");
-    QCOMPARE(finished.count(), 1);
-    QVERIFY(!FakeRecording::current);
-    QVERIFY(!recordingBar());
+    finishRecording("放弃");
     QVERIFY(!directory.exists(files.first()));
+    QCOMPARE(savedRecordings(), QStringList());
 }
 
 void CaptureTest::interruptedRecordingIsKept()
 {
     startRecording();
     FakeRecording::send(FakeRecording::blank(), 0);
-    FakeRecording::send(FakeRecording::blank(), 5000);
+    QSignalSpy finished(m_session.get(), &CaptureSession::finished);
+    QString detail;
+    answerDialogs({[&](QDialog *dialog) {
+        auto *box = qobject_cast<QMessageBox *>(dialog);
+        detail = box->text() + box->informativeText();
+        box->close();
+    }});
     FakeRecording::current->handlers.onStopped("用户停止了录制");
-    QVERIFY(QTest::qWaitFor([] { return !FakeRecording::current; }));
-    // 说明为什么停了，录好的部分还可以用。
-    QVERIFY(recordingStatus().startsWith("录制中断"));
-    QVERIFY(recordingStatus().contains("00:05"));
-    clickButton(recordingBar(), "复制");
-    QVERIFY(QFile::remove(copiedFile()));
+    QVERIFY(finished.wait());
+    // 说明为什么停了，录好的部分存在哪里。
+    QCOMPARE(savedRecordings().size(), 1);
+    QVERIFY2(detail.startsWith("录制中断") && detail.contains("用户停止了录制")
+                 && detail.contains(QDir(m_recordingDir).filePath(savedRecordings().first())),
+             qPrintable(detail));
 }
 
 void CaptureTest::failedRecordingIsReported_data()
@@ -8345,10 +8413,9 @@ void CaptureTest::recordingReturnsToPreviousApp()
     FakeRecording::send(FakeRecording::blank(), 0);
     // 录制时用户可能换了程序，录完要重新记下现在用的是哪个，结束后回到它。
     appActivated = false;
+    previousAppRestored = false;
     finishRecording();
     QVERIFY(appActivated);
-    previousAppRestored = false;
-    clickButton(recordingBar(), "放弃");
     QVERIFY(previousAppRestored);
 
     // 录制前后点别的按钮离开时也一样。
@@ -11138,7 +11205,7 @@ void CaptureTest::settingsAreGrouped()
 {
     openSettings();
     const auto *menu = m_settings->findChild<QListWidget *>();
-    QCOMPARE(menu->count(), 3);
+    QCOMPARE(menu->count(), 4);
     QCOMPARE(menu->currentItem()->text(), "快捷键");
     QVERIFY(menu->mapTo(m_settings.get(), menu->rect().topRight()).x()
             < shortcutRow("截图")->mapTo(m_settings.get(), QPoint()).x());

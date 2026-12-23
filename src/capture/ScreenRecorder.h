@@ -25,7 +25,7 @@ namespace stasis {
 class CaptureToolbar;
 
 // 录屏的过程。截图窗口收起，露出真实的画面，屏幕上只有一圈边框标出录制的范围，和它旁边的工具栏。
-// 先选录什么、录成什么格式，再开始录，录完以后复制或保存。录好的画面里没有这些窗口。
+// 先选录什么、录成什么格式，再开始录，录完自动保存或者复制。录好的画面里没有这些窗口。
 class ScreenRecorder : public QObject {
     Q_OBJECT
 
@@ -59,15 +59,14 @@ private:
     bool askToOpenSettings(const QString &title, const QString &detail);
 
     void startRecording();
+    // 不再接收点击和按键。
+    void stopWatching();
     // 不再录了，等文件写完。
     void stopRecording();
-    // 录完了，error 是失败的原因。
-    void showResult(const QString &error);
+    // 文件写完了，保存或复制它。error 是失败的原因。
+    void finishRecording(const QString &error);
     void discard();
-    void copy();
-    void save();
 
-    void showBar();
     // 换一组按钮。status 不为空时显示在最前面。
     void setToolbar(const QList<QList<QAction *>> &items, const QString &status = {});
     void setStatus(const QString &status);
@@ -85,8 +84,10 @@ private:
     QAction *m_microphoneAction = nullptr;
     QActionGroup *m_clickEffects = nullptr;
     QAction *m_keysAction = nullptr;
-    QAction *m_stopAction = nullptr;
-    QAction *m_discardAction = nullptr;
+    // 正在录制时的按钮。
+    QActionGroup *m_recordingActions = nullptr;
+    // 录完以后复制，不保存。
+    bool m_copies = false;
 
     std::unique_ptr<Frame> m_frame;
     // 工具栏在一个透明窗口里。

@@ -10,11 +10,15 @@
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QMimeData>
+#include <QSettings>
+#include <QStandardPaths>
 #include <QUrl>
 
 namespace stasis::output {
 
 namespace {
+
+constexpr auto kDirectoryKey = "recording/directory";
 
 QString tr(const char *text)
 {
@@ -38,20 +42,32 @@ void copyFile(const QString &path)
     QGuiApplication::clipboard()->setMimeData(data);
 }
 
-bool saveRecordingWithDialog(const QString &path)
+QString recordingDirectory()
+{
+    return QSettings()
+        .value(kDirectoryKey, QStandardPaths::writableLocation(QStandardPaths::MoviesLocation))
+        .toString();
+}
+
+void setRecordingDirectory(const QString &directory)
+{
+    QSettings().setValue(kDirectoryKey, directory);
+}
+
+QString saveRecording(const QString &path)
 {
     const QFileInfo recording(path);
-    const QString target =
-        askSavePath(tr("保存录屏"), recording.fileName(),
-                    QStringLiteral("%1 (*.%2)").arg(recording.suffix().toUpper(), recording.suffix()));
-    if (target.isEmpty())
-        return false;
-    // 对话框里已经问过用户要不要替换。
-    QFile::remove(target);
-    if (QFile::rename(path, target))
-        return true;
-    showSaveError(tr("无法保存录屏"), target);
-    return false;
+    QString target = QDir(recordingDirectory()).filePath(recording.fileName());
+    while (!QFile::rename(path, target)) {
+        showSaveError(tr("无法保存录屏"), target);
+        target = askSavePath(tr("保存录屏"), recording.fileName(),
+                             QStringLiteral("%1 (*.%2)").arg(recording.suffix().toUpper(), recording.suffix()));
+        if (target.isEmpty())
+            break;
+        // 对话框里已经问过用户要不要替换。
+        QFile::remove(target);
+    }
+    return target;
 }
 
 } // namespace stasis::output

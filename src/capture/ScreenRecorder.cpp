@@ -14,10 +14,9 @@
 #include <QAction>
 #include <QActionGroup>
 #include <QBoxLayout>
+#include <QDir>
 #include <QFile>
-#include <QFileInfo>
 #include <QLabel>
-#include <QLocale>
 #include <QPainter>
 #include <QPointer>
 #include <QSettings>
@@ -113,12 +112,22 @@ ScreenRecorder::ScreenRecorder(const QRect &screen, const QRect &selection, qrea
     startAction->setShortcuts(kConfirmKeys);
     showShortcutInToolTip(startAction);
     connect(startAction, &QAction::triggered, this, &ScreenRecorder::startRecording);
-    m_stopAction = new QAction(ui::createIcon(QStringLiteral(":/icons/record-stop.svg")), tr("完成"), this);
-    m_stopAction->setPriority(QAction::HighPriority);
-    connect(m_stopAction, &QAction::triggered, this, &ScreenRecorder::stopRecording);
-    m_discardAction = new QAction(ui::createIcon(QStringLiteral(":/icons/trash.svg")), tr("放弃"), this);
-    m_discardAction->setToolTip(tr("放弃这次录屏"));
-    connect(m_discardAction, &QAction::triggered, this, &ScreenRecorder::discard);
+    m_recordingActions = new QActionGroup(this);
+    QAction *stopAction =
+        m_recordingActions->addAction(ui::createIcon(QStringLiteral(":/icons/record-stop.svg")), tr("完成"));
+    stopAction->setToolTip(tr("停止录制，保存到 %1").arg(QDir::toNativeSeparators(output::recordingDirectory())));
+    stopAction->setPriority(QAction::HighPriority);
+    connect(stopAction, &QAction::triggered, this, &ScreenRecorder::stopRecording);
+    QAction *copyAction = m_recordingActions->addAction(ui::createIcon(copyCommand().icon), tr("复制"));
+    copyAction->setToolTip(tr("停止录制，复制录好的文件，不保存"));
+    connect(copyAction, &QAction::triggered, this, [this] {
+        m_copies = true;
+        stopRecording();
+    });
+    QAction *discardAction =
+        m_recordingActions->addAction(ui::createIcon(QStringLiteral(":/icons/trash.svg")), tr("放弃"));
+    discardAction->setToolTip(tr("放弃这次录屏"));
+    connect(discardAction, &QAction::triggered, this, &ScreenRecorder::discard);
 
     QList<QList<QAction *>> items{{recordAction}, {}, {selectionAction}, {m_fullScreenAction}, {}};
     for (QAction *action : m_formats->actions())
@@ -137,11 +146,6 @@ void ScreenRecorder::show()
 {
     // 边框先显示，工具栏在它上面。
     showFloating(m_frame.get());
-    showBar();
-}
-
-void ScreenRecorder::showBar()
-{
     platform::prepareRecordingBar(m_barWindow.get());
     m_barWindow->show();
     m_barWindow->activateWindow();
@@ -324,77 +328,56 @@ void ScreenRecorder::startRecording()
         });
 
     m_frame->setColor(ui::kPrimaryColor);
-    setToolbar({{m_stopAction}, {m_discardAction}}, timeText(0));
+    QList<QList<QAction *>> items;
+    for (QAction *action : m_recordingActions->actions())
+        items.append({action});
+    setToolbar(items, timeText(0));
     // 让用户马上能操作要录的程序。
     platform::leaveFront();
 }
 
-void ScreenRecorder::stopRecording()
+void ScreenRecorder::stopWatching()
 {
     m_clicks.reset();
     m_keys.reset();
-    m_stopAction->setEnabled(false);
-    m_discardAction->setEnabled(false);
-    m_recording->finish([this](const QString &error) { showResult(error); });
 }
 
-void ScreenRecorder::showResult(const QString &error)
+void ScreenRecorder::stopRecording()
+{
+    stopWatching();
+    m_recordingActions->setEnabled(false);
+    m_recording->finish([this](const QString &error) { finishRecording(error); });
+}
+
+void ScreenRecorder::finishRecording(const QString &error)
 {
     m_recording.reset();
     const bool isWritten = !m_writer || m_writer->finish();
     m_writer.reset();
-    m_frame->hide();
+    // 对话框的层级比这些窗口低，先收起来。
+    hide();
     platform::activateApp();
     if (!error.isEmpty() || !isWritten) {
-        hide();
         QFile::remove(m_path);
         const QString reason = error.isEmpty() ? tr("没能写入文件，可能是磁盘满了。") : error;
         ui::showWarning(tr("录屏失败"), m_stopReason.isEmpty() ? reason : m_stopReason);
-        emit finished();
-        return;
+    } else if (m_copies) {
+        output::copyFile(m_path);
+    } else {
+        const QString path = output::saveRecording(m_path);
+        if (!path.isEmpty() && !m_stopReason.isEmpty())
+            ui::showWarning(tr("录制中断"), tr("%1\n\n已经录到的部分保存在 %2").arg(m_stopReason, path));
     }
-
-    QAction *copyAction = Shortcuts::shared()->createAction(copyCommand(), this, kConfirmKeys);
-    connect(copyAction, &QAction::triggered, this, &ScreenRecorder::copy);
-    QAction *saveAction = Shortcuts::shared()->createAction(saveCommand(), this);
-    connect(saveAction, &QAction::triggered, this, &ScreenRecorder::save);
-    for (QAction *action : {copyAction, saveAction})
-        action->setPriority(QAction::HighPriority);
-    m_discardAction->setEnabled(true);
-    const QString fileSize =
-        QLocale(QLocale::Chinese).formattedDataSize(QFileInfo(m_path).size(), 1, QLocale::DataSizeSIFormat);
-    const QString summary = tr("%1 · %2").arg(timeText(m_time), fileSize);
-    setToolbar({{m_discardAction}, {saveAction}, {copyAction}},
-               m_stopReason.isEmpty() ? summary : tr("录制中断：%1 · %2").arg(m_stopReason, summary));
-    m_barWindow->activateWindow();
+    emit finished();
 }
 
 void ScreenRecorder::discard()
 {
-    m_clicks.reset();
-    m_keys.reset();
+    stopWatching();
     m_recording.reset();
     m_writer.reset();
     QFile::remove(m_path);
     emit finished();
-}
-
-void ScreenRecorder::copy()
-{
-    output::copyFile(m_path);
-    emit finished();
-}
-
-void ScreenRecorder::save()
-{
-    // 对话框的层级比工具栏低，先收起来。
-    m_barWindow->hide();
-    if (output::saveRecordingWithDialog(m_path)) {
-        emit finished();
-        return;
-    }
-    // 没有保存，录好的内容还在，可以再选。
-    showBar();
 }
 
 void ScreenRecorder::setToolbar(const QList<QList<QAction *>> &items, const QString &status)
