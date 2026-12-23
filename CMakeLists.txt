@@ -38,8 +38,23 @@ if(NOT STASIS_CODESIGN_IDENTITY STREQUAL "-")
 endif()
 message(STATUS "代码签名身份：${STASIS_CODESIGN_IDENTITY}")
 
-find_package(Qt6 6.5 REQUIRED COMPONENTS Widgets)
+find_package(Qt6 6.5 REQUIRED COMPONENTS Concurrent Widgets)
 qt_standard_project_setup()
+
+# 运行文字识别模型的库，第一次配置时下载官方编译好的版本，开发和发布用同一份。
+# 升级前先看它的 Privacy.md：1.29 起的官方版本会把使用数据发给微软，不能用。
+include(FetchContent)
+FetchContent_Declare(onnxruntime
+    URL https://github.com/microsoft/onnxruntime/releases/download/v1.28.3/onnxruntime-osx-arm64-1.28.3.tgz
+    URL_HASH SHA256=c436bd9f47dbce6f6311ccc21de97f829b3c862c09d24aa321958cb72f0a1d32
+)
+FetchContent_MakeAvailable(onnxruntime)
+add_library(onnxruntime SHARED IMPORTED)
+set_target_properties(onnxruntime PROPERTIES
+    IMPORTED_LOCATION "${onnxruntime_SOURCE_DIR}/lib/libonnxruntime.1.dylib"
+    INTERFACE_INCLUDE_DIRECTORIES "${onnxruntime_SOURCE_DIR}/include"
+)
+
 add_compile_options(-Wall -Wextra)
 include_directories(src)
 
@@ -52,16 +67,33 @@ target_link_libraries(StasisAnnotation PUBLIC Qt6::Gui)
 # 截图界面。只用到 platform 的接口，Stasis 和端到端测试各自提供实现。
 file(GLOB core_sources CONFIGURE_DEPENDS
     src/capture/*.cpp src/capture/*.h
+    src/ocr/*.cpp src/ocr/*.h
     src/output/*.cpp src/output/*.h
     src/ui/*.cpp src/ui/*.h
 )
 qt_add_library(StasisCore STATIC ${core_sources})
-target_link_libraries(StasisCore PUBLIC StasisAnnotation Qt6::Widgets)
-# 长截图每秒要比较几十帧画面。不优化时慢好几倍，所以 Debug 构建里也优化。
-set_source_files_properties(src/capture/ScrollStitcher.cpp PROPERTIES COMPILE_OPTIONS -O2)
+target_link_libraries(StasisCore PUBLIC StasisAnnotation Qt6::Widgets PRIVATE Qt6::Concurrent onnxruntime)
+# 长截图每秒要比较几十帧画面，文字识别要逐个像素处理图片。不优化时慢好几倍，所以 Debug 构建里也优化。
+set_source_files_properties(src/capture/ScrollStitcher.cpp src/ocr/TextRecognizer.cpp PROPERTIES COMPILE_OPTIONS -O2)
 
 file(GLOB icons CONFIGURE_DEPENDS RELATIVE "${CMAKE_SOURCE_DIR}" resources/icons/*.svg)
 qt_add_resources(StasisCore resources PREFIX / BASE resources FILES ${icons})
+
+# 文字识别的模型，一共 31 MB，第一次配置时下载，编译进程序里。地址里写明版本，内容不会变。
+function(add_ocr_model name repository revision file hash)
+    set(path "${CMAKE_BINARY_DIR}/models/${name}")
+    file(DOWNLOAD "https://huggingface.co/PaddlePaddle/${repository}/resolve/${revision}/${file}" "${path}"
+        EXPECTED_HASH SHA256=${hash})
+    set_source_files_properties("${path}" PROPERTIES QT_RESOURCE_ALIAS "${name}")
+    # 模型压缩不了多少，不压缩时可以直接从程序里读取，不占用额外的内存。
+    qt_add_resources(StasisCore "model_${name}" BIG_RESOURCES PREFIX /models FILES "${path}" OPTIONS --no-compress)
+endfunction()
+add_ocr_model(detection.onnx PP-OCRv6_small_det_onnx 28fe5895c24fd108c19eb3e8479f4ab385fbfc62 inference.onnx
+    d73e0058b7a8086bbd57f3d10b8bcd4ff95363f67e06e2762b5e814fe9c9410e)
+add_ocr_model(recognition.onnx PP-OCRv6_small_rec_onnx b8f84f0b80c529de40b4fbb3544b84fa7233a513 inference.onnx
+    5435fd747c9e0efe15a96d0b378d5bd157e9492ed8fd80edf08f30d02fa24634)
+add_ocr_model(recognition.yml PP-OCRv6_small_rec_onnx b8f84f0b80c529de40b4fbb3544b84fa7233a513 inference.yml
+    ab078671bb49f06228eadccd34f1bb501e157f7a047095ffb943ba81512c77d1)
 
 file(GLOB app_sources CONFIGURE_DEPENDS
     src/main.cpp

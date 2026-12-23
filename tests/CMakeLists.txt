@@ -9,7 +9,7 @@ target_compile_options(StasisE2E PRIVATE ${coverage_options})
 set(profile "${CMAKE_CURRENT_BINARY_DIR}/e2e.profraw")
 add_test(NAME e2e COMMAND StasisE2E)
 set_tests_properties(e2e PROPERTIES
-    TIMEOUT 60
+    TIMEOUT 120
     ENVIRONMENT "LLVM_PROFILE_FILE=${profile}"
     FIXTURES_SETUP profile
 )

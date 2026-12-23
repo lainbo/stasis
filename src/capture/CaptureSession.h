@@ -48,6 +48,8 @@ private:
     // 把拼好的长图交给截图窗口。
     void takeLongImage();
     void copySelection();
+    // 识别选区里的文字，写入剪贴板。截图界面马上关闭，识别完才结束这次截图。
+    void copyText();
     void saveSelection();
     void pinSelection();
     void hideWindows();
