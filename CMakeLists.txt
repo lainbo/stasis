@@ -1,9 +1,9 @@
 cmake_minimum_required(VERSION 3.25)
 
 if(APPLE)
-    # 只支持 Apple 芯片。ScreenCaptureKit 的截图接口要求 macOS 14，Homebrew 的 Qt 6.12 要求 macOS 14.4。
+    # 只支持 Apple 芯片。
     set(CMAKE_OSX_ARCHITECTURES arm64 CACHE STRING "")
-    set(CMAKE_OSX_DEPLOYMENT_TARGET 14.4 CACHE STRING "")
+    set(CMAKE_OSX_DEPLOYMENT_TARGET 26.0 CACHE STRING "")
 endif()
 
 project(Stasis VERSION 0.1.0 LANGUAGES CXX)

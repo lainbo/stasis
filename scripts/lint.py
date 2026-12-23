@@ -115,6 +115,9 @@ def check_docs(files):
     for path in files:
         if path.name == "CMakeLists.txt" or path.suffix.lower() not in DOC_SUFFIXES and path.name != ".cursorrules":
             continue
+        # 许可证放进安装包，给用户看。
+        if path.parts[:2] == ("resources", "licenses"):
+            continue
         name = str(path)
         if name not in DOCS:
             errors.append(f"{name}: 不新增文档。规则写成检查，原因写在代码注释里")

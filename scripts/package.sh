@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+# 生成可以发给别人的安装包 build/Stasis-<版本号>.dmg。
+# 用官方的 Qt，不用 Homebrew 的：Homebrew 的库只能在和本机一样新的系统上运行。
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+QT_URL=https://download.qt.io/online/qtsdkrepository/mac_x64/desktop/qt6_6121/qt6_6121/qt.qt6.6121.clang_64
+QT="$PWD/build/qt-6.12.1"
+WORK="$PWD/build/package"
+APP="$WORK/dmg/Stasis.app"
+
+fetch_qt() {
+    local name="6.12.1-0-202611180803$1-MacOS-MacOS_26-Clang-MacOS-MacOS_26-X86_64-ARM64.7z"
+    curl -fL --retry 3 -o "$QT.tmp/$1.7z" "$QT_URL/$name"
+    echo "$2  $QT.tmp/$1.7z" | shasum -a 256 -c
+    # 系统自带的 tar 能解压 7z。
+    /usr/bin/tar -xf "$QT.tmp/$1.7z" -C "$QT.tmp"
+    rm "$QT.tmp/$1.7z"
+}
+if [[ ! -d "$QT" ]]; then
+    rm -rf "$QT.tmp"
+    mkdir -p "$QT.tmp"
+    fetch_qt qtbase e62976c77ce878b1aa04eac204a5e77eafe08cba7aae7fbf545f00b7df12978c
+    fetch_qt qtsvg ea786535052c13deea2a54124572df363a5c29d4de0908995f13ce2130df3860
+    mv "$QT.tmp" "$QT"
+fi
+
+cmake --fresh --preset release -DCMAKE_PREFIX_PATH="$QT"
+cmake --build --preset release
+cached() { sed -n "s/^$1:[A-Z]*=//p" build/release/CMakeCache.txt; }
+IDENTITY="$(cached STASIS_CODESIGN_IDENTITY)"
+MIN_MACOS="$(cached CMAKE_OSX_DEPLOYMENT_TARGET)"
+
+# 把用到的库复制进程序，去掉 Intel 芯片用的部分。
+rm -rf "$WORK"
+mkdir -p "$WORK/dmg"
+cp -R build/release/Stasis.app "$WORK/"
+"$QT/bin/macdeployqt" "$WORK/Stasis.app" -no-codesign
+ditto --arch arm64 "$WORK/Stasis.app" "$APP"
+
+LICENSES="$APP/Contents/Resources/Licenses"
+ORT="$PWD/build/release/_deps/onnxruntime-src"
+mkdir -p "$LICENSES"
+cp resources/licenses/* "$LICENSES/"
+cp LICENSE "$LICENSES/Stasis.txt"
+cp "$ORT/LICENSE" "$LICENSES/ONNXRuntime.txt"
+cp "$ORT/ThirdPartyNotices.txt" "$LICENSES/ONNXRuntime-ThirdPartyNotices.txt"
+cp "$QT/sbom/qtbase-6.12.1.spdx" "$LICENSES/qtbase.spdx"
+cp "$QT/sbom/qtsvg-6.12.1.spdx" "$LICENSES/qtsvg.spdx"
+
+# 从里到外签名。
+find "$APP/Contents/Frameworks" "$APP/Contents/PlugIns" \( -name '*.dylib' -o -name '*.framework' \) -print0 |
+    xargs -0 codesign --force --sign "$IDENTITY"
+codesign --force --sign "$IDENTITY" "$APP"
+codesign --verify --deep --strict "$APP"
+
+# 每个程序文件都只能用系统和安装包里的库，并且能在支持的最低版本上运行。
+while IFS= read -r -d '' file; do
+    build="$(vtool -show-build "$file" 2>/dev/null)" || continue
+    minimum="$(awk '$1 == "minos" { print $2 }' <<<"$build")"
+    if [[ "$(printf '%s\n' "$minimum" "$MIN_MACOS" | sort -V | tail -1)" != "$MIN_MACOS" ]]; then
+        echo "$file 要求 macOS $minimum，高于 $MIN_MACOS" >&2
+        exit 1
+    fi
+    if { otool -L "$file" | sed 1d; otool -l "$file" | awk '$1 == "path"'; } |
+        grep -vE '^\s*(path )?(@executable_path|@loader_path|@rpath|/usr/lib|/System)[/ ]'; then
+        echo "$file 用到了安装包以外的库" >&2
+        exit 1
+    fi
+done < <(find "$APP" -type f -print0)
+
+VERSION="$(plutil -extract CFBundleShortVersionString raw "$APP/Contents/Info.plist")"
+DMG="build/Stasis-$VERSION.dmg"
+ln -s /Applications "$WORK/dmg/Applications"
+hdiutil create -quiet -ov -volname Stasis -srcfolder "$WORK/dmg" -format ULMO "$DMG"
+echo "已生成 $DMG"
