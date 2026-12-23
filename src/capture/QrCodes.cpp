@@ -2,11 +2,11 @@
 
 #include "capture/PanelLayout.h"
 #include "platform/ContentDetection.h"
+#include "ui/Icon.h"
 #include "ui/Panel.h"
 
 #include <QAction>
 #include <QHBoxLayout>
-#include <QIcon>
 #include <QImage>
 #include <QMouseEvent>
 #include <QPainter>
@@ -90,9 +90,6 @@ public:
         setObjectName(QStringLiteral("qrCard"));
         ui::applyPanelStyle(this);
         setCursor(Qt::ArrowCursor);
-        setStyleSheet(styleSheet()
-                      + QStringLiteral("QTextEdit { color: black; }"
-                                       "#qrContent { background: white; border-radius: 6px; }"));
 
         m_text->setTextInteractionFlags(Qt::NoTextInteraction);
         m_text->setFocusPolicy(Qt::NoFocus);
@@ -104,11 +101,12 @@ public:
         m_text->viewport()->setCursor(Qt::ArrowCursor);
         m_text->document()->setDocumentMargin(0);
 
-        auto *copyAction = new QAction(QIcon(QStringLiteral(":/icons/copy.svg")), QrCodes::tr("复制"), this);
+        auto *copyAction = new QAction(ui::createIcon(QStringLiteral(":/icons/copy.svg")), QrCodes::tr("复制"), this);
         connect(copyAction, &QAction::triggered, codes, [this, codes] { emit codes->copyRequested(m_content); });
         auto *copy = ui::createPanelButton(this);
         copy->setDefaultAction(copyAction);
-        auto *openAction = new QAction(QIcon(QStringLiteral(":/icons/open-link.svg")), QrCodes::tr("打开链接"), this);
+        auto *openAction =
+            new QAction(ui::createIcon(QStringLiteral(":/icons/open-link.svg")), QrCodes::tr("打开链接"), this);
         connect(openAction, &QAction::triggered, codes,
                 [this, codes] { emit codes->openRequested(webAddress(m_content)); });
         m_open->setDefaultAction(openAction);
@@ -120,8 +118,7 @@ public:
             buttons->addWidget(button);
         }
         buttons->addStretch();
-        auto *content = new QWidget(this);
-        content->setObjectName(QStringLiteral("qrContent"));
+        QWidget *content = ui::createPanelField(this);
         auto *text = new QHBoxLayout(content);
         text->setContentsMargins(8, 6, 8, 6);
         text->addWidget(m_text);

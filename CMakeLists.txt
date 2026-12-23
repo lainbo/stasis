@@ -38,7 +38,7 @@ if(NOT STASIS_CODESIGN_IDENTITY STREQUAL "-")
 endif()
 message(STATUS "代码签名身份：${STASIS_CODESIGN_IDENTITY}")
 
-find_package(Qt6 6.5 REQUIRED COMPONENTS Concurrent Widgets)
+find_package(Qt6 6.8 REQUIRED COMPONENTS Concurrent Widgets)
 qt_standard_project_setup()
 
 # 运行文字识别模型的库，第一次配置时下载官方编译好的版本，开发和发布用同一份。

@@ -23,6 +23,7 @@
 #include "platform/WindowDetection.h"
 #include "platform/Windowing.h"
 #include "settings/SettingsWindow.h"
+#include "ui/Appearance.h"
 #include "ui/ColorControl.h"
 #include "ui/Colors.h"
 #include "ui/FontBox.h"
@@ -56,6 +57,7 @@
 #include <QMutex>
 #include <QPainter>
 #include <QPushButton>
+#include <QRadioButton>
 #include <QRandomGenerator>
 #include <QScopeGuard>
 #include <QScreen>
@@ -65,6 +67,7 @@
 #include <QSettings>
 #include <QSignalSpy>
 #include <QSlider>
+#include <QStyleHints>
 #include <QTabBar>
 #include <QTemporaryDir>
 #include <QTest>
@@ -80,6 +83,10 @@
 
 #include <mkvparser/mkvparser.h>
 #include <mkvparser/mkvreader.h>
+
+#include <private/qguiapplication_p.h>
+#include <qpa/qplatformtheme.h>
+#include <qpa/qwindowsysteminterface.h>
 
 #include <algorithm>
 #include <array>
@@ -107,6 +114,47 @@ bool outsideMenusClosed = false;
 // 关闭设置窗口以后，有没有回到用户上一个使用的程序。
 bool frontLeft = false;
 int cursorRefreshes = 0;
+
+// 代替系统的浅色和深色外观。离屏模式不分深浅，也不理会程序选的外观。
+class FakeAppearance : public QPlatformTheme {
+public:
+    static inline FakeAppearance *current = nullptr;
+
+    FakeAppearance()
+        : m_original(std::exchange(QGuiApplicationPrivate::platform_theme, this))
+    {
+        m_dark.setColor(QPalette::Accent, QColor(10, 132, 255));
+        current = this;
+    }
+    ~FakeAppearance() override { QGuiApplicationPrivate::platform_theme = m_original; }
+
+    // 用户在系统设置里换成 scheme。
+    void changeSystem(Qt::ColorScheme scheme)
+    {
+        m_system = scheme;
+        QWindowSystemInterface::handleThemeChange<QWindowSystemInterface::SynchronousDelivery>();
+    }
+
+    Qt::ColorScheme colorScheme() const override { return m_chosen == Qt::ColorScheme::Unknown ? m_system : m_chosen; }
+    void requestColorScheme(Qt::ColorScheme scheme) override
+    {
+        m_chosen = scheme;
+        QWindowSystemInterface::handleThemeChange<QWindowSystemInterface::SynchronousDelivery>();
+    }
+    const QPalette *palette(Palette type) const override
+    {
+        return type == SystemPalette && colorScheme() == Qt::ColorScheme::Dark ? &m_dark : m_original->palette(type);
+    }
+    const QFont *font(Font type) const override { return m_original->font(type); }
+    QVariant themeHint(ThemeHint hint) const override { return m_original->themeHint(hint); }
+
+private:
+    QPlatformTheme *m_original = nullptr;
+    QPalette m_dark{QColor(60, 60, 60), QColor(30, 30, 30)};
+    Qt::ColorScheme m_system = Qt::ColorScheme::Light;
+    // 程序选的，Unknown 是跟随系统。
+    Qt::ColorScheme m_chosen = Qt::ColorScheme::Unknown;
+};
 
 // 长截图时正在进行的连续截取。
 struct FakeStream : platform::ScreenStream {
@@ -853,7 +901,8 @@ private slots:
     void qrMarkersHideWhileAnnotating();
     void toolbarCoversQrMarker();
     void qrMarkersFollowLongCapture();
-    void panelsLookTheSameInDarkMode();
+    void panelsFollowAppearance();
+    void openPanelsFollowAppearance();
     void ownRulesCoverText();
     void ownRulesCanBeDeleted();
     void wrongRuleIsExplained_data();
@@ -1059,6 +1108,7 @@ private slots:
     void settingsAreGrouped();
     void switchingTabCancelsChange();
     void settingsFitOnScreen();
+    void appearanceCanBeChosen();
     void settingsAreReadable_data();
     void settingsAreReadable();
     void closingSettingsLeavesFront();
@@ -1153,8 +1203,14 @@ private:
     QString shownShortcut(const QString &name) const;
     // 这一行下面显示的问题，没有时为空。
     QString shortcutProblem(const QString &name) const;
+    // 打开设置窗口，点左边菜单里的 name。
+    void openSettingsPage(const QString &name);
     // 打开设置窗口里的“智能打码”。
-    void openMosaicSettings();
+    void openMosaicSettings() { openSettingsPage("智能打码"); }
+    // 打开设置窗口里的“外观”，选 name。
+    void chooseAppearance(const QString &name);
+    // “外观”里现在选中的一项。
+    QString chosenAppearance() const;
     // “智能打码”里的规则，从上到下，空着的也算。
     QList<QLineEdit *> ruleFields() const;
     // 点 parent 里写着 text 的按钮。
@@ -1290,6 +1346,8 @@ void CaptureTest::init()
 {
     Shortcuts::shared()->restoreDefaults();
     QSettings().clear();
+    ui::applySavedColorScheme();
+    FakeAppearance::current->changeSystem(Qt::ColorScheme::Light);
     previousAppRestored = false;
     takenHotkeys.clear();
     FakeRecording::error.clear();
@@ -9968,13 +10026,44 @@ void CaptureTest::qrMarkersFollowLongCapture()
     QCOMPARE(qrText(), "第一个");
 }
 
-// 面板的底色总是浅的。系统是深色外观时，上面的文字、输入框和滑杆也要和浅色外观时一样。
-void CaptureTest::panelsLookTheSameInDarkMode()
+// 截图时的面板和菜单在深色外观下是深色的，上面的图标、文字和控件仍然看得清。选了浅色时，系统是深色外观也不变。
+void CaptureTest::panelsFollowAppearance()
 {
-    std::vector<std::pair<QString, QImage>> panels;
+    struct Panel {
+        QString name;
+        QImage image;
+        // 上面的图标、文字和控件各占的范围。
+        QList<QRect> parts;
+        // 其中的按钮和菜单里的图标。
+        QList<QRect> icons;
+    };
+    std::vector<Panel> panels;
     const auto add = [&](const QString &name, QWidget *panel) {
         QVERIFY2(panel, qPrintable(name));
-        panels.emplace_back(name, panel->grab().toImage());
+        QList<QRect> parts;
+        QList<QRect> icons;
+        for (const QWidget *widget : panel->findChildren<QWidget *>()) {
+            const bool isPart = qobject_cast<const QToolButton *>(widget) || qobject_cast<const QLabel *>(widget)
+                || qobject_cast<const QLineEdit *>(widget) || qobject_cast<const QTextEdit *>(widget)
+                || qobject_cast<const QSlider *>(widget);
+            if (!isPart || !widget->isVisible())
+                continue;
+            parts.append({widget->mapTo(panel, QPoint()), widget->size()});
+            if (qobject_cast<const QToolButton *>(widget))
+                icons.append(parts.last());
+        }
+        if (const auto *menu = qobject_cast<const QMenu *>(panel)) {
+            for (QAction *action : menu->actions()) {
+                const QRect item = menu->actionGeometry(action);
+                // 左边是图标，右边是名称。
+                icons.append(item.adjusted(0, 0, 30 - item.width(), 0));
+                parts << icons.last() << item.adjusted(30, 0, 0, 0);
+            }
+        } else if (const auto *list = qobject_cast<const QListWidget *>(panel)) {
+            for (int i = 0; i < std::min(list->count(), 5); ++i)
+                parts.append(list->visualItemRect(list->item(i)).translated(list->viewport()->pos()));
+        }
+        panels.push_back({name, panel->grab().toImage(), parts, icons});
     };
     // 选色面板里要有最近用过的颜色。
     QVERIFY(openTool(toolSpec(Tool::Arrow)));
@@ -9985,6 +10074,15 @@ void CaptureTest::panelsLookTheSameInDarkMode()
         QVERIFY(openQrCard({300, 200}));
         add("二维码", qrCard());
         add("工具栏", toolbar());
+        for (QToolButton *button : toolbar()->findChildren<QToolButton *>()) {
+            if (!button->menu())
+                continue;
+            QTest::mouseClick(button, Qt::LeftButton, {}, QPoint(button->width() - 5, button->height() / 2));
+            QVERIFY(QTest::qWaitFor([&] { return button->menu()->isVisible(); }));
+            add("工具菜单", button->menu());
+            button->menu()->close();
+            m_view->activateWindow();
+        }
         for (const ToolSpec &spec : toolSpecs()) {
             QVERIFY(openTool(spec));
             // 有的样式不能调粗细，滑杆和数值是停用的。
@@ -10023,22 +10121,84 @@ void CaptureTest::panelsLookTheSameInDarkMode()
         return;
     const auto light = std::move(panels);
 
-    const auto restore = qScopeGuard([before = QApplication::palette()] { QApplication::setPalette(before); });
-    QPalette palette = QApplication::palette();
-    // 不改 QPalette::Window：离屏模式的样式用它淡化停用的图标，macOS 的样式只改透明度。
-    for (const auto role : {QPalette::Base, QPalette::Button})
-        palette.setColor(role, QColor(30, 30, 30));
-    for (const auto role : {QPalette::WindowText, QPalette::Text, QPalette::ButtonText, QPalette::PlaceholderText})
-        palette.setColor(role, Qt::white);
-    QApplication::setPalette(palette);
+    FakeAppearance::current->changeSystem(Qt::ColorScheme::Dark);
+    chooseAppearance("浅色");
     openAll();
     QCOMPARE(panels.size(), light.size());
-    QStringList changed;
+    QStringList problems;
     for (size_t i = 0; i < panels.size(); ++i) {
-        if (const QString text = difference(panels[i].second, light[i].second); !text.isEmpty())
-            changed.append(panels[i].first + "：" + text);
+        if (const QString text = difference(panels[i].image, light[i].image); !text.isEmpty())
+            problems.append(panels[i].name + "：" + text);
     }
-    QVERIFY2(changed.isEmpty(), qPrintable(changed.join("；")));
+
+    chooseAppearance("跟随系统");
+    openAll();
+    QCOMPARE(panels.size(), light.size());
+    // part 里各个像素的亮度，从暗到亮。不算输入框的边框。
+    const auto shades = [](const QImage &image, const QRect &part) {
+        QList<int> found;
+        const QRect inside = part.adjusted(3, 3, -3, -3) & image.rect();
+        for (int y = inside.top(); y <= inside.bottom(); ++y) {
+            for (int x = inside.left(); x <= inside.right(); ++x)
+                found.append(qGray(image.pixel(x, y)));
+        }
+        std::ranges::sort(found);
+        return found;
+    };
+    for (size_t i = 0; i < panels.size(); ++i) {
+        const auto &[name, image, parts, icons] = panels[i];
+        // 边框里面、内容上面的空白。
+        if (const int background = qGray(image.pixel(12, 2)); background > 70)
+            problems.append(QString("%1的底色太亮：%2").arg(name).arg(background));
+        QCOMPARE(parts.size(), light[i].parts.size());
+        for (qsizetype j = 0; j < parts.size(); ++j) {
+            const QList<int> now = shades(image, parts[j]);
+            const QList<int> before = shades(light[i].image, light[i].parts[j]);
+            const int contrast = now.last() - now.first();
+            const int expected = before.last() - before.first();
+            if (contrast < expected * 0.6)
+                problems.append(QString("%1里第 %2 处看不清：最亮和最暗相差 %3，浅色时是 %4")
+                                    .arg(name)
+                                    .arg(j + 1)
+                                    .arg(contrast)
+                                    .arg(expected));
+        }
+        // 图标只换颜色，形状不变：浅色时暗的地方现在是亮的，差不多一样多。边缘半透明的像素可能算进任何一边。
+        for (qsizetype j = 0; j < icons.size(); ++j) {
+            const QList<int> now = shades(image, icons[j]);
+            const QList<int> before = shades(light[i].image, light[i].icons[j]);
+            const auto dark = std::ranges::upper_bound(before, (before.first() + before.last()) / 2) - before.begin();
+            const auto bright = now.end() - std::ranges::upper_bound(now, (now.first() + now.last()) / 2);
+            if (std::abs(dark - bright) > now.size() / 10)
+                problems.append(QString("%1里第 %2 个图标变了样：%3 个像素，浅色时是 %4")
+                                    .arg(name)
+                                    .arg(j + 1)
+                                    .arg(bright)
+                                    .arg(dark));
+        }
+    }
+    QVERIFY2(problems.isEmpty(), qPrintable(problems.join("；")));
+}
+
+// 贴图的工具栏可以一直开着，换外观时跟着变。
+void CaptureTest::openPanelsFollowAppearance()
+{
+    annotatePin(pinSelection(plainFrame(), QRect(300, 200, 200, 100)));
+    QVERIFY(openTool(toolSpec(Tool::Text)));
+    QCursor::setPos(QGuiApplication::primaryScreen()->geometry().bottomRight());
+    const auto shot = [this] {
+        QCoreApplication::processEvents();
+        return std::pair(toolbar()->grab().toImage(), propertyBar()->grab().toImage());
+    };
+    const auto light = shot();
+    chooseAppearance("深色");
+    const auto dark = shot();
+    for (const QImage &image : {dark.first, dark.second})
+        QVERIFY(qGray(image.pixel(12, 2)) < 70);
+    chooseAppearance("跟随系统");
+    QVERIFY(shot() == light);
+    FakeAppearance::current->changeSystem(Qt::ColorScheme::Dark);
+    QVERIFY(shot() == dark);
 }
 
 void CaptureTest::textCanBeCopied()
@@ -10741,11 +10901,11 @@ void CaptureTest::changedShortcutsReachOpenPins()
     QCOMPARE(openedTool(), "箭头");
 }
 
-void CaptureTest::openMosaicSettings()
+void CaptureTest::openSettingsPage(const QString &name)
 {
     openSettings();
     auto *menu = m_settings->findChild<QListWidget *>();
-    const auto items = menu->findItems("智能打码", Qt::MatchExactly);
+    const auto items = menu->findItems(name, Qt::MatchExactly);
     QCOMPARE(items.size(), 1);
     QTest::mouseClick(menu->viewport(), Qt::LeftButton, {}, menu->visualItemRect(items.first()).center());
     QVERIFY(!shortcutRow("截图")->isVisible());
@@ -10954,7 +11114,7 @@ void CaptureTest::settingsAreGrouped()
 {
     openSettings();
     const auto *menu = m_settings->findChild<QListWidget *>();
-    QCOMPARE(menu->count(), 2);
+    QCOMPARE(menu->count(), 3);
     QCOMPARE(menu->currentItem()->text(), "快捷键");
     QVERIFY(menu->mapTo(m_settings.get(), menu->rect().topRight()).x()
             < shortcutRow("截图")->mapTo(m_settings.get(), QPoint()).x());
@@ -11019,25 +11179,74 @@ void CaptureTest::settingsFitOnScreen()
     }
 }
 
+void CaptureTest::chooseAppearance(const QString &name)
+{
+    openSettingsPage("外观");
+    for (auto *button : m_settings->findChildren<QRadioButton *>()) {
+        if (button->text() == name)
+            QTest::mouseClick(button, Qt::LeftButton, {}, QPoint(10, button->height() / 2));
+    }
+    QCOMPARE(chosenAppearance(), name);
+}
+
+QString CaptureTest::chosenAppearance() const
+{
+    QStringList chosen;
+    for (const auto *button : m_settings->findChildren<QRadioButton *>()) {
+        if (button->isVisible() && button->isChecked())
+            chosen.append(button->text());
+    }
+    return chosen.join("、");
+}
+
+void CaptureTest::appearanceCanBeChosen()
+{
+    const auto isDark = [this] {
+        // 窗口等到事件循环才换颜色。
+        QCoreApplication::processEvents();
+        const QImage window = m_settings->grab().toImage();
+        return qGray(window.pixel(window.width() - 5, window.height() - 5)) < 100;
+    };
+    // 默认跟随系统，系统换了就跟着换。
+    openSettingsPage("外观");
+    QCOMPARE(chosenAppearance(), "跟随系统");
+    QVERIFY(!isDark());
+    FakeAppearance::current->changeSystem(Qt::ColorScheme::Dark);
+    QVERIFY(isDark());
+
+    // 选好马上生效，不再跟着系统换。
+    chooseAppearance("浅色");
+    QVERIFY(!isDark());
+    FakeAppearance::current->changeSystem(Qt::ColorScheme::Light);
+    chooseAppearance("深色");
+    QVERIFY(isDark());
+
+    // 重新打开设置、重新启动 Stasis 以后还是选好的外观。
+    openSettingsPage("外观");
+    QCOMPARE(chosenAppearance(), "深色");
+    QGuiApplication::styleHints()->unsetColorScheme();
+    QVERIFY(!isDark());
+    ui::applySavedColorScheme();
+    QVERIFY(isDark());
+
+    chooseAppearance("跟随系统");
+    QVERIFY(!isDark());
+    openSettingsPage("外观");
+    QCOMPARE(chosenAppearance(), "跟随系统");
+}
+
 void CaptureTest::settingsAreReadable_data()
 {
-    QTest::addColumn<QColor>("background");
-    QTest::addColumn<QColor>("text");
-    QTest::newRow("浅色") << QColor(236, 236, 236) << QColor(Qt::black);
-    QTest::newRow("深色") << QColor(40, 40, 40) << QColor(Qt::white);
+    QTest::addColumn<QString>("appearance");
+    for (const char *appearance : {"浅色", "深色"})
+        QTest::newRow(appearance) << appearance;
 }
 
 // 图标、文字和按键的框在浅色和深色外观下都看得清。
 void CaptureTest::settingsAreReadable()
 {
-    QFETCH(QColor, background);
-    QFETCH(QColor, text);
-    const QPalette before = QApplication::palette();
-    QPalette palette = before;
-    palette.setColor(QPalette::Window, background);
-    for (const auto role : {QPalette::WindowText, QPalette::Text, QPalette::ButtonText})
-        palette.setColor(role, text);
-    QApplication::setPalette(palette);
+    QFETCH(QString, appearance);
+    chooseAppearance(appearance);
     // 窗口打开时鼠标不在它上面。
     QCursor::setPos(QGuiApplication::primaryScreen()->geometry().bottomRight());
     openSettings();
@@ -11056,7 +11265,6 @@ void CaptureTest::settingsAreReadable()
     QTRY_VERIFY(field->grab().toImage().pixelColor(12, 12) != image.pixelColor(field->pos() + QPoint(12, 12)));
     startChanging("直线");
     const QImage recording = shortcutRow("直线")->grab().toImage();
-    QApplication::setPalette(before);
 
     const auto darkness = [](const QColor &color) { return qGray(color.rgb()); };
     const int height = image.height();
@@ -11113,6 +11321,7 @@ int main(int argc, char **argv)
 {
     qputenv("QT_QPA_PLATFORM", "offscreen");
     QApplication app(argc, argv);
+    const FakeAppearance appearance;
     QCoreApplication::setOrganizationName("StasisE2E");
     QCoreApplication::setApplicationName("StasisE2E");
     CaptureTest test;

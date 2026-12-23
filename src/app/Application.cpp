@@ -10,6 +10,7 @@
 #include "platform/Windowing.h"
 #include "settings/SettingsWindow.h"
 #include "ui/Alerts.h"
+#include "ui/Appearance.h"
 #include "ui/ShortcutField.h"
 
 #include <QAction>
@@ -23,6 +24,7 @@ Application::Application(QObject *parent)
     : QObject(parent)
     , m_globalShortcuts(new GlobalShortcuts(this))
 {
+    ui::applySavedColorScheme();
     const platform::GlobalHotkey *captureHotkey = m_globalShortcuts->hotkey(captureCommand());
     connect(captureHotkey, &platform::GlobalHotkey::activated, this, &Application::startCapture);
     connect(m_globalShortcuts->hotkey(pinCopiedCommand()), &platform::GlobalHotkey::activated, this,

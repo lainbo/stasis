@@ -104,7 +104,8 @@ QVBoxLayout *createHeader(QWidget *page, const QString &title, QPushButton *butt
 {
     auto *titleLayout = new QHBoxLayout;
     titleLayout->addWidget(createHeading(title, 1.4, page), 1);
-    titleLayout->addWidget(button);
+    if (button)
+        titleLayout->addWidget(button);
     auto *header = new QVBoxLayout;
     header->setContentsMargins(kMargin, kMargin, kMargin, 0);
     header->setSpacing(kSpacing);

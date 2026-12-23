@@ -15,6 +15,7 @@
 #include "platform/OutsideClicks.h"
 #include "platform/Windowing.h"
 #include "ui/Alerts.h"
+#include "ui/Icon.h"
 
 #include <QAction>
 #include <QActionGroup>
@@ -22,7 +23,6 @@
 #include <QCursor>
 #include <QDesktopServices>
 #include <QGuiApplication>
-#include <QIcon>
 #include <QUrl>
 #include <QtConcurrentRun>
 
@@ -40,7 +40,7 @@ CaptureSession::CaptureSession(const QList<platform::ScreenFrame> &frames, const
         screens.append(frame.geometry);
     m_picker = new TargetPicker(windows, screens, this);
 
-    m_leaveAction = new QAction(QIcon(QStringLiteral(":/icons/close.svg")), tr("退出截图"), this);
+    m_leaveAction = new QAction(ui::createIcon(QStringLiteral(":/icons/close.svg")), tr("退出截图"), this);
     m_leaveAction->setShortcuts(kLeaveKeys);
     showShortcutInToolTip(m_leaveAction);
     connect(m_leaveAction, &QAction::triggered, this, &CaptureSession::finish);
@@ -71,9 +71,11 @@ CaptureSession::CaptureSession(const QList<platform::ScreenFrame> &frames, const
             m_scrollAction->setChecked(false);
     });
     auto *directions = new QActionGroup(this);
-    QAction *verticalAction = directions->addAction(QIcon(QStringLiteral(":/icons/scroll-vertical.svg")), tr("纵向"));
+    QAction *verticalAction =
+        directions->addAction(ui::createIcon(QStringLiteral(":/icons/scroll-vertical.svg")), tr("纵向"));
     verticalAction->setToolTip(tr("上下滚动。切换后从头开始截"));
-    m_horizontalAction = directions->addAction(QIcon(QStringLiteral(":/icons/scroll-horizontal.svg")), tr("横向"));
+    m_horizontalAction =
+        directions->addAction(ui::createIcon(QStringLiteral(":/icons/scroll-horizontal.svg")), tr("横向"));
     m_horizontalAction->setToolTip(tr("左右滚动。切换后从头开始截"));
     for (QAction *action : directions->actions())
         action->setCheckable(true);

@@ -45,7 +45,8 @@ QLabel *createProblem(QWidget *parent);
 
 // Card 里一行设置的布局。
 QGridLayout *createRowLayout(QWidget *row);
-// 在 page 上面放标题、右边的按钮和一段说明，返回这一部分的布局。其他内容加在 page->layout() 里，排在下面。
+// 在 page 上面放标题、右边的按钮和一段说明，返回这一部分的布局。没有按钮时 button 为空。
+// 其他内容加在 page->layout() 里，排在下面。
 QVBoxLayout *createHeader(QWidget *page, const QString &title, QPushButton *button, const QString &detail);
 
 } // namespace stasis::settings

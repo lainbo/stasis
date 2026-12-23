@@ -1,13 +1,14 @@
 #include "ui/FontBox.h"
 
 #include "platform/FontNames.h"
+#include "ui/Colors.h"
+#include "ui/Icon.h"
 #include "ui/NumberField.h"
 #include "ui/Panel.h"
 
 #include <QAction>
 #include <QApplication>
 #include <QFontDatabase>
-#include <QIcon>
 #include <QKeyEvent>
 #include <QListWidget>
 #include <QPainter>
@@ -75,7 +76,7 @@ public:
             return;
         const int left = option.fontMetrics.horizontalAdvance(name) + kNameGap;
         const QRect area = option.rect.adjusted(left, 0, -kNameMargin, 0);
-        painter->setPen(QColor(0, 0, 0, 110));
+        painter->setPen(withOpacity(panelColors().text, 0.43));
         painter->drawText(area, Qt::AlignRight | Qt::AlignVCenter,
                           option.fontMetrics.elidedText(family, Qt::ElideRight, area.width()));
     }
@@ -103,7 +104,7 @@ FontBox::FontBox(QWidget *parent)
     setFocusPolicy(Qt::NoFocus);
     setContextMenuPolicy(Qt::NoContextMenu);
     setFixedWidth(kWidth);
-    const QAction *arrow = addAction(QIcon(QStringLiteral(":/icons/chevron-down.svg")), TrailingPosition);
+    const QAction *arrow = addAction(createIcon(QStringLiteral(":/icons/chevron-down.svg")), TrailingPosition);
     connect(arrow, &QAction::triggered, this, [this] {
         if (m_list->isVisible())
             close();

@@ -8,6 +8,7 @@
 #include "platform/Windowing.h"
 #include "ui/Alerts.h"
 #include "ui/Colors.h"
+#include "ui/Icon.h"
 #include "ui/ShortcutField.h"
 
 #include <QAction>
@@ -15,7 +16,6 @@
 #include <QBoxLayout>
 #include <QFile>
 #include <QFileInfo>
-#include <QIcon>
 #include <QLabel>
 #include <QLocale>
 #include <QPainter>
@@ -108,15 +108,15 @@ ScreenRecorder::ScreenRecorder(const QRect &screen, const QRect &selection, qrea
     connect(m_fullScreenAction, &QAction::toggled, this, &ScreenRecorder::placeWindows);
     createOptions();
 
-    auto *startAction = new QAction(QIcon(QStringLiteral(":/icons/record-start.svg")), tr("开始录制"), this);
+    auto *startAction = new QAction(ui::createIcon(QStringLiteral(":/icons/record-start.svg")), tr("开始录制"), this);
     startAction->setPriority(QAction::HighPriority);
     startAction->setShortcuts(kConfirmKeys);
     showShortcutInToolTip(startAction);
     connect(startAction, &QAction::triggered, this, &ScreenRecorder::startRecording);
-    m_stopAction = new QAction(QIcon(QStringLiteral(":/icons/record-stop.svg")), tr("完成"), this);
+    m_stopAction = new QAction(ui::createIcon(QStringLiteral(":/icons/record-stop.svg")), tr("完成"), this);
     m_stopAction->setPriority(QAction::HighPriority);
     connect(m_stopAction, &QAction::triggered, this, &ScreenRecorder::stopRecording);
-    m_discardAction = new QAction(QIcon(QStringLiteral(":/icons/trash.svg")), tr("放弃"), this);
+    m_discardAction = new QAction(ui::createIcon(QStringLiteral(":/icons/trash.svg")), tr("放弃"), this);
     m_discardAction->setToolTip(tr("放弃这次录屏"));
     connect(m_discardAction, &QAction::triggered, this, &ScreenRecorder::discard);
 
@@ -155,7 +155,7 @@ void ScreenRecorder::hide()
 
 QAction *ScreenRecorder::createOption(const QString &name, const QString &icon, const QString &detail)
 {
-    auto *action = new QAction(icon.isEmpty() ? QIcon() : QIcon(icon), name, this);
+    auto *action = new QAction(icon.isEmpty() ? QIcon() : ui::createIcon(icon), name, this);
     action->setCheckable(true);
     showShortcutInToolTip(action, detail);
     return action;

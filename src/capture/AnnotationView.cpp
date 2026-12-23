@@ -12,12 +12,12 @@
 #include "capture/ToolState.h"
 #include "platform/Windowing.h"
 #include "ui/Colors.h"
+#include "ui/Icon.h"
 #include "ui/TextEditor.h"
 
 #include <QAction>
 #include <QApplication>
 #include <QColorSpace>
-#include <QIcon>
 #include <QKeyEvent>
 #include <QMouseEvent>
 #include <QPainter>
@@ -65,7 +65,7 @@ AnnotationView::AnnotationView(const QImage &image, ToolState *tools, Qt::Window
     addAction(deleteAction);
 
     const auto createAction = [this](const QString &icon, const QString &text, QKeySequence::StandardKey shortcut) {
-        auto *action = new QAction(QIcon(icon), text, this);
+        auto *action = new QAction(ui::createIcon(icon), text, this);
         action->setShortcuts(shortcut);
         showShortcutInToolTip(action);
         action->setEnabled(false);

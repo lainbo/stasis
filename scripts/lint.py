@@ -107,6 +107,9 @@ def check_source(path, preset_colors):
         for match in re.finditer(r'(?:\b0x|"#)([0-9a-fA-F]{6})\b', code):
             if match[1].lower() in preset_colors:
                 report(path, text, match.start(), "主色和常用色引用 ui/Colors.h 里的常量")
+    if layer in {"capture", "ui"} and path != Path("src/ui/Icon.cpp"):
+        for match in re.finditer(r"\bQIcon\((?!\))", code):
+            report(path, text, match.start(), "面板里的图标用 ui::createIcon()，深色外观下才看得清")
     # 弹出窗口默认和截图窗口同一层级，可能被截图窗口盖住。
     if layer in {"capture", "ui"} and "preparePopupWindow(" not in code:
         for match in re.finditer(r"\bnew (?:QMenu|QComboBox)\b|\bQt::Popup\b", code):

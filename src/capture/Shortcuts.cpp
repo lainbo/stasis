@@ -3,10 +3,10 @@
 #include "capture/CaptureToolbar.h"
 #include "capture/MouseKeys.h"
 #include "capture/Tools.h"
+#include "ui/Icon.h"
 
 #include <QAction>
 #include <QCoreApplication>
-#include <QIcon>
 #include <QPointer>
 #include <QSettings>
 
@@ -207,7 +207,7 @@ QString Shortcuts::useOf(const QKeySequence &shortcut, const Command &command) c
 
 QAction *Shortcuts::createAction(const Command &command, QObject *parent, const QList<QKeySequence> &fixed) const
 {
-    auto *action = new QAction(QIcon(command.icon), command.name, parent);
+    auto *action = new QAction(ui::createIcon(command.icon), command.name, parent);
     // 一直按着时只执行一次，否则工具会反复打开又收起。
     action->setAutoRepeat(false);
     const auto update = [this, action, command, fixed] {

@@ -1,7 +1,10 @@
 #include "ui/Panel.h"
 
+#include "ui/Appearance.h"
 #include "ui/Colors.h"
 
+#include <QGuiApplication>
+#include <QStyleHints>
 #include <QToolButton>
 #include <QWidget>
 
@@ -9,30 +12,30 @@ namespace stasis::ui {
 
 namespace {
 
-// 底色总是浅的，所以文字和滑杆也要指定颜色，否则系统是深色外观时会变成白色。
+// %1 是输入有误时边框的颜色，%2、%3 和 %4 依次是 PanelColors 里的三种颜色，%4 写成“0, 0, 0”这样。
 constexpr auto kStyleSheet = R"(
 *[stasisPanel="true"] {
-    background: #f5f5f7;
-    border: 1px solid rgba(0, 0, 0, 0.18);
+    background: %2;
+    border: 1px solid rgba(%4, 0.18);
     border-radius: 8px;
 }
-QLabel, QLineEdit, QListView {
-    color: black;
+QLabel, QLineEdit, QListView, QTextEdit {
+    color: rgb(%4);
 }
 QLabel:disabled, QToolButton:disabled, QListView::item:disabled {
-    color: rgba(0, 0, 0, 0.25);
+    color: rgba(%4, 0.25);
 }
 QToolButton {
-    color: rgba(0, 0, 0, 0.85);
+    color: rgba(%4, 0.85);
     border: none;
     border-radius: 6px;
     padding: 4px;
 }
 QToolButton:hover {
-    background: rgba(0, 0, 0, 0.08);
+    background: rgba(%4, 0.08);
 }
 QToolButton:pressed, QToolButton:checked {
-    background: rgba(0, 0, 0, 0.16);
+    background: rgba(%4, 0.16);
 }
 QToolButton[popupMode="1"] {
     padding-right: 18px;
@@ -48,8 +51,8 @@ QToolButton::menu-arrow {
     subcontrol-position: left center;
 }
 QToolButton[popupMode="2"] {
-    background: white;
-    border: 1px solid rgba(0, 0, 0, 0.18);
+    background: %3;
+    border: 1px solid rgba(%4, 0.18);
     border-radius: 5px;
     padding: 3px 5px;
 }
@@ -57,8 +60,8 @@ QToolButton::menu-indicator {
     image: none;
 }
 QLineEdit {
-    background: white;
-    border: 1px solid rgba(0, 0, 0, 0.18);
+    background: %3;
+    border: 1px solid rgba(%4, 0.18);
     border-radius: 5px;
     padding: 3px 6px;
 }
@@ -73,28 +76,28 @@ QListView::item {
     padding: 4px 2px;
 }
 QListView::item:hover:enabled {
-    background: rgba(0, 0, 0, 0.08);
+    background: rgba(%4, 0.08);
 }
 QListView::item:selected {
-    background: rgba(0, 0, 0, 0.16);
-    color: black;
+    background: rgba(%4, 0.16);
+    color: rgb(%4);
 }
 QSlider::groove:horizontal {
     height: 6px;
     border-radius: 3px;
-    background: rgba(0, 0, 0, 0.1);
+    background: rgba(%4, 0.1);
 }
 QSlider::sub-page:horizontal {
     border-radius: 3px;
     background: palette(accent);
 }
 QSlider::sub-page:horizontal:disabled, QSlider::sub-page:horizontal:!active {
-    background: rgba(0, 0, 0, 0.16);
+    background: rgba(%4, 0.16);
 }
 QSlider::handle:horizontal {
     width: 18px;
     margin: -5px 0;
-    border: 1px solid rgba(0, 0, 0, 0.12);
+    border: 1px solid rgba(%4, 0.12);
     border-radius: 8px;
     background: white;
 }
@@ -103,7 +106,7 @@ QScrollBar:vertical {
     width: 8px;
 }
 QScrollBar::handle:vertical {
-    background: rgba(0, 0, 0, 0.25);
+    background: rgba(%4, 0.25);
     border-radius: 3px;
     margin-left: 2px;
     min-height: 24px;
@@ -112,18 +115,36 @@ QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
     height: 0;
 }
 *[stasisSeparator="true"] {
-    border-left: 1px solid rgba(0, 0, 0, 0.12);
+    border-left: 1px solid rgba(%4, 0.12);
     margin: 0 4px;
+}
+*[stasisField="true"] {
+    background: %3;
+    border-radius: 6px;
 }
 )";
 
 } // namespace
 
+PanelColors panelColors()
+{
+    if (isDark())
+        return {QColor(40, 40, 42), QColor(26, 26, 28), Qt::white};
+    return {QColor(245, 245, 247), Qt::white, Qt::black};
+}
+
 void applyPanelStyle(QWidget *panel)
 {
     panel->setProperty("stasisPanel", true);
     panel->setAttribute(Qt::WA_StyledBackground);
-    panel->setStyleSheet(QString::fromUtf8(kStyleSheet).arg(kPrimaryColor.name()));
+    const auto update = [panel] {
+        const auto [background, field, text] = panelColors();
+        const QString textRgb = QStringLiteral("%1, %2, %3").arg(text.red()).arg(text.green()).arg(text.blue());
+        panel->setStyleSheet(
+            QString::fromUtf8(kStyleSheet).arg(kPrimaryColor.name(), background.name(), field.name(), textRgb));
+    };
+    update();
+    QObject::connect(QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged, panel, update);
 }
 
 QToolButton *createPanelButton(QWidget *parent)
@@ -141,6 +162,14 @@ QWidget *createPanelSeparator(QWidget *parent)
     separator->setAttribute(Qt::WA_StyledBackground);
     separator->setFixedSize(9, 18);
     return separator;
+}
+
+QWidget *createPanelField(QWidget *parent)
+{
+    auto *field = new QWidget(parent);
+    field->setProperty("stasisField", true);
+    field->setAttribute(Qt::WA_StyledBackground);
+    return field;
 }
 
 } // namespace stasis::ui

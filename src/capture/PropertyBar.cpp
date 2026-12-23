@@ -7,6 +7,7 @@
 #include "ui/ColorControl.h"
 #include "ui/Colors.h"
 #include "ui/FontBox.h"
+#include "ui/Icon.h"
 #include "ui/NumberField.h"
 #include "ui/Panel.h"
 
@@ -14,7 +15,6 @@
 #include <QButtonGroup>
 #include <QCursor>
 #include <QHBoxLayout>
-#include <QIcon>
 #include <QLabel>
 #include <QMenu>
 #include <QSignalBlocker>
@@ -214,7 +214,7 @@ PropertyBar::PropertyBar(ToolState *tools, const QColorTransform &toDisplay, QWi
     const auto addMode = [&](int id, const QString &name, const QString &icon, const QString &tip) {
         auto *button = ui::createPanelButton(m_modes);
         button->setObjectName(name);
-        button->setIcon(QIcon(icon));
+        button->setIcon(ui::createIcon(icon));
         button->setToolTip(tip);
         button->setCheckable(true);
         m_modeButtons->addButton(button, id);
@@ -224,7 +224,7 @@ PropertyBar::PropertyBar(ToolState *tools, const QColorTransform &toDisplay, QWi
     addMode(1, QStringLiteral("brush"), QStringLiteral(":/icons/brush.svg"),
             tr("用画笔打码。滚轮调粗细，画完不能修改，只能撤销"));
     m_smartMosaic->setObjectName(QStringLiteral("smartMosaic"));
-    m_smartMosaic->setIcon(QIcon(QStringLiteral(":/icons/smart-mosaic.svg")));
+    m_smartMosaic->setIcon(ui::createIcon(QStringLiteral(":/icons/smart-mosaic.svg")));
     m_smartMosaic->setToolTip(tr("智能打码：自动盖住手机号、邮箱、证件号、银行卡号、地址、密码和二维码。"
                                  "可能有遗漏，发出去之前检查一下"));
     m_smartMosaicStatus->setObjectName(QStringLiteral("smartMosaicStatus"));
@@ -308,7 +308,7 @@ void PropertyBar::createNumberGroup()
     m_numbering->setMenu(menu);
     m_numbering->setPopupMode(QToolButton::InstantPopup);
     // 箭头在文字右边。
-    m_numbering->setIcon(QIcon(QStringLiteral(":/icons/chevron-down.svg")));
+    m_numbering->setIcon(ui::createIcon(QStringLiteral(":/icons/chevron-down.svg")));
     m_numbering->setIconSize(QSize(12, 12));
     m_numbering->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     m_numbering->setLayoutDirection(Qt::RightToLeft);
@@ -350,7 +350,7 @@ void PropertyBar::rebuildVariants()
     const bool hasChoice = variants.size() > 1;
     for (qsizetype i = 0; i < variants.size(); ++i) {
         QToolButton *button = ui::createPanelButton(this);
-        button->setIcon(QIcon(variants[i].icon));
+        button->setIcon(ui::createIcon(variants[i].icon));
         // 三级菜单紧挨着按钮展开，文字提示会盖住它。
         if (variants[i].hasOutline)
             button->installEventFilter(this);

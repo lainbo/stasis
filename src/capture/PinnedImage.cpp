@@ -8,11 +8,11 @@
 #include "capture/ToolState.h"
 #include "output/ImageOutput.h"
 #include "platform/Windowing.h"
+#include "ui/Icon.h"
 
 #include <QAction>
 #include <QContextMenuEvent>
 #include <QGuiApplication>
-#include <QIcon>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QScreen>
@@ -75,7 +75,7 @@ PinnedImage::PinnedImage(const QImage &image, const QPoint &topLeft, const QRect
     setAttribute(Qt::WA_ShowWithoutActivating);
     tools->setParent(this);
 
-    m_finishAction = new QAction(QIcon(QStringLiteral(":/icons/exit.svg")), tr("完成标注"), this);
+    m_finishAction = new QAction(ui::createIcon(QStringLiteral(":/icons/exit.svg")), tr("完成标注"), this);
     m_finishAction->setShortcuts(kConfirmKeys + kLeaveKeys);
     showShortcutInToolTip(m_finishAction);
     connect(m_finishAction, &QAction::triggered, this, &PinnedImage::finish);
