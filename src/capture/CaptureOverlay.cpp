@@ -17,7 +17,6 @@
 #include <QWheelEvent>
 
 #include <algorithm>
-#include <array>
 #include <utility>
 
 namespace stasis {
@@ -25,7 +24,6 @@ namespace stasis {
 namespace {
 
 const QColor kLabelBackground(0, 0, 0, 180);
-constexpr int kHandleSize = 7;
 constexpr int kLabelGap = 6;
 constexpr QSize kLabelPadding(6, 3);
 // 触摸板每滑动这么多像素，预览的范围扩大或缩小一层。
@@ -34,18 +32,6 @@ constexpr int kTouchpadPixelsPerLevel = 30;
 constexpr int kPreviewBorder = 2;
 // 鼠标滚轮每滚一格，长图翻过这么多逻辑像素。
 constexpr int kScrollPerStep = 60;
-
-std::array<QPoint, 8> handleCenters(const QRect &rect)
-{
-    const int left = rect.x();
-    const int top = rect.y();
-    const int right = rect.x() + rect.width();
-    const int bottom = rect.y() + rect.height();
-    const int midX = (left + right) / 2;
-    const int midY = (top + bottom) / 2;
-    return {QPoint(left, top),     QPoint(midX, top),    QPoint(right, top),   QPoint(right, midY),
-            QPoint(right, bottom), QPoint(midX, bottom), QPoint(left, bottom), QPoint(left, midY)};
-}
 
 // 选区外面看到的画面。
 QImage dimmed(const QImage &screen)
@@ -86,6 +72,14 @@ CaptureOverlay::CaptureOverlay(const platform::ScreenFrame &frame, const QList<Q
 }
 
 CaptureOverlay::~CaptureOverlay() = default;
+
+void CaptureOverlay::setSelection(const QRect &selection)
+{
+    if (m_long)
+        return;
+    m_selector.setRect(selection);
+    onSelectionUpdated();
+}
 
 void CaptureOverlay::clearSelection()
 {
@@ -257,13 +251,8 @@ void CaptureOverlay::paintSelection(QPainter &painter, const QRect &dirty)
     painter.drawRect(QRectF(selection).adjusted(-0.5, -0.5, 0.5, 0.5));
 
     // 长截图的选区已经固定，不显示调整大小的方块。
-    if (!m_long) {
-        painter.setBrush(Qt::white);
-        for (const QPoint &center : handleCenters(selection)) {
-            painter.drawRect(
-                QRectF(center.x() - kHandleSize / 2.0, center.y() - kHandleSize / 2.0, kHandleSize, kHandleSize));
-        }
-    }
+    if (!m_long)
+        paintResizeHandles(painter, selection);
 
     paintSizeLabel(painter, selection, sizeLabelText());
 
@@ -457,7 +446,7 @@ QRect CaptureOverlay::decorationBounds() const
 {
     if (!hasSelection())
         return {};
-    return m_selector.rect().adjusted(-kHandleSize, -kHandleSize, kHandleSize, kHandleSize)
+    return m_selector.rect().adjusted(-kResizeHandleSize, -kResizeHandleSize, kResizeHandleSize, kResizeHandleSize)
         | sizeLabelRect(m_selector.rect(), sizeLabelText());
 }
 

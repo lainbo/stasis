@@ -491,6 +491,11 @@ void prepareRecordingBar(QWidget *window)
     preparedWindows.insert(window);
 }
 
+void prepareRecordingEdge(QWidget *window)
+{
+    preparedWindows.insert(window);
+}
+
 void preparePinnedWindow(QWidget *window)
 {
     preparedWindows.insert(window);
@@ -1128,6 +1133,13 @@ private slots:
     void longCaptureReportsErrors();
     void longCaptureFreesOtherScreens();
     void recordingShowsLiveScreen();
+    void recordingAreaCanBeAdjusted_data();
+    void recordingAreaCanBeAdjusted();
+    void recordingAreaStaysOnScreen();
+    void keysAdjustRecordingArea();
+    void recordingAreaIsFixedOnceStarted();
+    void fullScreenRecordingIsNotAdjusted();
+    void adjustedRecordingAreaIsKept();
     void recordingButtonsAreGrouped();
     void recordingButtonsAreAligned();
     void recordingCanBeLeft();
@@ -1453,6 +1465,12 @@ private:
     CaptureToolbar *recordingBar() const;
     // 录屏范围的边框。
     QWidget *recordingFrame() const;
+    // 录屏的边框应该正好围着 area，canAdjust 是上面有没有调整大小的方块。color 是边框的颜色。
+    void checkRecordingFrame(const QRect &area, bool canAdjust, QColor *color = nullptr) const;
+    // 在屏幕的 pos 按下鼠标时，能调整录屏范围的窗口。为空时点击交给下面的程序。
+    QWidget *recordingEdge(const QPoint &pos) const;
+    // 从屏幕的 from 按住录屏范围的边，拖到 to。
+    void dragRecordingEdge(const QPoint &from, const QPoint &to) const;
     // 录屏工具栏上显示的时间和大小。
     QString recordingStatus() const { return recordingBar()->findChild<QLabel *>("status")->text(); }
     bool isRecordingOptionOn(const QString &text) const;
@@ -7802,6 +7820,59 @@ QWidget *CaptureTest::recordingFrame() const
     return scrollWindow("recordingFrame");
 }
 
+void CaptureTest::checkRecordingFrame(const QRect &area, bool canAdjust, QColor *color) const
+{
+    const QImage image = recordingFrame()->grab().toImage().convertToFormat(QImage::Format_ARGB32);
+    const qreal scale = image.devicePixelRatio();
+    const QRect inside(area.topLeft() * scale, area.size() * scale);
+    const QRect outside = inside.adjusted(-8, -8, 8, 8);
+    // 四个角和四条边中间的方块。
+    QRegion squares;
+    const QPoint center(area.x() + area.width() / 2, area.y() + area.height() / 2);
+    for (const int x : {area.x(), center.x(), area.x() + area.width()}) {
+        for (const int y : {area.y(), center.y(), area.y() + area.height()}) {
+            if (!canAdjust || QPoint(x, y) == center)
+                continue;
+            QCOMPARE(image.pixelColor(QPoint(x, y) * scale), QColor(Qt::white));
+            squares += QRect(QPoint(x - 4, y - 4) * scale, QSize(9, 9) * scale);
+        }
+    }
+    // 只有外面一圈边框和这些方块，里面和远处都是透明的。
+    for (int y = 0; y < image.height(); ++y) {
+        for (int x = 0; x < image.width(); ++x) {
+            if (qAlpha(image.pixel(x, y)) && (inside.contains(x, y) || !outside.contains(x, y)))
+                QVERIFY2(squares.contains(QPoint(x, y)), qPrintable(QString("(%1, %2) 不透明").arg(x).arg(y)));
+        }
+    }
+    const QPoint side = inside.topLeft() + QPoint(inside.width(), inside.height()) / 4;
+    const QColor shown = image.pixelColor(side.x(), inside.top() - 2);
+    QCOMPARE(shown.alpha(), 255);
+    for (const QPoint &pos : {QPoint(inside.left() - 2, side.y()), QPoint(inside.right() + 2, side.y()),
+                              QPoint(side.x(), inside.bottom() + 2)})
+        QCOMPARE(image.pixelColor(pos), shown);
+    if (color)
+        *color = shown;
+}
+
+QWidget *CaptureTest::recordingEdge(const QPoint &pos) const
+{
+    for (QWidget *window : QApplication::topLevelWidgets()) {
+        if (window->isVisible() && window->objectName() == "recordingEdge" && window->geometry().contains(pos))
+            return window;
+    }
+    return nullptr;
+}
+
+void CaptureTest::dragRecordingEdge(const QPoint &from, const QPoint &to) const
+{
+    QWidget *edge = recordingEdge(from);
+    QVERIFY(edge);
+    QTest::mousePress(edge, Qt::LeftButton, {}, edge->mapFromGlobal(from));
+    for (const QPoint &pos : {(from + to) / 2, to})
+        QTest::mouseMove(edge, edge->mapFromGlobal(pos));
+    QTest::mouseRelease(edge, Qt::LeftButton, {}, edge->mapFromGlobal(to));
+}
+
 void CaptureTest::openRecorder(const QStringList &options, const QRect &selection)
 {
     open({plainFrame(), plainFrame({kScreenSize.width(), 0})});
@@ -7889,35 +7960,172 @@ void CaptureTest::recordingShowsLiveScreen()
     QVERIFY(!secondOverlay()->isVisible());
     QVERIFY(recordingFrame()->windowFlags().testFlag(Qt::WindowTransparentForInput));
 
-    // 只有选区外面一圈边框，里面和远处都是透明的。开始录制后颜色变了，才知道正在录。
-    const auto border = [this](QColor *color) {
-        const QImage image = recordingFrame()->grab().toImage().convertToFormat(QImage::Format_ARGB32);
-        const qreal scale = image.devicePixelRatio();
-        QCOMPARE(recordingFrame()->geometry(), QRect({}, kScreenSize));
-        const QRect inside(kSelection.topLeft() * scale, kSelection.size() * scale);
-        const QRect outside = inside.adjusted(-8, -8, 8, 8);
-        for (int y = 0; y < image.height(); ++y) {
-            for (int x = 0; x < image.width(); ++x) {
-                if (inside.contains(x, y) || !outside.contains(x, y))
-                    QCOMPARE(qAlpha(image.pixel(x, y)), 0);
-            }
-        }
-        *color = image.pixelColor(inside.center().x(), inside.top() - 2);
-        for (const QPoint &pos :
-             {QPoint(inside.left() - 2, inside.center().y()), QPoint(inside.right() + 2, inside.center().y()),
-              QPoint(inside.center().x(), inside.bottom() + 2)})
-            QCOMPARE(image.pixelColor(pos), *color);
-        QCOMPARE(color->alpha(), 255);
-    };
+    QCOMPARE(recordingFrame()->geometry(), QRect({}, kScreenSize));
+
+    // 开始录制后边框的颜色变了，才知道正在录。
     QColor waiting;
-    border(&waiting);
+    checkRecordingFrame(kSelection, true, &waiting);
     clickButton(recordingBar(), "开始录制");
     QColor recording;
-    border(&recording);
+    checkRecordingFrame(kSelection, false, &recording);
     QVERIFY(waiting != recording);
     // 录制时没有退回截图和改选项的按钮。
     for (const QToolButton *button : recordingBar()->findChildren<QToolButton *>())
         QVERIFY((QStringList{"完成", "复制", "放弃"}).contains(button->text()));
+}
+
+void CaptureTest::recordingAreaCanBeAdjusted_data()
+{
+    selectionCanBeAdjusted_data();
+}
+
+// 开始录制之前，可以像截图时一样拖动边和角。
+void CaptureTest::recordingAreaCanBeAdjusted()
+{
+    QFETCH(QPoint, from);
+    QFETCH(QRect, expected);
+    QFETCH(Qt::CursorShape, cursor);
+    // 选区在第二块屏幕上。
+    const QPoint origin(kScreenSize.width(), 0);
+    open({plainFrame(origin), plainFrame()});
+    drag(m_overlay, kSelection.topLeft(), kSelection.topLeft() + QPoint(kSelection.width(), kSelection.height()));
+    clickButton(toolbar(), "录屏");
+    QWidget *edge = recordingEdge(origin + from);
+    // 里面的点击交给下面的程序。
+    QCOMPARE(edge == nullptr, cursor == Qt::SizeAllCursor);
+    if (!edge)
+        return;
+
+    hover(edge, edge->mapFromGlobal(origin + from));
+    QCOMPARE(edge->cursor().shape(), cursor);
+    const QWidget *bar = recordingBar()->window();
+    const int gap = bar->y() - kSelection.bottom();
+    dragRecordingEdge(origin + from, origin + from + QPoint(30, 20));
+    checkRecordingFrame(expected, true);
+    // 工具栏跟着移动，边可以在新的位置接着拖。松开以后移动鼠标不再改变范围。
+    QCOMPARE(bar->y() - expected.bottom(), gap);
+    edge = recordingEdge(origin + expected.topLeft());
+    QVERIFY(edge);
+    hover(edge, {0, 0});
+    clickButton(recordingBar(), "开始录制");
+    QCOMPARE(FakeRecording::current->options.area, QRectF(expected.translated(origin)));
+    QCOMPARE(FakeRecording::current->options.size, expected.size() * kScale);
+}
+
+void CaptureTest::recordingAreaStaysOnScreen()
+{
+    openRecorder();
+    const int right = kSelection.x() + kSelection.width();
+    const int bottom = kSelection.y() + kSelection.height();
+    // 最多拖到屏幕边缘，之后还能拖回来。
+    dragRecordingEdge({right, bottom}, {2000, 2000});
+    const QImage frame = recordingFrame()->grab().toImage();
+    QVERIFY(frame.pixelColor(frame.width() - 1, frame.height() / 2).alpha() > 0);
+    QVERIFY(frame.pixelColor(frame.width() / 2, frame.height() - 1).alpha() > 0);
+    dragRecordingEdge({kScreenSize.width() - 1, 200}, {right - 1, 200});
+    dragRecordingEdge({200, kScreenSize.height() - 1}, {200, bottom - 1});
+    checkRecordingFrame(kSelection, true);
+    // 旁边的屏幕不受影响。
+    dragRecordingEdge({right, 200}, {2000, 200});
+    QVERIFY(!recordingEdge({kScreenSize.width(), 200}));
+    dragRecordingEdge({kScreenSize.width() - 1, 200}, {right - 1, 200});
+    // 拖到和对边重合时范围不消失。
+    dragRecordingEdge({right, 200}, {kSelection.x(), 200});
+    QVERIFY(recordingEdge({kSelection.x(), 200}));
+    clickButton(recordingBar(), "开始录制");
+    QVERIFY(FakeRecording::current->options.area.width() > 0);
+    QCOMPARE(FakeRecording::current->options.area.height(), kSelection.height());
+}
+
+void CaptureTest::keysAdjustRecordingArea()
+{
+    openRecorder();
+    QVERIFY(QTest::qWaitForWindowActive(recordingBar()->window()));
+    const QPoint grab(kSelection.x() + kSelection.width(), 200);
+    // 右键没有作用。
+    QWidget *edge = recordingEdge(grab);
+    QTest::mousePress(edge, Qt::RightButton, {}, edge->mapFromGlobal(grab));
+    QTest::mouseMove(edge, edge->mapFromGlobal(grab + QPoint(40, 0)));
+    QTest::mouseRelease(edge, Qt::RightButton, {}, edge->mapFromGlobal(grab));
+    checkRecordingFrame(kSelection, true);
+
+    // 按键由工具栏的窗口接收，移动的是边上的鼠标。拖动途中字母键不触发快捷键。
+    pressMouse(edge, edge->mapFromGlobal(grab));
+    tapKey(recordingBar(), Qt::Key_D, 7);
+    tapKey(recordingBar(), Qt::Key_Left, 2);
+    tapKey(recordingBar(), Qt::Key_R);
+    QVERIFY(recordingBar());
+    releaseMouse(edge);
+    checkRecordingFrame(kSelection.adjusted(0, 0, 5, 0), true);
+}
+
+void CaptureTest::recordingAreaIsFixedOnceStarted()
+{
+    openRecorder();
+    QVERIFY(QTest::qWaitForWindowActive(recordingBar()->window()));
+    // 还没有松开鼠标就按回车开始。
+    const QPoint grab(kSelection.x() + kSelection.width(), 200);
+    QWidget *edge = recordingEdge(grab);
+    pressMouse(edge, edge->mapFromGlobal(grab));
+    tapKey(recordingBar(), Qt::Key_D, 6);
+    tapKey(recordingBar(), Qt::Key_Return);
+    QVERIFY(FakeRecording::current);
+    const QRect area = kSelection.adjusted(0, 0, 6, 0);
+    tapKey(recordingBar(), Qt::Key_D, 6);
+    QCOMPARE(FakeRecording::current->options.area, QRectF(area));
+    checkRecordingFrame(area, false);
+    // 边上的点击也交给下面的程序。
+    for (const QPoint &pos : {area.topLeft(), area.topRight(), area.bottomLeft(), area.bottomRight()})
+        QVERIFY(!recordingEdge(pos));
+    QTest::mouseRelease(recordingBar()->window()->windowHandle(), Qt::LeftButton);
+}
+
+void CaptureTest::fullScreenRecordingIsNotAdjusted()
+{
+    openRecorder();
+    const QPoint corner = kSelection.topLeft();
+    dragRecordingEdge(corner, corner + QPoint(30, 20));
+    const QRect adjusted = kSelection.adjusted(30, 20, 0, 0);
+    clickButton(recordingBar(), "全屏");
+    for (const QPoint &pos : {QPoint(), QPoint(400, 0), adjusted.topLeft(), adjusted.bottomRight()})
+        QVERIFY(!recordingEdge(pos));
+    // 贴着屏幕边缘的边框画在里面，没有调整大小的方块。
+    const QImage frame = recordingFrame()->grab().toImage();
+    QCOMPARE(frame.pixelColor(0, 0), frame.pixelColor(frame.width() / 4, 0));
+    // 换回选区，还是调整过的范围，可以接着调整。
+    clickButton(recordingBar(), "选区");
+    checkRecordingFrame(adjusted, true);
+    dragRecordingEdge(adjusted.topLeft(), corner);
+    checkRecordingFrame(kSelection, true);
+}
+
+void CaptureTest::adjustedRecordingAreaIsKept()
+{
+    const auto frame = gradientFrame();
+    openWithSelection(frame);
+    const QPoint corner = kSelection.topLeft();
+    const QRect adjusted = kSelection.adjusted(30, 20, 0, 0);
+    // 回到截图时选区在屏幕上的位置不变。
+    clickButton(toolbar(), "录屏");
+    dragRecordingEdge(corner, adjusted.topLeft());
+    clickButton(recordingBar(), "录屏");
+    QVERIFY(!recordingEdge(adjusted.topLeft()));
+    QCOMPARE(difference(exported(), frame.image.copy(QRect(adjusted.topLeft() * kScale, adjusted.size() * kScale))),
+             "");
+    clickButton(toolbar(), "录屏");
+    checkRecordingFrame(adjusted, true);
+    clickButton(recordingBar(), "录屏");
+
+    // 长图的范围在滚动时已经定好，只调整录屏的范围。
+    ScrollingPage page;
+    startLongCapture(page);
+    page.scrollTo({0, 200});
+    const QImage longImage = stoppedLongCapture();
+    clickButton(toolbar(), "录屏");
+    dragRecordingEdge(corner, adjusted.topLeft());
+    checkRecordingFrame(adjusted, true);
+    clickButton(recordingBar(), "录屏");
+    QCOMPARE(difference(exported(), longImage), "");
 }
 
 // 声音和画面效果是两类选项，中间有分隔线。
@@ -7977,6 +8185,7 @@ void CaptureTest::recordingCanBeLeft()
     QTest::keyClick(recordingBar(), Qt::Key_R);
     QVERIFY(!recordingBar());
     QVERIFY(!recordingFrame());
+    QVERIFY(!recordingEdge(kSelection.topLeft()));
     QVERIFY(m_overlay->isVisible());
     QCOMPARE(difference(exported(), annotated), "");
 
@@ -8233,11 +8442,18 @@ void CaptureTest::manyKeysFitInRecording()
 void CaptureTest::keysNeedAccess()
 {
     openRecorder();
+    // 录屏的窗口层级比对话框高，不能盖着它。
+    bool isCovered = true;
+    QTimer::singleShot(50, this, [&] {
+        isCovered = !QApplication::activeModalWidget() || recordingFrame() || recordingEdge(kSelection.topLeft());
+    });
     QCOMPARE(clickAndAnswer("按键", "取消"), "显示按键需要“输入监控”权限");
+    QVERIFY(!isCovered);
     QVERIFY(!accessSettingsOpened);
     QVERIFY(!isRecordingOptionOn("按键"));
     // 对话框关闭后还能继续。
     QVERIFY(recordingBar()->isVisible() && recordingFrame()->isVisible());
+    QVERIFY(recordingEdge(kSelection.topLeft()));
     clickAndAnswer("按键", "打开系统设置");
     QVERIFY(accessSettingsOpened);
     QVERIFY(!isRecordingOptionOn("按键"));

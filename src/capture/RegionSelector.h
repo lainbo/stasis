@@ -4,6 +4,8 @@
 #include <QRect>
 #include <Qt>
 
+#include <array>
+
 namespace stasis {
 
 // 一块屏幕上的选区及其鼠标交互：拖出新选区、拖动选区、拖动边和角调整大小。
@@ -35,6 +37,8 @@ public:
     // pos 处的可操作部位，用来决定鼠标指针形状。
     Handle handleAt(const QPoint &pos) const;
     static Qt::CursorShape cursorFor(Handle handle);
+    // 能拖动的四条边，包括四个角。只在有选区时调用。
+    std::array<QRect, 4> edgeAreas() const;
 
     // 点在已有选区的边、角或内部时调整这个选区，否则开始拖一个新选区。
     void press(const QPoint &pos);

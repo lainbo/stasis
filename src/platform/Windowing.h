@@ -12,6 +12,9 @@ void prepareOverlayWindow(QWidget *window);
 // 让录屏的工具栏像覆盖窗口一样显示在最上层，点击它不会把本程序切到前台。要在窗口显示之前调用。
 void prepareRecordingBar(QWidget *window);
 
+// 同上，用于录屏范围上能拖动的边。本程序不在前台时，鼠标在边上也显示它自己的指针。
+void prepareRecordingEdge(QWidget *window);
+
 // 让贴图显示在普通窗口和全屏应用上层，并在每个桌面空间都能显示。菜单栏、程序坞和系统的对话框仍然在它上面。
 // 点击贴图不会把本程序切到前台，鼠标在贴图上时仍然显示它自己的指针。显示之前和改了窗口标志之后都要调用。
 void preparePinnedWindow(QWidget *window);

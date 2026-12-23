@@ -90,6 +90,21 @@ void preventActivation(NSWindow *nsWindow)
         reinterpret_cast<void (*)(id, SEL, BOOL)>([nsWindow methodForSelector:setter])(nsWindow, setter, YES);
 }
 
+// 窗口自己处理拖动，不让系统同时缩放它。本程序不在前台时，鼠标在它上面也显示它自己的指针。
+void prepareDragging(NSWindow *nsWindow)
+{
+    nsWindow.styleMask &= ~NSWindowStyleMaskResizable;
+
+    static const char kCursorKeeper = 0;
+    NSView *view = nsWindow.contentView;
+    if (objc_getAssociatedObject(view, &kCursorKeeper))
+        return;
+    CGSSetConnectionProperty(CGSMainConnectionID(), CGSMainConnectionID(), CFSTR("SetsCursorInBackground"),
+                             kCFBooleanTrue);
+    objc_setAssociatedObject(view, &kCursorKeeper, [[StasisCursorKeeper alloc] initWithView:view],
+                             OBJC_ASSOCIATION_RETAIN);
+}
+
 } // namespace
 
 void prepareOverlayWindow(QWidget *window)
@@ -111,6 +126,12 @@ void prepareRecordingBar(QWidget *window)
     preventActivation(nativeWindow(window));
 }
 
+void prepareRecordingEdge(QWidget *window)
+{
+    prepareRecordingBar(window);
+    prepareDragging(nativeWindow(window));
+}
+
 void preparePinnedWindow(QWidget *window)
 {
     NSWindow *nsWindow = nativeWindow(window);
@@ -118,18 +139,8 @@ void preparePinnedWindow(QWidget *window)
     nsWindow.collectionBehavior = NSWindowCollectionBehaviorCanJoinAllSpaces
         | NSWindowCollectionBehaviorFullScreenAuxiliary | NSWindowCollectionBehaviorIgnoresCycle;
     nsWindow.animationBehavior = NSWindowAnimationBehaviorNone;
-    // 贴图自己处理边和角的拖动，不让系统同时缩放窗口。
-    nsWindow.styleMask &= ~NSWindowStyleMaskResizable;
     preventActivation(nsWindow);
-
-    static const char kCursorKeeper = 0;
-    NSView *view = nsWindow.contentView;
-    if (objc_getAssociatedObject(view, &kCursorKeeper))
-        return;
-    CGSSetConnectionProperty(CGSMainConnectionID(), CGSMainConnectionID(), CFSTR("SetsCursorInBackground"),
-                             kCFBooleanTrue);
-    objc_setAssociatedObject(view, &kCursorKeeper, [[StasisCursorKeeper alloc] initWithView:view],
-                             OBJC_ASSOCIATION_RETAIN);
+    prepareDragging(nsWindow);
 }
 
 void releaseKeyboard(QWidget *window)

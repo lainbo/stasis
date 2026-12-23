@@ -73,6 +73,8 @@ public:
     void setReselectCheck(std::function<bool()> canReselect) { m_canReselect = std::move(canReselect); }
     // 一个逻辑像素对应几个截图的像素。
     qreal imageScale() const { return m_image.devicePixelRatio(); }
+    // 换一个范围，画好的标注留在原来的内容上。长截图的选区已经固定，不变。
+    void setSelection(const QRect &selection);
     // 清除选区和上面的标注，长截图换回原来定格的画面。
     void clearSelection();
 

@@ -287,6 +287,7 @@ void CaptureSession::setRecording(bool recording)
 {
     CaptureOverlay *overlay = selectedOverlay();
     if (!recording) {
+        overlay->setSelection(m_recorder->selection());
         showOverlays();
         overlay->activateWindow();
         m_recorder->hide();

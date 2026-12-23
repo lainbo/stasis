@@ -95,6 +95,21 @@ Qt::CursorShape RegionSelector::cursorFor(Handle handle)
     Q_UNREACHABLE_RETURN(Qt::CrossCursor);
 }
 
+std::array<QRect, 4> RegionSelector::edgeAreas() const
+{
+    constexpr int thickness = 2 * kHandleTolerance + 1;
+    const QRect outer =
+        m_rect.adjusted(-kHandleTolerance, -kHandleTolerance, kHandleTolerance + 1, kHandleTolerance + 1);
+    std::array areas{outer, outer, outer, outer};
+    areas[0].setWidth(thickness);
+    areas[1].setHeight(thickness);
+    areas[2].setLeft(outer.right() + 1 - thickness);
+    areas[3].setTop(outer.bottom() + 1 - thickness);
+    for (QRect &area : areas)
+        area &= m_bounds;
+    return areas;
+}
+
 void RegionSelector::press(const QPoint &pos)
 {
     m_handle = handleAt(pos);

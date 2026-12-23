@@ -2,6 +2,7 @@
 
 #include "capture/CaptureToolbar.h"
 #include "capture/FloatingWindow.h"
+#include "capture/MouseKeys.h"
 #include "capture/PanelLayout.h"
 #include "capture/Shortcuts.h"
 #include "output/RecordingOutput.h"
@@ -17,12 +18,14 @@
 #include <QDir>
 #include <QFile>
 #include <QLabel>
+#include <QMouseEvent>
 #include <QPainter>
 #include <QPointer>
 #include <QSettings>
 #include <QWidget>
 
 #include <algorithm>
+#include <functional>
 
 namespace stasis {
 
@@ -64,9 +67,11 @@ public:
         setGeometry(screen);
     }
 
-    void setArea(const QRect &area)
+    // canAdjust 是要不要画调整大小的方块。
+    void setArea(const QRect &area, bool canAdjust)
     {
         m_area = area;
+        m_canAdjust = canAdjust;
         update();
     }
 
@@ -84,27 +89,84 @@ protected:
         QPainter painter(this);
         painter.setClipRegion(QRegion(outer) - outer.marginsRemoved(margins));
         painter.fillRect(outer, m_color);
+        painter.setClipping(false);
+        if (m_canAdjust)
+            paintResizeHandles(painter, m_area);
     }
 
 private:
     QRect m_area;
+    bool m_canAdjust = false;
     QColor m_color = kAccent;
+};
+
+// 盖在录制范围一条边上的透明窗口，拖动它调整范围。范围里面不能有窗口，鼠标才能操作下面的程序，所以每条边各用一个。
+class ScreenRecorder::Edge : public QWidget {
+public:
+    Edge(const QRect &screen, RegionSelector &selector, std::function<void()> onAdjusted)
+        : m_screen(screen)
+        , m_selector(selector)
+        , m_onAdjusted(std::move(onAdjusted))
+    {
+        makeFloating(this, Qt::Tool | Qt::WindowDoesNotAcceptFocus);
+        setObjectName(QStringLiteral("recordingEdge"));
+        setMouseTracking(true);
+    }
+
+protected:
+    void mousePressEvent(QMouseEvent *event) override
+    {
+        if (event->button() == Qt::LeftButton)
+            m_selector.press(onScreen(event));
+    }
+
+    void mouseMoveEvent(QMouseEvent *event) override
+    {
+        if (m_selector.isDragging()) {
+            m_selector.move(onScreen(event));
+            m_onAdjusted();
+        } else {
+            setCursor(RegionSelector::cursorFor(m_selector.handleAt(onScreen(event))));
+        }
+    }
+
+    void mouseReleaseEvent(QMouseEvent *event) override
+    {
+        if (event->button() == Qt::LeftButton)
+            m_selector.release();
+    }
+
+private:
+    // 窗口跟着鼠标移动，所以从屏幕的左上角算起。
+    QPoint onScreen(const QMouseEvent *event) const { return event->globalPosition().toPoint() - m_screen.topLeft(); }
+
+    QRect m_screen;
+    RegionSelector &m_selector;
+    std::function<void()> m_onAdjusted;
 };
 
 ScreenRecorder::ScreenRecorder(const QRect &screen, const QRect &selection, qreal scale, QAction *recordAction,
                                QAction *leaveAction)
     : m_screen(screen)
-    , m_selection(selection)
+    , m_selector(QRect(QPoint(), screen.size()))
     , m_scale(scale)
     , m_frame(std::make_unique<Frame>(screen))
     , m_barWindow(createPanelWindow(QStringLiteral("recordingBar"), Qt::Tool))
 {
+    m_selector.setRect(selection);
+    while (m_edges.size() < m_selector.edgeAreas().size())
+        m_edges.push_back(std::make_unique<Edge>(screen, m_selector, [this] { placeWindows(); }));
+    MouseKeys::enableIn(m_barWindow.get());
+
     auto *areas = new QActionGroup(this);
     QAction *selectionAction = createOption(tr("选区"), {}, tr("只录框选的范围"));
     areas->addAction(selectionAction)->setChecked(true);
     m_fullScreenAction = createOption(tr("全屏"), {}, tr("录这一块屏幕的全部内容"));
     areas->addAction(m_fullScreenAction);
-    connect(m_fullScreenAction, &QAction::toggled, this, &ScreenRecorder::placeWindows);
+    connect(m_fullScreenAction, &QAction::toggled, this, [this] {
+        placeWindows();
+        showEdges();
+    });
     createOptions();
 
     auto *startAction = new QAction(ui::createIcon(QStringLiteral(":/icons/record-start.svg")), tr("开始录制"), this);
@@ -147,6 +209,7 @@ void ScreenRecorder::show()
 {
     // 边框先显示，工具栏在它上面。
     showFloating(m_frame.get());
+    showEdges();
     platform::prepareRecordingBar(m_barWindow.get());
     m_barWindow->show();
     m_barWindow->activateWindow();
@@ -155,6 +218,8 @@ void ScreenRecorder::show()
 void ScreenRecorder::hide()
 {
     m_barWindow->hide();
+    for (const auto &edge : m_edges)
+        edge->hide();
     m_frame->hide();
 }
 
@@ -328,6 +393,7 @@ void ScreenRecorder::startRecording()
                 },
         });
 
+    m_edges.clear();
     m_frame->setColor(ui::kPrimaryColor);
     QList<QList<QAction *>> items;
     for (QAction *action : m_recordingActions->actions())
@@ -412,15 +478,28 @@ void ScreenRecorder::setStatus(const QString &status)
 
 QRect ScreenRecorder::recordedArea() const
 {
-    return m_fullScreenAction->isChecked() ? QRect(QPoint(), m_screen.size()) : m_selection;
+    return m_fullScreenAction->isChecked() ? QRect(QPoint(), m_screen.size()) : selection();
 }
 
 void ScreenRecorder::placeWindows()
 {
-    m_frame->setArea(recordedArea());
+    m_frame->setArea(recordedArea(), !m_edges.empty() && !m_fullScreenAction->isChecked());
+    const auto areas = m_selector.edgeAreas();
+    for (size_t i = 0; i < m_edges.size(); ++i)
+        m_edges[i]->setGeometry(areas[i].translated(m_screen.topLeft()));
     m_toolbar->adjustSize();
     const QPoint position = panelPosition(m_toolbar->size(), recordedArea(), m_screen.size());
     m_barWindow->setGeometry(QRect(m_screen.topLeft() + position, m_toolbar->size()));
+}
+
+void ScreenRecorder::showEdges()
+{
+    for (const auto &edge : m_edges) {
+        platform::prepareRecordingEdge(edge.get());
+        edge->setVisible(!m_fullScreenAction->isChecked());
+    }
+    // 工具栏可能和边重叠，要在它上面。
+    m_barWindow->raise();
 }
 
 } // namespace stasis

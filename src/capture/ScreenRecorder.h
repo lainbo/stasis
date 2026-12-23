@@ -1,5 +1,6 @@
 #pragma once
 
+#include "capture/RegionSelector.h"
 #include "platform/KeyPresses.h"
 #include "platform/OutsideClicks.h"
 #include "platform/ScreenRecording.h"
@@ -14,6 +15,7 @@
 
 #include <atomic>
 #include <memory>
+#include <vector>
 
 class QAction;
 class QActionGroup;
@@ -25,7 +27,7 @@ namespace stasis {
 class CaptureToolbar;
 
 // 录屏的过程。截图窗口收起，露出真实的画面，屏幕上只有一圈边框标出录制的范围，和它旁边的工具栏。
-// 先选录什么、录成什么格式，再开始录，录完自动保存或者复制。录好的画面里没有这些窗口。
+// 先调整范围，选录什么、录成什么格式，再开始录，录完自动保存或者复制。录好的画面里没有这些窗口。
 class ScreenRecorder : public QObject {
     Q_OBJECT
 
@@ -39,6 +41,8 @@ public:
     // 显示边框和工具栏，工具栏接收键盘输入。
     void show();
     void hide();
+    // 框选的范围，可能已经调整过。
+    QRect selection() const { return m_selector.rect(); }
 
 signals:
     // 开始录制，或者不再录了。
@@ -48,6 +52,7 @@ signals:
 
 private:
     class Frame;
+    class Edge;
     struct FormatOption;
 
     QAction *createOption(const QString &name, const QString &icon, const QString &detail);
@@ -75,9 +80,11 @@ private:
     // 录制的范围，从显示器的左上角算起。
     QRect recordedArea() const;
     void placeWindows();
+    // 录选区时显示能拖动的边，录全屏时收起。
+    void showEdges();
 
     QRect m_screen;
-    QRect m_selection;
+    RegionSelector m_selector;
     qreal m_scale;
 
     QAction *m_fullScreenAction = nullptr;
@@ -92,6 +99,8 @@ private:
     bool m_copies = false;
 
     std::unique_ptr<Frame> m_frame;
+    // 开始录制以后为空，范围不能再变。
+    std::vector<std::unique_ptr<Edge>> m_edges;
     // 工具栏在一个透明窗口里。
     std::unique_ptr<QWidget> m_barWindow;
     CaptureToolbar *m_toolbar = nullptr;

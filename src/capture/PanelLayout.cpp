@@ -1,9 +1,29 @@
 #include "capture/PanelLayout.h"
 
+#include <QPainter>
+
 #include <algorithm>
 #include <array>
 
 namespace stasis {
+
+void paintResizeHandles(QPainter &painter, const QRect &selection)
+{
+    const int left = selection.x();
+    const int top = selection.y();
+    const int right = selection.x() + selection.width();
+    const int bottom = selection.y() + selection.height();
+    const int midX = (left + right) / 2;
+    const int midY = (top + bottom) / 2;
+    painter.setPen(QPen(kAccent, 1));
+    painter.setBrush(Qt::white);
+    for (const QPoint &center :
+         {QPoint(left, top), QPoint(midX, top), QPoint(right, top), QPoint(right, midY), QPoint(right, bottom),
+          QPoint(midX, bottom), QPoint(left, bottom), QPoint(left, midY)}) {
+        painter.drawRect(QRectF(center.x() - kResizeHandleSize / 2.0, center.y() - kResizeHandleSize / 2.0,
+                                kResizeHandleSize, kResizeHandleSize));
+    }
+}
 
 QPoint panelPosition(const QSize &size, const QRect &selection, const QSize &screen)
 {
