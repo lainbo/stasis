@@ -107,6 +107,7 @@ file(GLOB core_sources CONFIGURE_DEPENDS
     src/recording/*.cpp src/recording/*.h
     src/settings/*.cpp src/settings/*.h
     src/ui/*.cpp src/ui/*.h
+    src/update/*.cpp src/update/*.h
 )
 qt_add_library(StasisCore STATIC ${core_sources})
 target_link_libraries(StasisCore
@@ -165,6 +166,7 @@ target_link_libraries(Stasis PRIVATE
     "-framework CoreText"
     "-framework CoreVideo"
     "-framework ScreenCaptureKit"
+    "-framework Security"
     "-framework VideoToolbox"
     "-framework Vision"
 )

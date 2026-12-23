@@ -6,6 +6,7 @@
 #include "settings/MosaicPage.h"
 #include "settings/RecordingPage.h"
 #include "settings/ShortcutsPage.h"
+#include "settings/UpdatePage.h"
 #include "ui/Colors.h"
 
 #include <QHBoxLayout>
@@ -62,7 +63,7 @@ public:
 
 } // namespace
 
-SettingsWindow::SettingsWindow(GlobalShortcuts *globalShortcuts)
+SettingsWindow::SettingsWindow(GlobalShortcuts *globalShortcuts, update::Updater *updater)
 {
     setAttribute(Qt::WA_DeleteOnClose);
     setWindowTitle(tr("Stasis 设置"));
@@ -87,7 +88,10 @@ SettingsWindow::SettingsWindow(GlobalShortcuts *globalShortcuts)
     pages->addWidget(new RecordingPage);
     new QListWidgetItem(QIcon(QStringLiteral(":/icons/appearance.svg")), tr("外观"), menu);
     pages->addWidget(new AppearancePage);
+    new QListWidgetItem(QIcon(QStringLiteral(":/icons/update.svg")), tr("更新"), menu);
+    pages->addWidget(new UpdatePage(updater));
     menu->setCurrentRow(0);
+    m_menu = menu;
 
     auto *layout = new QHBoxLayout(this);
     layout->setContentsMargins(kMenuMargin, 0, 0, 0);
@@ -99,6 +103,11 @@ SettingsWindow::SettingsWindow(GlobalShortcuts *globalShortcuts)
     layout->addWidget(pages);
     setMinimumHeight(kMinHeight);
     resize(sizeHint().width(), std::min(sizeHint().height(), screen()->availableGeometry().height() - kScreenMargin));
+}
+
+void SettingsWindow::showUpdates()
+{
+    m_menu->setCurrentRow(m_menu->count() - 1);
 }
 
 void SettingsWindow::closeEvent(QCloseEvent *event)

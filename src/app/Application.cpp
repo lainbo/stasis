@@ -12,6 +12,7 @@
 #include "ui/Alerts.h"
 #include "ui/Appearance.h"
 #include "ui/ShortcutField.h"
+#include "update/Updater.h"
 
 #include <QAction>
 #include <QApplication>
@@ -23,12 +24,14 @@ namespace stasis {
 Application::Application(QObject *parent)
     : QObject(parent)
     , m_globalShortcuts(new GlobalShortcuts(this))
+    , m_updater(new update::Updater(this))
 {
     ui::applySavedColorScheme();
     const platform::GlobalHotkey *captureHotkey = m_globalShortcuts->hotkey(captureCommand());
     connect(captureHotkey, &platform::GlobalHotkey::activated, this, &Application::startCapture);
     connect(m_globalShortcuts->hotkey(pinCopiedCommand()), &platform::GlobalHotkey::activated, this,
             &Application::pinCopied);
+    connect(m_updater, &update::Updater::restartRequested, qApp, [] { QApplication::exit(kRestartExitCode); });
 
     QAction *captureAction = m_menu.addAction(captureCommand().name, this, &Application::startCapture);
     // 只用来在菜单里显示全局快捷键，按键由 GlobalHotkey 处理。
@@ -36,6 +39,15 @@ Application::Application(QObject *parent)
     connect(&m_menu, &QMenu::aboutToShow, captureAction,
             [captureAction, captureHotkey] { captureAction->setShortcut(captureHotkey->shortcut()); });
     m_menu.addSeparator();
+    // 有新版本时才显示。
+    QAction *updateAction = m_menu.addAction({}, this, [this] {
+        openSettings();
+        m_settings->showUpdates();
+    });
+    connect(&m_menu, &QMenu::aboutToShow, updateAction, [this, updateAction] {
+        updateAction->setText(tr("更新到 %1…").arg(m_updater->newVersion()));
+        updateAction->setVisible(!m_updater->newVersion().isEmpty());
+    });
     m_menu.addAction(tr("设置…"), this, &Application::openSettings);
     // 已经有权限时不显示。
     QAction *elementAccessAction =
@@ -85,8 +97,14 @@ void Application::pinCopied()
 void Application::openSettings()
 {
     if (!m_settings)
-        m_settings = new settings::SettingsWindow(m_globalShortcuts);
+        m_settings = new settings::SettingsWindow(m_globalShortcuts, m_updater);
     platform::showInFront(m_settings);
+}
+
+void Application::setCapturing(bool capturing)
+{
+    m_capturing = capturing;
+    m_updater->setCapturing(capturing);
 }
 
 void Application::showRecording(bool recording)
@@ -107,10 +125,10 @@ void Application::startCapture()
         return;
     }
 
-    m_capturing = true;
+    setCapturing(true);
     platform::captureScreens(QGuiApplication::screens(), [this](platform::ScreenCaptureResult result) {
         if (!result.error.isEmpty()) {
-            m_capturing = false;
+            setCapturing(false);
             showWarning(tr("截图失败"), result.error);
             return;
         }
@@ -118,7 +136,7 @@ void Application::startCapture()
         connect(m_session, &CaptureSession::finished, this, [this] {
             m_session->deleteLater();
             m_session = nullptr;
-            m_capturing = false;
+            setCapturing(false);
         });
         connect(m_session, &CaptureSession::recordingChanged, this, &Application::showRecording);
         m_session->start();

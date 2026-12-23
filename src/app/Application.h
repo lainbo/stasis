@@ -14,6 +14,10 @@ namespace settings {
 class SettingsWindow;
 }
 
+namespace update {
+class Updater;
+}
+
 // 常驻后台的程序本体：菜单栏图标、全局快捷键，以及发起每一次截图。
 class Application : public QObject {
     Q_OBJECT
@@ -30,6 +34,7 @@ public:
 private:
     void pinCopied();
     void openSettings();
+    void setCapturing(bool capturing);
     // 换菜单栏图标，看得出是不是正在录屏。
     void showRecording(bool recording);
     void showPermissionHelp();
@@ -38,6 +43,7 @@ private:
     QMenu m_menu;
     QSystemTrayIcon m_trayIcon;
     GlobalShortcuts *m_globalShortcuts = nullptr;
+    update::Updater *m_updater = nullptr;
     CaptureSession *m_session = nullptr;
     // 没有打开时为空。
     QPointer<settings::SettingsWindow> m_settings;

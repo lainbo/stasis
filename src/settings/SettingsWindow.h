@@ -2,8 +2,14 @@
 
 #include <QWidget>
 
+class QListWidget;
+
 namespace stasis {
 class GlobalShortcuts;
+}
+
+namespace stasis::update {
+class Updater;
 }
 
 namespace stasis::settings {
@@ -13,11 +19,17 @@ class SettingsWindow : public QWidget {
     Q_OBJECT
 
 public:
-    explicit SettingsWindow(GlobalShortcuts *globalShortcuts);
+    SettingsWindow(GlobalShortcuts *globalShortcuts, update::Updater *updater);
+
+    // 切换到“更新”。
+    void showUpdates();
 
 protected:
     void closeEvent(QCloseEvent *event) override;
     void paintEvent(QPaintEvent *event) override;
+
+private:
+    QListWidget *m_menu = nullptr;
 };
 
 } // namespace stasis::settings
