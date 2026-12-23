@@ -807,6 +807,8 @@ void CaptureTest::initTestCase()
     QSettings::setDefaultFormat(QSettings::IniFormat);
     QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, m_settingsDir.path());
     qApp->installEventFilter(&m_monitor);
+    // 和真实的程序用同一个字体。在后台运行时 Qt 默认用另一个。
+    QApplication::setFont(QFont(".AppleSystemUIFont"));
 }
 
 void CaptureTest::init()

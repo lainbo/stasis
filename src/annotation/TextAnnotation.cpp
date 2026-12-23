@@ -160,6 +160,7 @@ QRectF TextAnnotation::bounds() const
 void TextAnnotation::paint(QPainter &painter, const QColorTransform &toTarget) const
 {
     const QList<Run> runs = this->runs();
+    const QPointF textOrigin = textRect().topLeft();
     if (style().variant == WithOutline) {
         // 先画完全部描边再画文字，后一个字的描边才不会盖住前一个字。
         QPainterPath path;
@@ -170,16 +171,21 @@ void TextAnnotation::paint(QPainter &painter, const QColorTransform &toTarget) c
             for (qsizetype i = 0; i < indexes.size(); ++i)
                 path.addPath(font.pathForGlyph(indexes[i]).translated(origin + positions[i]));
         }
+        // 字形里有极短的线段，坐标相差一点点，拐角就可能从圆的变成平的。以文字的左上角为原点计算，
+        // 移动文字、固定在屏幕上以后描边才不变。
+        painter.save();
+        painter.translate(textOrigin);
         // 描边的一半在字的里面，会被字盖住。
         painter.setPen(QPen(toTarget.map(style().outlineColor), style().outlineWidth * 2, Qt::SolidLine, Qt::RoundCap,
                             Qt::RoundJoin));
         painter.setBrush(Qt::NoBrush);
         painter.drawPath(path);
+        painter.restore();
     }
     paintUpright(painter, bounds(), [&](QPainter &target) {
         target.setPen(toTarget.map(style().color));
         for (const auto &[origin, glyphs] : runs)
-            target.drawGlyphRun(origin, glyphs);
+            target.drawGlyphRun(textOrigin + origin, glyphs);
     });
 }
 
@@ -206,7 +212,7 @@ void TextAnnotation::setFrame(const QRectF &frame)
     setBox(frame);
     m_glyphBounds = {};
     for (const auto &[origin, glyphs] : runs())
-        m_glyphBounds |= glyphs.boundingRect().translated(origin);
+        m_glyphBounds |= glyphs.boundingRect().translated(textRect().topLeft() + origin);
 }
 
 void TextAnnotation::updateFont()
@@ -234,7 +240,7 @@ QList<TextAnnotation::Run> TextAnnotation::runs() const
 {
     QList<Run> runs;
     for (QTextBlock block = m_document.begin(); block.isValid(); block = block.next()) {
-        const QPointF origin = textRect().topLeft() + m_document.documentLayout()->blockBoundingRect(block).topLeft();
+        const QPointF origin = m_document.documentLayout()->blockBoundingRect(block).topLeft();
         const QTextLayout *layout = block.layout();
         const auto length = block.length() + layout->preeditAreaText().size();
         for (QGlyphRun &glyphs : layout->glyphRuns(0, int(length))) {

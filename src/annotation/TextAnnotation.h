@@ -47,6 +47,7 @@ protected:
     QPainterPath area() const override;
 
 private:
+    // origin 从文字的左上角算起。
     struct Run {
         QPointF origin;
         QGlyphRun glyphs;
