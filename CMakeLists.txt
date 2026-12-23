@@ -172,6 +172,7 @@ target_link_libraries(Stasis PRIVATE
     "-framework ImageIO"
     "-framework ScreenCaptureKit"
     "-framework Security"
+    "-framework ServiceManagement"
     "-framework VideoToolbox"
     "-framework Vision"
 )

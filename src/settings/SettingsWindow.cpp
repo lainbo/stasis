@@ -3,6 +3,7 @@
 #include "platform/Windowing.h"
 #include "settings/AppearancePage.h"
 #include "settings/CapturePage.h"
+#include "settings/GeneralPage.h"
 #include "settings/Icon.h"
 #include "settings/MosaicPage.h"
 #include "settings/RecordingPage.h"
@@ -91,6 +92,8 @@ SettingsWindow::SettingsWindow(GlobalShortcuts *globalShortcuts, CaptureHistory 
     pages->addWidget(new RecordingPage);
     new QListWidgetItem(QIcon(QStringLiteral(":/icons/appearance.svg")), tr("外观"), menu);
     pages->addWidget(new AppearancePage);
+    new QListWidgetItem(QIcon(QStringLiteral(":/icons/general.svg")), tr("通用"), menu);
+    pages->addWidget(new GeneralPage);
     new QListWidgetItem(QIcon(QStringLiteral(":/icons/update.svg")), tr("更新"), menu);
     pages->addWidget(new UpdatePage(updater));
     menu->setCurrentRow(0);

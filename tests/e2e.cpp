@@ -20,6 +20,7 @@
 #include "platform/HttpRequest.h"
 #include "platform/ImageWriting.h"
 #include "platform/KeyPresses.h"
+#include "platform/LoginItem.h"
 #include "platform/OutsideClicks.h"
 #include "platform/ScreenCapture.h"
 #include "platform/ScreenRecording.h"
@@ -40,6 +41,7 @@
 #include <QAbstractItemView>
 #include <QAction>
 #include <QApplication>
+#include <QCheckBox>
 #include <QClipboard>
 #include <QColorSpace>
 #include <QColorTransform>
@@ -314,6 +316,13 @@ bool accessSettingsOpened = false;
 
 // 上一次写成 AVIF 的图片。
 QImage writtenAvif;
+
+// 开机时会不会自动启动。
+platform::LoginItem loginItemState = platform::LoginItem::Off;
+// 用户在系统设置里关掉了，程序自己打不开。
+bool loginItemDenied = false;
+// 打开或关闭自动启动时为什么失败。
+QString loginItemError;
 
 // 其他程序的界面元素。程序什么时候回答由测试决定。
 struct FakeFinder : platform::ElementFinder {
@@ -608,6 +617,28 @@ bool writeAvif(const QImage &image, const QString &path)
     writtenAvif = image;
     QFile file(path);
     return file.open(QFile::WriteOnly) && file.write("avif") > 0;
+}
+
+LoginItem loginItem()
+{
+    return loginItemState;
+}
+
+QString setLoginItem(bool on)
+{
+    if (!loginItemError.isEmpty())
+        return loginItemError;
+    if (on && loginItemDenied) {
+        loginItemState = LoginItem::Denied;
+        return "Operation not permitted";
+    }
+    loginItemState = on ? LoginItem::On : LoginItem::Off;
+    return {};
+}
+
+void openLoginItemSettings()
+{
+    accessSettingsOpened = true;
 }
 
 QString problemWithUpdating()
@@ -1267,6 +1298,8 @@ private slots:
     void switchingTabCancelsChange();
     void settingsFitOnScreen();
     void appearanceCanBeChosen();
+    void openingAtLoginCanBeChosen();
+    void openingAtLoginMayFail();
     void settingsAreReadable_data();
     void settingsAreReadable();
     void closingSettingsLeavesFront();
@@ -1389,6 +1422,8 @@ private:
     void chooseAppearance(const QString &name) { chooseOption("外观", name); }
     // 打开着的页面里现在选中的一项。
     QString chosenOption() const;
+    // 打开设置窗口里的“通用”，返回开机时自动启动的勾选框。
+    QCheckBox *openLoginOption();
     // “智能打码”里的规则，从上到下，空着的也算。
     QList<QLineEdit *> ruleFields() const;
     // 点 parent 里写着 text 的按钮。
@@ -1571,6 +1606,9 @@ void CaptureTest::init()
     keyPressesAllowed = false;
     accessSettingsOpened = false;
     writtenAvif = {};
+    loginItemState = platform::LoginItem::Off;
+    loginItemDenied = false;
+    loginItemError.clear();
     FakeInstaller::obstacle.clear();
     FakeInstaller::error.clear();
     QCoreApplication::setApplicationVersion("0.1.0");
@@ -12433,7 +12471,7 @@ void CaptureTest::settingsAreGrouped()
 {
     openSettings();
     const auto *menu = m_settings->findChild<QListWidget *>();
-    QCOMPARE(menu->count(), 6);
+    QCOMPARE(menu->count(), 7);
     QCOMPARE(menu->currentItem()->text(), "快捷键");
     QVERIFY(menu->mapTo(m_settings.get(), menu->rect().topRight()).x()
             < shortcutRow("截图")->mapTo(m_settings.get(), QPoint()).x());
@@ -12552,6 +12590,67 @@ void CaptureTest::appearanceCanBeChosen()
     QVERIFY(!isDark());
     openSettingsPage("外观");
     QCOMPARE(chosenOption(), "跟随系统");
+}
+
+QCheckBox *CaptureTest::openLoginOption()
+{
+    openSettingsPage("通用");
+    return m_settings->findChild<QCheckBox *>();
+}
+
+void CaptureTest::openingAtLoginCanBeChosen()
+{
+    const auto click = [](QCheckBox *button) {
+        QTest::mouseClick(button, Qt::LeftButton, {}, QPoint(10, button->height() / 2));
+    };
+    QCheckBox *button = openLoginOption();
+    QCOMPARE(button->text(), "开机时自动启动");
+    QVERIFY(!button->isChecked());
+    click(button);
+    QVERIFY(button->isChecked());
+    QCOMPARE(loginItemState, platform::LoginItem::On);
+    button = openLoginOption();
+    QVERIFY(button->isChecked());
+    click(button);
+    QVERIFY(!button->isChecked());
+    QCOMPARE(loginItemState, platform::LoginItem::Off);
+
+    // 设置窗口开着时，在系统设置里打开，回来以后显示的跟着变。
+    QWindowSystemInterface::handleApplicationStateChanged<QWindowSystemInterface::SynchronousDelivery>(
+        Qt::ApplicationInactive);
+    loginItemState = platform::LoginItem::On;
+    QWindowSystemInterface::handleApplicationStateChanged<QWindowSystemInterface::SynchronousDelivery>(
+        Qt::ApplicationActive);
+    QVERIFY(button->isChecked());
+}
+
+void CaptureTest::openingAtLoginMayFail()
+{
+    QCheckBox *button = openLoginOption();
+    // 点一下勾选框，在弹出的提示里点 choice，返回提示的内容。
+    const auto clickAndAnswer = [&](const QString &choice) {
+        QString shown;
+        answerDialogs({[&](QDialog *dialog) {
+            auto *box = qobject_cast<QMessageBox *>(dialog);
+            shown = box->text() + box->informativeText();
+            clickPushButton(box, choice);
+        }});
+        QTest::mouseClick(button, Qt::LeftButton, {}, QPoint(10, button->height() / 2));
+        return shown;
+    };
+    // 在系统设置里关掉过，只能到那里打开。
+    loginItemDenied = true;
+    QVERIFY(clickAndAnswer("取消").contains("系统设置"));
+    QVERIFY(!button->isChecked());
+    QVERIFY(!accessSettingsOpened);
+    clickAndAnswer("打开系统设置");
+    QVERIFY(!button->isChecked());
+    QVERIFY(accessSettingsOpened);
+
+    loginItemState = platform::LoginItem::Off;
+    loginItemError = "签名无效";
+    QVERIFY(clickAndAnswer("好").contains("签名无效"));
+    QVERIFY(!button->isChecked());
 }
 
 void CaptureTest::settingsAreReadable_data()
