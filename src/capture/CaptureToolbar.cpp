@@ -47,6 +47,8 @@ CaptureToolbar::CaptureToolbar(const QList<QList<QAction *>> &items, QWidget *pa
             continue;
         }
         QToolButton *button = ui::createPanelButton(this);
+        // 文字按钮本身比图标按钮矮，撑到一样高，底色才能对齐。
+        button->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Preferred);
         button->setDefaultAction(item.first());
         if (item.first()->icon().isNull())
             button->setToolButtonStyle(Qt::ToolButtonTextOnly);

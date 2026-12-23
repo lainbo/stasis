@@ -57,6 +57,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLabel>
+#include <QLayout>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMenu>
@@ -1127,6 +1128,8 @@ private slots:
     void longCaptureReportsErrors();
     void longCaptureFreesOtherScreens();
     void recordingShowsLiveScreen();
+    void recordingButtonsAreGrouped();
+    void recordingButtonsAreAligned();
     void recordingCanBeLeft();
     void recordingCoversSelectionOrScreen_data();
     void recordingCoversSelectionOrScreen();
@@ -7915,6 +7918,48 @@ void CaptureTest::recordingShowsLiveScreen()
     // 录制时没有退回截图和改选项的按钮。
     for (const QToolButton *button : recordingBar()->findChildren<QToolButton *>())
         QVERIFY((QStringList{"完成", "复制", "放弃"}).contains(button->text()));
+}
+
+// 声音和画面效果是两类选项，中间有分隔线。
+void CaptureTest::recordingButtonsAreGrouped()
+{
+    openRecorder();
+    QStringList names;
+    const QLayout *layout = recordingBar()->layout();
+    for (int i = 0; i < layout->count(); ++i) {
+        const auto *button = qobject_cast<QToolButton *>(layout->itemAt(i)->widget());
+        names.append(button ? button->text() : "|");
+    }
+    QCOMPARE(names.join(' '),
+             "录屏 | 选区 全屏 | MP4 WebM GIF | 电脑声音 麦克风 | 水波纹 凹陷 按键 | 退出截图 开始录制");
+}
+
+// 文字按钮和图标按钮的底色一样高，上下对齐。
+void CaptureTest::recordingButtonsAreAligned()
+{
+    openRecorder();
+    CaptureToolbar *bar = recordingBar();
+    // 鼠标停在按钮上时，底色的上边和下边到工具栏顶部的距离，单位是像素。
+    const auto highlight = [bar](const QToolButton *button) {
+        // 离屏模式下边框的窗口盖着工具栏，所以直接发给工具栏的窗口。
+        QTest::mouseMove(bar->window()->windowHandle(), button->mapTo(bar->window(), button->rect().center()));
+        const QImage image = bar->grab().toImage();
+        const qreal scale = image.devicePixelRatio();
+        // 按钮左边的内边距里没有文字和图标，只有底色。
+        const int x = qRound((button->x() + 3) * scale);
+        const QRgb blank = image.pixel(qRound(2 * scale), image.height() / 2);
+        int top = image.height() / 2;
+        int bottom = top;
+        while (top > 0 && image.pixel(x, top - 1) != blank)
+            --top;
+        while (bottom < image.height() - 1 && image.pixel(x, bottom + 1) != blank)
+            ++bottom;
+        return std::pair(top, bottom);
+    };
+    const auto expected = highlight(buttonIn(bar, "麦克风"));
+    QVERIFY(expected.second - expected.first > bar->height() / 2);
+    for (const QToolButton *button : bar->findChildren<QToolButton *>())
+        QVERIFY2(highlight(button) == expected, qPrintable("没有对齐：" + button->text()));
 }
 
 void CaptureTest::recordingCanBeLeft()

@@ -132,7 +132,8 @@ ScreenRecorder::ScreenRecorder(const QRect &screen, const QRect &selection, qrea
     QList<QList<QAction *>> items{{recordAction}, {}, {selectionAction}, {m_fullScreenAction}, {}};
     for (QAction *action : m_formats->actions())
         items.append({action});
-    items << QList<QAction *>{} << QList<QAction *>{m_systemAudioAction} << QList<QAction *>{m_microphoneAction};
+    items << QList<QAction *>{} << QList<QAction *>{m_systemAudioAction} << QList<QAction *>{m_microphoneAction}
+          << QList<QAction *>{};
     for (QAction *action : m_clickEffects->actions())
         items.append({action});
     items << QList<QAction *>{m_keysAction} << QList<QAction *>{} << QList<QAction *>{leaveAction}
