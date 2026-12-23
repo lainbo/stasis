@@ -6,6 +6,7 @@
 #include "capture/MouseKeys.h"
 #include "capture/PanelLayout.h"
 #include "capture/PropertyBar.h"
+#include "capture/Shortcuts.h"
 #include "capture/ToolState.h"
 #include "platform/Windowing.h"
 #include "ui/Colors.h"
@@ -53,9 +54,9 @@ AnnotationView::AnnotationView(const QImage &image, ToolState *tools, Qt::Window
     setMouseTracking(true);
     MouseKeys::enableIn(this);
 
-    // 只有快捷键，不放进工具栏。Mac 键盘上的 delete 键在 Qt 里是 Backspace。
+    // 只有快捷键，不放进工具栏。
     auto *deleteAction = new QAction(tr("删除标注"), this);
-    deleteAction->setShortcuts({Qt::Key_Backspace, Qt::Key_Delete});
+    deleteAction->setShortcuts(kDeleteKeys);
     connect(deleteAction, &QAction::triggered, this, &AnnotationView::deleteSelectedAnnotation);
     addAction(deleteAction);
 

@@ -2,14 +2,16 @@
 
 #include <QMenu>
 #include <QObject>
+#include <QPointer>
 #include <QSystemTrayIcon>
 
 namespace stasis {
 
 class CaptureSession;
+class GlobalShortcuts;
 
-namespace platform {
-class GlobalHotkey;
+namespace settings {
+class SettingsWindow;
 }
 
 // 常驻后台的程序本体：菜单栏图标、全局快捷键，以及发起每一次截图。
@@ -26,13 +28,16 @@ public:
     void startCapture();
 
 private:
+    void openSettings();
     void showPermissionHelp();
     void showWarning(const QString &title, const QString &text);
 
     QMenu m_menu;
     QSystemTrayIcon m_trayIcon;
-    platform::GlobalHotkey *m_hotkey = nullptr;
+    GlobalShortcuts *m_globalShortcuts = nullptr;
     CaptureSession *m_session = nullptr;
+    // 没有打开时为空。
+    QPointer<settings::SettingsWindow> m_settings;
     // 从开始截屏到截图界面关闭的整个过程中为 true，期间不再发起新的截图。
     bool m_capturing = false;
 };

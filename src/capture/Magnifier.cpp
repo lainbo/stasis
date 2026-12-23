@@ -83,8 +83,10 @@ Magnifier::Magnifier()
     layout->addWidget(m_coordinates, 0, Qt::AlignHCenter);
     layout->addLayout(colorRow);
     layout->setAlignment(colorRow, Qt::AlignHCenter);
-    for (const QString &hint : {tr("⇧: 切换颜色格式"), tr("C: 复制颜色值"), tr("P: 切换全局/相对坐标")})
-        layout->addWidget(new QLabel(hint), 0, Qt::AlignHCenter);
+    m_originHint = new QLabel;
+    m_originHint->setObjectName(QStringLiteral("originHint"));
+    for (QLabel *hint : {new QLabel(tr("⇧: 切换 HEX/RGB")), new QLabel(tr("C: 复制颜色")), m_originHint})
+        layout->addWidget(hint, 0, Qt::AlignHCenter);
     setFixedSize(kLens.width() + kBorder * 2, layout->sizeHint().height());
 }
 
@@ -162,6 +164,7 @@ void Magnifier::updateText()
     const QPoint origin = m_relative ? QPoint() : m_frame.geometry.topLeft() * m_frame.image.devicePixelRatio();
     const QPoint position = origin + m_pixel;
     m_coordinates->setText(QStringLiteral("(%1, %2)").arg(position.x()).arg(position.y()));
+    m_originHint->setText(m_relative ? tr("P: 坐标改从主屏幕算起") : tr("P: 坐标改从当前屏幕算起"));
     const QColor color = m_toSRgb.map(m_frame.image.pixelColor(m_pixel));
     m_color->setText(m_rgb ? QStringLiteral("rgb(%1, %2, %3)").arg(color.red()).arg(color.green()).arg(color.blue())
                            : color.name());

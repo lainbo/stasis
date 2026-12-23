@@ -33,4 +33,10 @@ void activateApp();
 // 把前台交还给 activateApp() 之前的程序，方便用户直接粘贴截图。
 void restorePreviousApp();
 
+// 显示设置这类普通窗口，把它和本程序切到最前面。这时开始截图，结束后仍然回到这个窗口。
+void showInFront(QWidget *window);
+
+// 普通窗口关闭以后，把前台交还给用户上一个使用的程序。
+void leaveFront();
+
 } // namespace stasis::platform

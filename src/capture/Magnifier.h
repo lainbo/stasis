@@ -58,6 +58,8 @@ private:
     // 色块的位置，颜色由放大镜自己画。
     QWidget *m_swatch = nullptr;
     QLabel *m_color = nullptr;
+    // 按 P 以后坐标从哪里算起。
+    QLabel *m_originHint = nullptr;
 };
 
 } // namespace stasis

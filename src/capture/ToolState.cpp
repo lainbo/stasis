@@ -3,11 +3,11 @@
 #include "annotation/Mosaic.h"
 #include "annotation/NumberAnnotation.h"
 #include "annotation/TextAnnotation.h"
+#include "capture/Shortcuts.h"
 
 #include <QAction>
 #include <QActionGroup>
 #include <QFontDatabase>
-#include <QIcon>
 #include <QSettings>
 
 #include <algorithm>
@@ -111,6 +111,7 @@ int clampDimming(int dimming)
 
 ToolState::ToolState(QObject *parent)
     : QObject(parent)
+    , m_actionGroup(new QActionGroup(this))
 {
     QSettings settings;
     settings.beginGroup(settingsGroup(toolSpec(Tool::Mosaic)));
@@ -119,14 +120,13 @@ ToolState::ToolState(QObject *parent)
     settings.beginGroup(settingsGroup(toolSpec(Tool::Spotlight)));
     m_dimming = clampDimming(settings.value(kDimmingKey, kDefaultDimming).toInt());
 
-    auto *actionGroup = new QActionGroup(this);
-    actionGroup->setExclusionPolicy(QActionGroup::ExclusionPolicy::ExclusiveOptional);
+    m_actionGroup->setExclusionPolicy(QActionGroup::ExclusionPolicy::ExclusiveOptional);
     for (const ToolSpec &spec : toolSpecs()) {
         m_styles[spec.tool] = loadStyle(spec);
 
-        auto *action = new QAction(QIcon(spec.icon), spec.name, this);
+        QAction *action = Shortcuts::shared()->createAction(toolCommand(spec), this);
         action->setCheckable(true);
-        action->setActionGroup(actionGroup);
+        action->setActionGroup(m_actionGroup);
         connect(action, &QAction::toggled, this, [this, tool = spec.tool](bool checked) {
             if (checked)
                 setTool(tool);
@@ -145,6 +145,11 @@ void ToolState::setTool(std::optional<Tool> tool)
     if (tool)
         action(*tool)->setChecked(true);
     emit toolChanged();
+}
+
+void ToolState::setEnabled(bool enabled)
+{
+    m_actionGroup->setEnabled(enabled);
 }
 
 QList<QList<QAction *>> ToolState::toolbarItems() const

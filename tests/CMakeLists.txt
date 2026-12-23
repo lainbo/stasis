@@ -1,7 +1,8 @@
 add_test(NAME lint COMMAND "${CMAKE_SOURCE_DIR}/scripts/lint.py")
 
 find_package(Qt6 REQUIRED COMPONENTS Test)
-qt_add_executable(StasisE2E e2e.cpp)
+# 平台接口由 e2e.cpp 实现，头文件里的信号仍然要由 moc 生成。
+qt_add_executable(StasisE2E e2e.cpp "${CMAKE_SOURCE_DIR}/src/platform/GlobalHotkey.h")
 target_link_libraries(StasisE2E PRIVATE StasisCore Qt6::Test)
 # 头文件里的内联函数可能用的是测试程序编译的那一份，也要记录。
 target_compile_options(StasisE2E PRIVATE ${coverage_options})

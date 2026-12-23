@@ -59,7 +59,7 @@ private:
     ui::NumberField *m_nextNumber = nullptr;
     // 调描边的三级菜单，平时收起。
     OutlineMenu *m_outline = nullptr;
-    // 滑杆调的是笔宽或字号时，写在它左边。
+    // 滑杆调的是画笔粗细或字号时，写在它左边。
     QLabel *m_widthName = nullptr;
     QSlider *m_width = nullptr;
     QLabel *m_widthLabel = nullptr;
@@ -71,7 +71,7 @@ private:
     QWidget *m_blockGroup = nullptr;
     QSlider *m_blockSize = nullptr;
     QLabel *m_blockLabel = nullptr;
-    // 遮罩的名称、滑块和数值，只在选中聚光灯工具时显示。
+    // 暗度的名称、滑块和数值，只在选中聚光灯工具时显示。
     QWidget *m_dimmingGroup = nullptr;
     QSlider *m_dimming = nullptr;
     QLabel *m_dimmingLabel = nullptr;

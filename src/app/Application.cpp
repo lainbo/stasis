@@ -1,42 +1,40 @@
 #include "app/Application.h"
 
 #include "capture/CaptureSession.h"
+#include "capture/GlobalShortcuts.h"
+#include "capture/Shortcuts.h"
 #include "platform/GlobalHotkey.h"
 #include "platform/ScreenCapture.h"
 #include "platform/WindowDetection.h"
 #include "platform/Windowing.h"
+#include "settings/SettingsWindow.h"
 #include "ui/Alerts.h"
+#include "ui/ShortcutField.h"
 
 #include <QAction>
 #include <QApplication>
 #include <QGuiApplication>
 #include <QIcon>
-#include <QMessageBox>
-#include <QPushButton>
 
 namespace stasis {
 
-namespace {
-
-// macOS 上 Qt 的 MetaModifier 对应 Control 键，这里是 ⌃⌥A。
-const QKeySequence kDefaultCaptureShortcut(Qt::MetaModifier | Qt::AltModifier | Qt::Key_A);
-
-} // namespace
-
 Application::Application(QObject *parent)
     : QObject(parent)
-    , m_hotkey(new platform::GlobalHotkey(this))
+    , m_globalShortcuts(new GlobalShortcuts(this))
 {
-    connect(m_hotkey, &platform::GlobalHotkey::activated, this, &Application::startCapture);
-    const bool hotkeyRegistered = m_hotkey->setShortcut(kDefaultCaptureShortcut);
+    const platform::GlobalHotkey *captureHotkey = m_globalShortcuts->hotkey(captureCommand());
+    connect(captureHotkey, &platform::GlobalHotkey::activated, this, &Application::startCapture);
 
-    QAction *captureAction = m_menu.addAction(tr("截图"), this, &Application::startCapture);
+    QAction *captureAction = m_menu.addAction(captureCommand().name, this, &Application::startCapture);
     // 只用来在菜单里显示全局快捷键，按键由 GlobalHotkey 处理。
-    captureAction->setShortcut(m_hotkey->shortcut());
     captureAction->setShortcutContext(Qt::WidgetShortcut);
+    connect(&m_menu, &QMenu::aboutToShow, captureAction,
+            [captureAction, captureHotkey] { captureAction->setShortcut(captureHotkey->shortcut()); });
+    m_menu.addSeparator();
+    m_menu.addAction(tr("设置…"), this, &Application::openSettings);
     // 已经有权限时不显示。
     QAction *elementAccessAction =
-        m_menu.addAction(tr("允许识别窗口里的元素…"), qApp, [] { platform::requestElementAccess(); });
+        m_menu.addAction(tr("允许识别窗口里的按钮和图片…"), qApp, [] { platform::requestElementAccess(); });
     connect(&m_menu, &QMenu::aboutToShow, elementAccessAction,
             [elementAccessAction] { elementAccessAction->setVisible(!platform::hasElementAccess()); });
     m_menu.addSeparator();
@@ -50,14 +48,34 @@ Application::Application(QObject *parent)
     m_trayIcon.setContextMenu(&m_menu);
     m_trayIcon.show();
 
-    if (!hotkeyRegistered) {
-        showWarning(tr("快捷键不可用"),
-                    tr("截图快捷键 %1 已被其他程序占用。可以点菜单栏里的 Stasis 图标开始截图。")
-                        .arg(kDefaultCaptureShortcut.toString(QKeySequence::NativeText)));
+    QStringList problems;
+    for (const Command &command : m_globalShortcuts->registerAll()) {
+        problems.append(
+            tr("“%1”的快捷键 %2").arg(command.name, ui::shortcutText(Shortcuts::shared()->shortcut(command))));
     }
+    if (problems.isEmpty())
+        return;
+    platform::activateApp();
+    if (ui::confirm(tr("快捷键没有生效"),
+                    tr("%1 可能被其他程序占用了，请到设置里换一个。截图也可以从菜单栏里的 Stasis 图标开始。")
+                        .arg(problems.join(tr("、"))),
+                    tr("打开设置")))
+        openSettings();
+    else
+        platform::restorePreviousApp();
 }
 
-Application::~Application() = default;
+Application::~Application()
+{
+    delete m_settings;
+}
+
+void Application::openSettings()
+{
+    if (!m_settings)
+        m_settings = new settings::SettingsWindow(m_globalShortcuts);
+    platform::showInFront(m_settings);
+}
 
 void Application::startCapture()
 {
@@ -88,14 +106,9 @@ void Application::startCapture()
 void Application::showPermissionHelp()
 {
     platform::activateApp();
-    QMessageBox box(QMessageBox::Information, tr("需要录屏权限"), tr("Stasis 需要“录屏与系统录音”权限才能截图。"));
-    box.setInformativeText(tr("点“打开系统设置”，在列表里打开 Stasis 的开关，然后按系统提示退出并重新打开 Stasis。"));
-    QPushButton *openSettings = box.addButton(tr("打开系统设置"), QMessageBox::AcceptRole);
-    box.addButton(tr("取消"), QMessageBox::RejectRole);
-    box.setDefaultButton(openSettings);
-    box.exec();
-
-    if (box.clickedButton() == openSettings)
+    if (ui::confirm(tr("截图需要录屏权限"),
+                    tr("点“打开系统设置”，找到“录屏与系统录音”，打开 Stasis 的开关，再按提示重新打开 Stasis。"),
+                    tr("打开系统设置")))
         platform::requestScreenCaptureAccess();
     else
         platform::restorePreviousApp();

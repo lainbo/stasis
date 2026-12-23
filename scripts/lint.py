@@ -16,7 +16,8 @@ LAYERS = {
     "output": {"ui", "platform"},
     "ocr": set(),
     "capture": {"annotation", "ocr", "output", "ui", "platform"},
-    "app": {"capture", "annotation", "output", "ui", "platform"},
+    "settings": {"capture", "ui", "platform"},
+    "app": {"capture", "settings", "annotation", "output", "ui", "platform"},
 }
 # app 和 capture 直接用 stasis，其他目录用自己的名字。
 PLAIN_NAMESPACE = {"app", "capture"}

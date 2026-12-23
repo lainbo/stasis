@@ -50,15 +50,21 @@ CaptureToolbar::CaptureToolbar(const QList<QList<QAction *>> &items, QWidget *pa
         button->setDefaultAction(item.first());
         if (item.size() > 1)
             addToolMenu(button, item);
+        // 没有显示成按钮的工具，快捷键也能用。
+        addActions(item);
         layout->addWidget(button);
     }
     adjustSize();
 }
 
-void showShortcutInToolTip(QAction *action)
+void showShortcutInToolTip(QAction *action, const QString &detail)
 {
-    action->setToolTip(
-        QStringLiteral("%1  %2").arg(action->text(), action->shortcut().toString(QKeySequence::NativeText)));
+    QString toolTip = action->text();
+    if (const QKeySequence shortcut = action->shortcut(); !shortcut.isEmpty())
+        toolTip += QStringLiteral("  ") + shortcut.toString(QKeySequence::NativeText);
+    if (!detail.isEmpty())
+        toolTip += u'\n' + detail;
+    action->setToolTip(toolTip);
 }
 
 } // namespace stasis

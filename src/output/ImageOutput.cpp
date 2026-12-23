@@ -47,8 +47,9 @@ void saveImageWithDialog(const QImage &image)
 
     QImageWriter writer(path, "png");
     if (!writer.write(image)) {
-        ui::showWarning(tr("无法保存截图"),
-                        tr("保存到 %1 失败：%2").arg(QDir::toNativeSeparators(path), writer.errorString()));
+        ui::showWarning(
+            tr("无法保存截图"),
+            tr("没能写入 %1，可能是没有权限，或者磁盘满了。请换一个文件夹再试。").arg(QDir::toNativeSeparators(path)));
     }
 }
 

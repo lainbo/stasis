@@ -7,18 +7,23 @@
 #include "capture/CaptureOverlay.h"
 #include "capture/CaptureSession.h"
 #include "capture/CaptureToolbar.h"
+#include "capture/GlobalShortcuts.h"
 #include "capture/PinnedImage.h"
 #include "capture/PropertyBar.h"
+#include "capture/Shortcuts.h"
 #include "capture/Tools.h"
 #include "platform/FontNames.h"
+#include "platform/GlobalHotkey.h"
 #include "platform/OutsideClicks.h"
 #include "platform/ScreenCapture.h"
 #include "platform/WindowDetection.h"
 #include "platform/Windowing.h"
+#include "settings/SettingsWindow.h"
 #include "ui/ColorControl.h"
 #include "ui/Colors.h"
 #include "ui/FontBox.h"
 #include "ui/NumberField.h"
+#include "ui/ShortcutField.h"
 
 #include <QAbstractButton>
 #include <QAbstractItemView>
@@ -45,10 +50,12 @@
 #include <QPainter>
 #include <QRandomGenerator>
 #include <QScreen>
+#include <QScrollArea>
 #include <QSet>
 #include <QSettings>
 #include <QSignalSpy>
 #include <QSlider>
+#include <QTabBar>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTextCharFormat>
@@ -82,6 +89,8 @@ bool keyboardReleased = false;
 bool appActivated = false;
 // 有没有关闭其他程序弹出的菜单。
 bool outsideMenusClosed = false;
+// 关闭设置窗口以后，有没有回到用户上一个使用的程序。
+bool frontLeft = false;
 int cursorRefreshes = 0;
 
 // 长截图时正在进行的连续截取。
@@ -168,10 +177,63 @@ struct FakeFinder : platform::ElementFinder {
     std::function<void(QList<QRect>)> done;
 };
 
+// 被其他程序占用、不能再注册的全局快捷键。
+QList<QKeySequence> takenHotkeys;
+// 本程序已经注册的全局快捷键。和 macOS 一样，同一个不能注册两次。
+QList<QKeySequence> registeredHotkeys;
+
 } // namespace
 
 // 测试用的平台实现，只记录调用。
 namespace stasis::platform {
+
+struct GlobalHotkey::Private {
+    QKeySequence shortcut;
+};
+
+GlobalHotkey::GlobalHotkey(QObject *parent)
+    : QObject(parent)
+    , d(std::make_unique<Private>())
+{
+}
+
+GlobalHotkey::~GlobalHotkey()
+{
+    registeredHotkeys.removeOne(d->shortcut);
+}
+
+bool GlobalHotkey::setShortcut(const QKeySequence &shortcut)
+{
+    registeredHotkeys.removeOne(std::exchange(d->shortcut, {}));
+    if (shortcut.isEmpty() || (takenHotkeys + registeredHotkeys).contains(shortcut))
+        return false;
+    d->shortcut = shortcut;
+    registeredHotkeys.append(shortcut);
+    return true;
+}
+
+QKeySequence GlobalHotkey::shortcut() const
+{
+    return d->shortcut;
+}
+
+QKeySequence GlobalHotkey::shortcutOf(const QKeyEvent *event)
+{
+    const int key = event->key() == Qt::Key_Exclam ? int(Qt::Key_1) : event->key();
+    return QKeyCombination(event->modifiers() & ~Qt::KeypadModifier, Qt::Key(key));
+}
+
+void showInFront(QWidget *window)
+{
+    preparedWindows.insert(window);
+    window->show();
+    window->activateWindow();
+}
+
+void leaveFront()
+{
+    frontLeft = true;
+}
 
 void prepareOverlayWindow(QWidget *window)
 {
@@ -718,6 +780,30 @@ private slots:
     void blankTextCopyIsReported();
     void copyAndSave();
     void saveCanBeCanceledOrFail();
+    void shortcutsOpenEveryTool();
+    void shortcutsRunEveryFeature();
+    void shortcutsWaitForSelection();
+    void shortcutsIgnoreHeldMouse();
+    void shortcutsLeaveInputsAlone();
+    void heldShortcutRunsOnce();
+    void shortcutsWorkWhileScrolling();
+    void shortcutsWorkOnlyWhileAnnotatingPin();
+    void shortcutCanBeChanged();
+    void unusableShortcutsAreExplained_data();
+    void unusableShortcutsAreExplained();
+    void shortcutCanBeCleared();
+    void changingShortcutCanBeCanceled();
+    void captureShortcutCanBeChanged();
+    void shiftedDigitIsShownAsDigit();
+    void defaultShortcutsCanBeRestored();
+    void takenDefaultGlobalShortcutIsReported();
+    void changedShortcutsReachOpenPins();
+    void settingsAreGrouped();
+    void switchingTabCancelsChange();
+    void settingsFitOnScreen();
+    void settingsAreReadable_data();
+    void settingsAreReadable();
+    void closingSettingsLeavesFront();
 
 private:
     // 拖动画出来的工具的每种样式，不包括点一下就放在那里的。
@@ -756,7 +842,7 @@ private:
     void chooseNumbering(const QString &text);
     // 重新截图，把每个数字放在指定的位置，返回导出的图片。
     QImage numbersPlacedAt(const QList<std::pair<QString, QPoint>> &numbers);
-    // 点“复制识别到的文字”，返回识别的结果。截图随之结束。
+    // 点“OCR 提取文字”，返回识别的结果。截图随之结束。
     QString recognizedText();
     // 把鼠标移到 widget 的正中，不点击。
     void pointAt(const QWidget *widget) const;
@@ -776,6 +862,31 @@ private:
     QSlider *dimmingSlider() const { return propertyBar()->findChildren<QSlider *>().last(); }
     // 收起打开的工具。
     void closeTool();
+    // 现在打开的工具，没有打开时为空。
+    QString openedTool() const;
+    // 打开设置窗口。
+    void openSettings();
+    // 设置窗口里名字是 name 的功能那一行。
+    QWidget *shortcutRow(const QString &name) const;
+    // 这一行的框里显示的文字。
+    QString shownShortcut(const QString &name) const;
+    // 这一行下面显示的问题，没有时为空。
+    QString shortcutProblem(const QString &name) const;
+    // 点设置窗口里名字是 name 的标签。
+    void openTab(const QString &name) const;
+    // 现在看得到 name 这一行。
+    bool showsShortcut(const QString &name) const { return shortcutRow(name)->isVisible(); }
+    // 打开 name 所在的标签页，点一下它的框，等它开始接收按键。
+    void startChanging(const QString &name) const;
+    // 同上，再按下新的快捷键。
+    void changeShortcut(const QString &name, Qt::Key key, Qt::KeyboardModifiers modifiers = {}) const;
+    // 现在注册着的全局快捷键，没有注册时为空。
+    QKeySequence registeredShortcut(const Command &command) const
+    {
+        return m_globalShortcuts.hotkey(command)->shortcut();
+    }
+    // 点设置窗口里的“全部恢复默认”，在弹出的提示里点 choice。
+    void restoreDefaultShortcuts(const QString &choice);
     ui::NumberField *cornerRadiusInput() const { return propertyBar()->findChild<ui::NumberField *>("cornerRadius"); }
     QImage exported() const { return m_overlay->selectedImage(); }
     // 屏幕上的贴图，按固定的先后排列。
@@ -850,6 +961,8 @@ private:
     CaptureOverlay *m_overlay = nullptr;
     // 正在画标注的窗口：第一块屏幕的截图窗口，或者贴图。
     AnnotationView *m_view = nullptr;
+    GlobalShortcuts m_globalShortcuts;
+    std::unique_ptr<settings::SettingsWindow> m_settings;
 };
 
 void CaptureTest::initTestCase()
@@ -863,14 +976,17 @@ void CaptureTest::initTestCase()
 
 void CaptureTest::init()
 {
+    Shortcuts::shared()->restoreDefaults();
     QSettings().clear();
     previousAppRestored = false;
+    takenHotkeys.clear();
     openWithSelection();
 }
 
 void CaptureTest::cleanup()
 {
     m_session.reset();
+    m_settings.reset();
     qDeleteAll(pins());
     const QStringList unprepared = std::exchange(m_monitor.unprepared, {});
     QVERIFY2(unprepared.isEmpty(),
@@ -1976,9 +2092,9 @@ void CaptureTest::pinAnnotationsCanBeUndone()
     const QImage drawn = copiedPin(pin);
     drag(m_view, m_view->mapFromGlobal(QPoint(250, 200)), m_view->mapFromGlobal(QPoint(350, 220)));
     const QImage moved = copiedPin(pin);
-    clickButton(toolbar(), "退出标注");
+    clickButton(toolbar(), "完成标注");
     choosePinMenu(pin, "水平翻转");
-    choosePinMenu(pin, "右旋 90°");
+    choosePinMenu(pin, "向右旋转 90°");
     const auto turned = [](const QImage &image) {
         return image.flipped(Qt::Horizontal).transformed(QTransform().rotate(90));
     };
@@ -4862,7 +4978,7 @@ QString CaptureTest::recognizedText()
 {
     QGuiApplication::clipboard()->clear();
     QSignalSpy finished(m_session.get(), &CaptureSession::finished);
-    clickButton(toolbar(), "复制识别到的文字");
+    clickButton(toolbar(), "OCR 提取文字");
     // 没有识别到时会弹出警告，关掉它才能继续。
     QTimer closeWarning;
     connect(&closeWarning, &QTimer::timeout, this, [] {
@@ -5946,9 +6062,11 @@ void CaptureTest::coordinatesCanBeRelative()
     openOnSecond();
     // 默认从主屏幕的左上角算起，按 P 后从鼠标所在屏幕的左上角算起。
     QCOMPARE(magnifierText("coordinates"), "(1660, 40)");
+    QCOMPARE(magnifierText("originHint"), "P: 坐标改从当前屏幕算起");
     // 接收按键的可能是另一块屏幕的窗口。
     QTest::keyClick(secondOverlay(), Qt::Key_P);
     QCOMPARE(magnifierText("coordinates"), "(60, 40)");
+    QCOMPARE(magnifierText("originHint"), "P: 坐标改从主屏幕算起");
     // 下次截图沿用。
     openOnSecond();
     QCOMPARE(magnifierText("coordinates"), "(60, 40)");
@@ -6954,7 +7072,7 @@ void CaptureTest::choosePinMenu(PinnedImage *pin, const QString &text) const
 QImage CaptureTest::copiedPin(PinnedImage *pin) const
 {
     QGuiApplication::clipboard()->clear();
-    choosePinMenu(pin, "复制图像");
+    choosePinMenu(pin, "复制图片");
     return QGuiApplication::clipboard()->image();
 }
 
@@ -7220,7 +7338,7 @@ void CaptureTest::annotatingCanBeLeftFromMenu()
     const QImage blank = copiedPin(pin);
     annotatePin(pin);
     clickAndType({250, 200}, "文字");
-    choosePinMenu(pin, "退出标注");
+    choosePinMenu(pin, "完成标注");
     QVERIFY(!toolbar()->isVisible());
     QCOMPARE(pin->geometry(), kSelection);
     QVERIFY(copiedPin(pin) != blank);
@@ -7247,7 +7365,7 @@ void CaptureTest::pinMenuCopiesAndSaves()
         dialog->selectFile(path);
         QMetaObject::invokeMethod(dialog, "accept");
     });
-    choosePinMenu(pin, "保存图像…");
+    choosePinMenu(pin, "保存图片…");
     QVERIFY(QTest::qWaitFor([&] { return previousAppRestored; }));
     QImage saved = QImage(path).convertToFormat(image.format());
     saved.setDevicePixelRatio(kScale);
@@ -7288,18 +7406,18 @@ void CaptureTest::pinCanBeFlippedAndRotated()
 
     // 绕中心旋转，宽和高互换。
     const QRect turned(349, 151, 101, 200);
-    choosePinMenu(pin, "左旋 90°");
+    choosePinMenu(pin, "向左旋转 90°");
     QCOMPARE(pin->geometry(), turned);
     QVERIFY(matches([&](int x, int y) { return QPoint(right - y, x); }));
-    choosePinMenu(pin, "右旋 90°");
+    choosePinMenu(pin, "向右旋转 90°");
     QCOMPARE(pin->geometry(), selection);
     QCOMPARE(copiedPin(pin), image);
-    choosePinMenu(pin, "右旋 90°");
+    choosePinMenu(pin, "向右旋转 90°");
     QCOMPARE(pin->geometry(), turned);
     QVERIFY(matches([&](int x, int y) { return QPoint(y, bottom - x); }));
     // 一直往一个方向转，转满一圈后回到原样。
     for (int i = 0; i < 3; ++i)
-        choosePinMenu(pin, "右旋 90°");
+        choosePinMenu(pin, "向右旋转 90°");
     QCOMPARE(pin->geometry(), selection);
     QCOMPARE(copiedPin(pin), image);
 }
@@ -7310,6 +7428,7 @@ void CaptureTest::doubleClickClosesPin()
     PinnedImage *second = pinSelection(plainFrame(), QRect(10, 10, 80, 60));
     // 双击右键、中键不关闭。
     QTest::mouseDClick(first, Qt::RightButton, {}, {200, 100});
+    QTest::mouseRelease(first, Qt::RightButton, {}, {200, 100});
     QVERIFY(first->isVisible());
     QTest::mouseClick(first, Qt::LeftButton, {}, {200, 100});
     QVERIFY(first->isVisible());
@@ -7349,7 +7468,7 @@ void CaptureTest::pinCanBeAnnotated()
     QVERIFY2(repaintsEverythingChangedBy(annotate), "有残影");
 
     keyboardReleased = false;
-    clickButton(toolbar(), "退出标注");
+    clickButton(toolbar(), "完成标注");
     QVERIFY(!toolbar()->isVisible());
     QVERIFY(keyboardReleased);
     QCOMPARE(pin->geometry(), kSelection);
@@ -7396,7 +7515,7 @@ void CaptureTest::pinAnnotationsCanBeEditedAgain()
     // 写了一半的文字，完成时保留下来。
     annotatePin(pin);
     clickAndType({250, 200}, "文字");
-    clickButton(toolbar(), "退出标注");
+    clickButton(toolbar(), "完成标注");
     QVERIFY(copiedPin(pin) != blank);
 }
 
@@ -7509,7 +7628,7 @@ void CaptureTest::pinAnnotationsFollowTransforms()
     QVERIFY(openTool(spec));
     variantButtons()[variant]->click();
     draw(spec, from, to);
-    clickButton(toolbar(), "退出标注");
+    clickButton(toolbar(), "完成标注");
 
     // 每一步之后，标注上的那一点换算到贴图里的新位置。
     QPointF point = onItem - kSelection.topLeft();
@@ -7529,7 +7648,7 @@ void CaptureTest::pinAnnotationsFollowTransforms()
             drag(m_view, m_view->mapFromGlobal(start), m_view->mapFromGlobal(start + offset));
             QVERIFY(copiedPin(pin) != before);
         }
-        clickButton(toolbar(), "退出标注");
+        clickButton(toolbar(), "完成标注");
         QVERIFY(same(copiedPin(pin), expected));
     };
     QImage image = copiedPin(pin);
@@ -7537,7 +7656,7 @@ void CaptureTest::pinAnnotationsFollowTransforms()
     image = image.flipped(Qt::Horizontal);
     point.setX(pin->width() - point.x());
     check(image);
-    choosePinMenu(pin, "右旋 90°");
+    choosePinMenu(pin, "向右旋转 90°");
     image = image.transformed(QTransform().rotate(90));
     point = QPointF(pin->width() - point.y(), point.x());
     check(image);
@@ -7579,10 +7698,10 @@ void CaptureTest::brushedMosaicFollowsTransforms()
     QVERIFY(openTool(toolSpec(Tool::Mosaic)));
     variantButtons().last()->click();
     draw(toolSpec(Tool::Mosaic), {200, 200}, {420, 260});
-    clickButton(toolbar(), "退出标注");
+    clickButton(toolbar(), "完成标注");
     const QImage image = copiedPin(pin);
-    choosePinMenu(pin, "左旋 90°");
-    choosePinMenu(pin, "左旋 90°");
+    choosePinMenu(pin, "向左旋转 90°");
+    choosePinMenu(pin, "向左旋转 90°");
     const QImage turned = copiedPin(pin);
     // 只有笔迹的边缘差一个像素。
     QVERIFY(changedPixels(turned, image.transformed(QTransform().rotate(180))).size() < 2000);
@@ -7595,9 +7714,9 @@ void CaptureTest::turnedTextCanBeEdited()
     annotatePin(pin);
     clickAndType({200, 200}, "甲乙丙丁");
     const QRect box = onScreen(textEditor()).translated(-kSelection.topLeft());
-    clickButton(toolbar(), "退出标注");
+    clickButton(toolbar(), "完成标注");
     const QImage before = copiedPin(pin);
-    choosePinMenu(pin, "右旋 90°");
+    choosePinMenu(pin, "向右旋转 90°");
     choosePinMenu(pin, "水平翻转");
 
     // 输入框正好盖住转过以后的文字。
@@ -7635,7 +7754,7 @@ void CaptureTest::turnedTextCanBeEdited()
     // 换成同样的字，结果和直接翻转一样。
     typeText("甲乙丙丁");
     QTest::keyClick(textEditor(), Qt::Key_Escape);
-    clickButton(toolbar(), "退出标注");
+    clickButton(toolbar(), "完成标注");
     QVERIFY(looksSame(copiedPin(pin), before.transformed(QTransform().rotate(90)).flipped(Qt::Horizontal)));
 }
 
@@ -7727,7 +7846,7 @@ void CaptureTest::pinCanBeAdjustedWhileAnnotating()
     annotatePin(pin);
     clickAndType({260, 180}, "文");
     const QRect before = onScreen(textEditor()).translated(-240, -160);
-    choosePinMenu(pin, "右旋 90°");
+    choosePinMenu(pin, "向右旋转 90°");
     QVERIFY(textEditor());
     const QRect turned(200 - before.y() - before.height(), before.x(), before.height(), before.width());
     QCOMPARE(onScreen(textEditor()), turned.translated(340, 60));
@@ -7785,7 +7904,7 @@ void CaptureTest::textCanBeCopied()
     drag(m_overlay, {110, 280}, {300, 310});
     QGuiApplication::clipboard()->clear();
     QSignalSpy finished(m_session.get(), &CaptureSession::finished);
-    clickButton(toolbar(), "复制识别到的文字");
+    clickButton(toolbar(), "OCR 提取文字");
     // 识别需要时间，不让用户等：截图界面马上消失，前台交还给原来的程序。
     QVERIFY(!m_overlay->isVisible());
     QVERIFY(previousAppRestored);
@@ -7828,7 +7947,7 @@ void CaptureTest::textAtEdgesCanBeCopied()
         if (QWidget *warning = QApplication::activeModalWidget())
             warning->close();
     });
-    clickButton(toolbar(), "复制识别到的文字");
+    clickButton(toolbar(), "OCR 提取文字");
     QVERIFY(finished.wait());
     QCOMPARE(QGuiApplication::clipboard()->text(), "7");
 }
@@ -7852,7 +7971,7 @@ void CaptureTest::longCaptureTextCanBeCopied()
     page.scrollTo({0, 3000});
     QGuiApplication::clipboard()->clear();
     QSignalSpy finished(m_session.get(), &CaptureSession::finished);
-    clickButton(scrollToolbar(), "复制识别到的文字");
+    clickButton(scrollToolbar(), "OCR 提取文字");
     QVERIFY(!scrollToolbar());
     QVERIFY(!FakeStream::current);
     QVERIFY(finished.wait(20000));
@@ -7863,7 +7982,7 @@ void CaptureTest::blankTextCopyIsReported()
 {
     QGuiApplication::clipboard()->setText("原来的内容");
     QSignalSpy finished(m_session.get(), &CaptureSession::finished);
-    clickButton(toolbar(), "复制识别到的文字");
+    clickButton(toolbar(), "OCR 提取文字");
     appActivated = false;
     previousAppRestored = false;
     const auto warning = [] { return qobject_cast<QMessageBox *>(QApplication::activeModalWidget()); };
@@ -7943,6 +8062,639 @@ void CaptureTest::saveWith(const std::function<void(QFileDialog *)> &finish)
     // 保存对话框会一直等到用户操作，所以先安排好怎样结束它。
     QTimer::singleShot(0, this, [&] { finish(qobject_cast<QFileDialog *>(QApplication::activeModalWidget())); });
     QTest::keySequence(scrollToolbar() ? static_cast<QWidget *>(scrollToolbar()) : m_overlay, QKeySequence::Save);
+}
+
+QString CaptureTest::openedTool() const
+{
+    if (!propertyBar()->isVisible())
+        return {};
+    for (const QToolButton *button : toolbar()->findChildren<QToolButton *>()) {
+        if (button->isChecked())
+            return button->defaultAction()->text();
+    }
+    return {};
+}
+
+void CaptureTest::shortcutsOpenEveryTool()
+{
+    // 数字键从 1 开始，按工具栏里的顺序。
+    const QStringList names{"箭头", "直线", "矩形", "圆形", "聚光灯", "文字", "序号", "荧光笔", "马赛克"};
+    QCOMPARE(names.size(), toolSpecs().size());
+    for (int i = 0; i < names.size(); ++i) {
+        const auto key = Qt::Key(Qt::Key_1 + i);
+        QTest::keyClick(m_overlay, key);
+        QCOMPARE(openedTool(), names[i]);
+        // 从按钮上能看到快捷键。
+        for (const QToolButton *button : toolbar()->findChildren<QToolButton *>()) {
+            if (button->isChecked())
+                QCOMPARE(button->toolTip(), names[i] + "  " + QString::number(i + 1));
+        }
+    }
+    // 再按一次收起，和点按钮一样。小键盘上的数字也可以用。
+    QTest::keyClick(m_overlay, Qt::Key_9, Qt::KeypadModifier);
+    QCOMPARE(openedTool(), "");
+    QTest::keyClick(m_overlay, Qt::Key_1);
+    drag(m_overlay, {200, 150}, {300, 250});
+    QVERIFY(canUndo());
+}
+
+void CaptureTest::shortcutsRunEveryFeature()
+{
+    QTest::keyClick(m_overlay, Qt::Key_L);
+    QVERIFY(scrollToolbar());
+    QVERIFY(QTest::qWaitForWindowActive(scrollToolbar()));
+    QTest::keyClick(scrollToolbar(), Qt::Key_L);
+    QVERIFY(!scrollToolbar());
+
+    openWithSelection();
+    QTest::keyClick(m_overlay, Qt::Key_F);
+    QCOMPARE(pins().size(), 1);
+
+    openWithSelection(textFrame({{{120, 120}, "OCR 提取文字"}}));
+    QGuiApplication::clipboard()->clear();
+    QSignalSpy extracted(m_session.get(), &CaptureSession::finished);
+    QTest::keyClick(m_overlay, Qt::Key_O);
+    QVERIFY(extracted.wait());
+    QCOMPARE(QGuiApplication::clipboard()->text(), "OCR 提取文字");
+
+    openWithSelection();
+    const QImage image = exported();
+    QTest::keyClick(m_overlay, Qt::Key_C, Qt::ControlModifier);
+    QCOMPARE(QGuiApplication::clipboard()->image(), image);
+}
+
+void CaptureTest::shortcutsWaitForSelection()
+{
+    Shortcuts::shared()->setShortcut(pinCommand(), Qt::Key_C);
+    open({plainFrame()});
+    hover(m_overlay, {300, 200});
+    QSignalSpy finished(m_session.get(), &CaptureSession::finished);
+    for (const Qt::Key key : {Qt::Key_1, Qt::Key_L, Qt::Key_O})
+        QTest::keyClick(m_overlay, key);
+    QVERIFY(!scrollToolbar());
+    QCOMPARE(finished.count(), 0);
+    // 还没有选区时，放大镜的按键仍然有效，即使同一个键在选好区域后有别的用处。
+    QGuiApplication::clipboard()->clear();
+    QTest::keyClick(m_overlay, Qt::Key_C);
+    QCOMPARE(QGuiApplication::clipboard()->text(), "#ffffff");
+    QCOMPARE(pins().size(), 0);
+
+    openWithSelection();
+    QCOMPARE(openedTool(), "");
+    QTest::keyClick(m_overlay, Qt::Key_C);
+    QCOMPARE(pins().size(), 1);
+
+    // 放弃选区以后也不再有效。
+    openWithSelection();
+    QTest::mouseClick(m_overlay, Qt::RightButton, {}, {300, 200});
+    QVERIFY(!m_overlay->hasSelection());
+    QTest::keyClick(m_overlay, Qt::Key_L);
+    QVERIFY(!scrollToolbar());
+}
+
+void CaptureTest::shortcutsIgnoreHeldMouse()
+{
+    // 按住鼠标时，按键只用来移动鼠标和取色。
+    Shortcuts::shared()->setShortcut(pinCommand(), Qt::Key_C);
+    QVERIFY(openTool(toolSpec(Tool::Arrow)));
+    pressMouse(m_overlay, {200, 150});
+    tapKey(m_overlay, Qt::Key_S, 50);
+    for (const Qt::Key key : {Qt::Key_3, Qt::Key_L, Qt::Key_C, Qt::Key_F5})
+        tapKey(m_overlay, key);
+    QCOMPARE(openedTool(), "箭头");
+    QVERIFY(!scrollToolbar());
+    QCOMPARE(pins().size(), 0);
+    releaseMouse(m_overlay);
+    QVERIFY(canUndo());
+    closeTool();
+
+    // 带 ⌘ 的也一样。
+    Shortcuts::shared()->setShortcut(longCaptureCommand(), Qt::ControlModifier | Qt::Key_L);
+    pressMouse(m_overlay, {300, 200});
+    tapKey(m_overlay, Qt::Key_L, 1, Qt::ControlModifier);
+    QVERIFY(!scrollToolbar());
+    releaseMouse(m_overlay);
+    QTest::keyClick(m_overlay, Qt::Key_L, Qt::ControlModifier);
+    QVERIFY(scrollToolbar());
+
+    // 松开鼠标之前按 ⌘C，照常复制。
+    openWithSelection();
+    pressMouse(m_overlay, {300, 200});
+    QSignalSpy finished(m_session.get(), &CaptureSession::finished);
+    tapKey(m_overlay, Qt::Key_C, 1, Qt::ControlModifier);
+    QCOMPARE(finished.count(), 1);
+    openWithSelection();
+
+    // 拖动选区的角时，C 复制颜色。
+    QGuiApplication::clipboard()->clear();
+    pressMouse(m_overlay, kSelection.topLeft());
+    QVERIFY(magnifier(m_overlay));
+    tapKey(m_overlay, Qt::Key_C);
+    QVERIFY(QGuiApplication::clipboard()->text().startsWith('#'));
+    QCOMPARE(pins().size(), 0);
+    releaseMouse(m_overlay);
+}
+
+void CaptureTest::shortcutsLeaveInputsAlone()
+{
+    clickAndType({200, 200}, "字");
+    typeKeys("l1fo");
+    QCOMPARE(textEditor()->toPlainText(), "字l1fo");
+    QTest::keyClick(textEditor(), Qt::Key_Escape);
+    QVERIFY(openTool(toolSpec(Tool::Number)));
+    typeNextNumber("23");
+    QCOMPARE(nextNumberInput()->text(), "23");
+    QCOMPARE(openedTool(), "序号");
+}
+
+void CaptureTest::heldShortcutRunsOnce()
+{
+    QTest::simulateEvent(m_overlay, true, Qt::Key_1, Qt::NoModifier, "1", false);
+    for (int i = 0; i < 3; ++i)
+        QTest::simulateEvent(m_overlay, true, Qt::Key_1, Qt::NoModifier, "1", true);
+    QCOMPARE(openedTool(), "箭头");
+}
+
+void CaptureTest::shortcutsWorkWhileScrolling()
+{
+    // 收在下拉菜单里的工具也一样。
+    for (const auto &[key, name] : {std::pair(Qt::Key_3, "矩形"), std::pair(Qt::Key_2, "直线")}) {
+        startLongCapture(ScrollingPage());
+        QTest::keyClick(scrollToolbar(), key);
+        QVERIFY(!scrollToolbar());
+        QCOMPARE(openedTool(), name);
+    }
+}
+
+void CaptureTest::shortcutsWorkOnlyWhileAnnotatingPin()
+{
+    PinnedImage *pin = pinSelection(plainFrame(), QRect(300, 200, 200, 100));
+    m_view = pin;
+    // 拖动贴图时按键也由它接收。
+    pressMouse(pin, {100, 50});
+    QVERIFY(QTest::qWaitForWindowActive(pin));
+    releaseMouse(pin);
+    for (const Qt::Key key : {Qt::Key_1, Qt::Key_Escape})
+        QTest::keyClick(pin, key);
+    QCOMPARE(openedTool(), "");
+    QVERIFY(pin->isVisible());
+
+    annotatePin(pin);
+    QTest::keyClick(pin, Qt::Key_1);
+    QCOMPARE(openedTool(), "箭头");
+    QTest::keyClick(pin, Qt::Key_Return);
+    QVERIFY(!toolbar()->isVisible());
+    QTest::keyClick(pin, Qt::Key_1);
+    QVERIFY(!propertyBar()->isVisible());
+}
+
+void CaptureTest::openSettings()
+{
+    m_session.reset();
+    m_globalShortcuts.registerAll();
+    m_settings = std::make_unique<settings::SettingsWindow>(&m_globalShortcuts);
+    m_settings->setAttribute(Qt::WA_DeleteOnClose, false);
+    platform::showInFront(m_settings.get());
+    QVERIFY(QTest::qWaitForWindowActive(m_settings.get()));
+}
+
+QWidget *CaptureTest::shortcutRow(const QString &name) const
+{
+    for (const QLabel *label : m_settings->findChildren<QLabel *>()) {
+        if (label->text() == name && label->parentWidget()->findChild<ui::ShortcutField *>())
+            return label->parentWidget();
+    }
+    return nullptr;
+}
+
+QString CaptureTest::shownShortcut(const QString &name) const
+{
+    return shortcutRow(name)->findChild<ui::ShortcutField *>()->text();
+}
+
+QString CaptureTest::shortcutProblem(const QString &name) const
+{
+    const auto *problem = shortcutRow(name)->findChild<QLabel *>("problem");
+    return problem->isVisible() ? problem->text() : QString();
+}
+
+void CaptureTest::openTab(const QString &name) const
+{
+    auto *tabs = m_settings->findChild<QTabBar *>();
+    for (int i = 0; i < tabs->count(); ++i) {
+        if (tabs->tabText(i) == name)
+            QTest::mouseClick(tabs, Qt::LeftButton, {}, tabs->tabRect(i).center());
+    }
+    QCOMPARE(tabs->tabText(tabs->currentIndex()), name);
+}
+
+void CaptureTest::startChanging(const QString &name) const
+{
+    if (!showsShortcut(name))
+        openTab(std::ranges::any_of(toolSpecs(), [&](const ToolSpec &spec) { return spec.name == name; }) ? "标注"
+                                                                                                          : "截图");
+    auto *field = shortcutRow(name)->findChild<ui::ShortcutField *>();
+    QTest::mouseClick(field, Qt::LeftButton);
+    QCOMPARE(field->text(), "按下新的快捷键");
+}
+
+void CaptureTest::changeShortcut(const QString &name, Qt::Key key, Qt::KeyboardModifiers modifiers) const
+{
+    startChanging(name);
+    QTest::keyClick(m_settings->windowHandle(), key, modifiers);
+}
+
+void CaptureTest::shortcutCanBeChanged()
+{
+    openSettings();
+    // 列出工具栏里的全部工具，显示现在的快捷键。
+    for (const ToolSpec &spec : toolSpecs())
+        QCOMPARE(shownShortcut(spec.name), spec.defaultShortcut.toString(QKeySequence::NativeText));
+    QCOMPARE(shownShortcut("长截图"), "L");
+    QCOMPARE(shownShortcut("保存"), "⌘ S");
+
+    changeShortcut("箭头", Qt::Key_J);
+    QCOMPARE(shownShortcut("箭头"), "J");
+    changeShortcut("长截图", Qt::Key_L, Qt::ControlModifier | Qt::ShiftModifier);
+    QCOMPARE(shownShortcut("长截图"), "⇧ ⌘ L");
+    changeShortcut("复制", Qt::Key_Y);
+    QCOMPARE(shortcutProblem("复制"), "");
+
+    // 重新打开设置，仍然是改过的。
+    openSettings();
+    QCOMPARE(shownShortcut("箭头"), "J");
+    openWithSelection();
+    QTest::keyClick(m_overlay, Qt::Key_1);
+    QTest::keyClick(m_overlay, Qt::Key_L);
+    QCOMPARE(openedTool(), "");
+    QVERIFY(!scrollToolbar());
+    QTest::keyClick(m_overlay, Qt::Key_J);
+    QCOMPARE(openedTool(), "箭头");
+    QTest::keyClick(m_overlay, Qt::Key_L, Qt::ControlModifier | Qt::ShiftModifier);
+    QVERIFY(scrollToolbar());
+
+    // 原来的 ⌘C 不再复制截图，固定的回车仍然可以。
+    for (const auto &[key, modifiers, copies] :
+         {std::tuple(Qt::Key_C, Qt::ControlModifier, false), std::tuple(Qt::Key_Y, Qt::NoModifier, true),
+          std::tuple(Qt::Key_Return, Qt::NoModifier, true)}) {
+        openWithSelection();
+        QSignalSpy finished(m_session.get(), &CaptureSession::finished);
+        QTest::keyClick(m_overlay, key, modifiers);
+        QCOMPARE(finished.count(), copies ? 1 : 0);
+    }
+}
+
+void CaptureTest::unusableShortcutsAreExplained_data()
+{
+    QTest::addColumn<QString>("name");
+    QTest::addColumn<Qt::Key>("key");
+    QTest::addColumn<Qt::KeyboardModifiers>("modifiers");
+    QTest::addColumn<QString>("problem");
+    const auto add = [](const char *row, const char *name, Qt::Key key, Qt::KeyboardModifiers modifiers,
+                        const char *problem) { QTest::newRow(row) << name << key << modifiers << problem; };
+    add("别的功能", "箭头", Qt::Key_L, {}, "L 已用于“长截图”，请换一个");
+    add("开始截图", "箭头", Qt::Key_A, Qt::MetaModifier | Qt::AltModifier, "⌃ ⌥ A 已用于“截图”，请换一个");
+    add("移动鼠标", "箭头", Qt::Key_W, {}, "W 已用于“移动鼠标”，请换一个");
+    add("移动鼠标，方向键", "箭头", Qt::Key_Up, Qt::KeypadModifier, "↑ 已用于“移动鼠标”，请换一个");
+    add("移动鼠标，按住 Shift", "箭头", Qt::Key_D, Qt::ShiftModifier, "⇧ D 已用于“移动鼠标”，请换一个");
+    add("回车", "箭头", Qt::Key_Return, {}, "↵ 已用于“复制”，请换一个");
+    add("删除", "箭头", Qt::Key_Backspace, {}, "⌫ 已用于“删除标注”，请换一个");
+    add("撤销", "箭头", Qt::Key_Z, Qt::ControlModifier, "⌘ Z 已用于“撤销”，请换一个");
+    add("重做", "箭头", Qt::Key_Z, Qt::ControlModifier | Qt::ShiftModifier, "⇧ ⌘ Z 已用于“重做”，请换一个");
+    // 单独一个字母会让用户在别的程序里打不出这个字母。
+    add("截图只有字母", "截图", Qt::Key_X, {}, "要加上 ⌘、⌃ 或 ⌥，否则会影响打字");
+    add("截图只加 Shift", "截图", Qt::Key_X, Qt::ShiftModifier, "要加上 ⌘、⌃ 或 ⌥，否则会影响打字");
+    add("截图被占用", "截图", Qt::Key_X, Qt::ControlModifier, "⌘ X 不能用，可能被其他程序占用了，请换一个");
+}
+
+void CaptureTest::unusableShortcutsAreExplained()
+{
+    QFETCH(QString, name);
+    QFETCH(Qt::Key, key);
+    QFETCH(Qt::KeyboardModifiers, modifiers);
+    QFETCH(QString, problem);
+    takenHotkeys = {Qt::ControlModifier | Qt::Key_X};
+    openSettings();
+    const QString before = shownShortcut(name);
+    changeShortcut(name, key, modifiers);
+    QCOMPARE(shortcutProblem(name), problem);
+    // 接着按别的键就行，不用再点一次。
+    QCOMPARE(shownShortcut(name), "按下新的快捷键");
+    QTest::keyClick(m_settings->windowHandle(), Qt::Key_J, Qt::ControlModifier);
+    QCOMPARE(shortcutProblem(name), "");
+    QCOMPARE(shownShortcut(name), "⌘ J");
+    QVERIFY(before != "⌘ J");
+}
+
+void CaptureTest::shortcutCanBeCleared()
+{
+    openSettings();
+    auto *clear = shortcutRow("长截图")->findChild<QAbstractButton *>("clear");
+    QVERIFY(!clear->isVisible());
+    startChanging("长截图");
+    QVERIFY(clear->isVisible());
+    QTest::mouseClick(clear, Qt::LeftButton);
+    QCOMPARE(shownShortcut("长截图"), "未设置");
+    QVERIFY(!clear->isVisible());
+    // 已经没有快捷键，不用再清除。
+    startChanging("长截图");
+    QVERIFY(!clear->isVisible());
+
+    // 空出来的键可以给别的功能用。
+    changeShortcut("箭头", Qt::Key_L);
+    QCOMPARE(shownShortcut("箭头"), "L");
+    openWithSelection();
+    QTest::keyClick(m_overlay, Qt::Key_L);
+    QCOMPARE(openedTool(), "箭头");
+    for (const QToolButton *button : toolbar()->findChildren<QToolButton *>()) {
+        if (button->defaultAction()->text() == "长截图")
+            QVERIFY(button->toolTip().startsWith("长截图\n"));
+    }
+
+    // 截图的快捷键也可以清除，之后从菜单栏图标开始截图。
+    openSettings();
+    startChanging("截图");
+    QTest::mouseClick(shortcutRow("截图")->findChild<QAbstractButton *>("clear"), Qt::LeftButton);
+    QCOMPARE(shownShortcut("截图"), "未设置");
+    QCOMPARE(registeredShortcut(captureCommand()), QKeySequence());
+}
+
+void CaptureTest::changingShortcutCanBeCanceled()
+{
+    openSettings();
+    const auto isUnchanged = [this] {
+        return shownShortcut("长截图") == "L" && shortcutProblem("长截图").isEmpty()
+            && registeredShortcut(captureCommand()) == captureCommand().defaultShortcut;
+    };
+    QVERIFY(isUnchanged());
+    // 按 Esc，点空白处，点另一个框，关闭窗口。
+    changeShortcut("长截图", Qt::Key_1);
+    QVERIFY(!shortcutProblem("长截图").isEmpty());
+    QTest::keyClick(m_settings->windowHandle(), Qt::Key_Escape);
+    QVERIFY(isUnchanged());
+    QVERIFY(m_settings->isVisible());
+
+    startChanging("长截图");
+    QTest::mouseClick(m_settings.get(), Qt::LeftButton, {}, {5, 5});
+    QVERIFY(isUnchanged());
+
+    startChanging("长截图");
+    startChanging("保存");
+    QCOMPARE(shownShortcut("长截图"), "L");
+    QTest::keyClick(m_settings->windowHandle(), Qt::Key_Escape);
+    QCOMPARE(shownShortcut("保存"), "⌘ S");
+
+    // 只按住修饰键时继续等。
+    startChanging("长截图");
+    QTest::keyClick(m_settings->windowHandle(), Qt::Key_Shift);
+    QTest::keyClick(m_settings->windowHandle(), Qt::Key_Control);
+    QCOMPARE(shownShortcut("长截图"), "按下新的快捷键");
+    // 用键盘也能开始换，这时按 ⌘W 不会关闭窗口。
+    QTest::keyClick(m_settings->windowHandle(), Qt::Key_Escape);
+    QTest::keyClick(m_settings->windowHandle(), Qt::Key_Space);
+    QCOMPARE(shownShortcut("长截图"), "按下新的快捷键");
+    QTest::keyClick(m_settings->windowHandle(), Qt::Key_W, Qt::ControlModifier);
+    QVERIFY(m_settings->isVisible());
+    QCOMPARE(shownShortcut("长截图"), "⌘ W");
+    startChanging("长截图");
+    QTest::keyClick(m_settings->windowHandle(), Qt::Key_L);
+    // 按原来的键等于没有改。
+    startChanging("长截图");
+    QTest::keyClick(m_settings->windowHandle(), Qt::Key_L);
+    QVERIFY(isUnchanged());
+
+    startChanging("长截图");
+    m_settings->close();
+    QCOMPARE(registeredShortcut(captureCommand()), captureCommand().defaultShortcut);
+}
+
+void CaptureTest::captureShortcutCanBeChanged()
+{
+    openSettings();
+    QCOMPARE(shownShortcut("截图"), "⌃ ⌥ A");
+    startChanging("截图");
+    // 等用户按键时先停用，否则按下现在的快捷键会开始截图，也录不到。
+    QCOMPARE(registeredShortcut(captureCommand()), QKeySequence());
+    QTest::keyClick(m_settings->windowHandle(), Qt::Key_4, Qt::ControlModifier | Qt::AltModifier);
+    QCOMPARE(shownShortcut("截图"), "⌥ ⌘ 4");
+    QCOMPARE(registeredShortcut(captureCommand()), QKeySequence(Qt::ControlModifier | Qt::AltModifier | Qt::Key_4));
+    // F1 这样的键不会打出文字，可以单独用。
+    changeShortcut("截图", Qt::Key_F1);
+    QCOMPARE(shownShortcut("截图"), "F1");
+    QCOMPARE(registeredShortcut(captureCommand()), QKeySequence(Qt::Key_F1));
+    // 改别的功能时也停用，之后恢复成新的。
+    startChanging("箭头");
+    QCOMPARE(registeredShortcut(captureCommand()), QKeySequence());
+    QTest::keyClick(m_settings->windowHandle(), Qt::Key_J);
+    QCOMPARE(registeredShortcut(captureCommand()), QKeySequence(Qt::Key_F1));
+    QCOMPARE(Shortcuts::shared()->shortcut(captureCommand()), QKeySequence(Qt::Key_F1));
+}
+
+void CaptureTest::shiftedDigitIsShownAsDigit()
+{
+    openSettings();
+    // 按住 Shift 再按 1，系统报告的是“!”。
+    changeShortcut("箭头", Qt::Key_Exclam, Qt::ShiftModifier);
+    QCOMPARE(shownShortcut("箭头"), "⇧ 1");
+}
+
+void CaptureTest::restoreDefaultShortcuts(const QString &choice)
+{
+    QTimer::singleShot(0, this, [&] {
+        auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
+        for (QAbstractButton *button : box->buttons()) {
+            if (button->text() == choice)
+                button->click();
+        }
+    });
+    QTest::mouseClick(m_settings->findChild<QAbstractButton *>("restoreDefaults"), Qt::LeftButton);
+}
+
+void CaptureTest::defaultShortcutsCanBeRestored()
+{
+    openSettings();
+    const auto *button = m_settings->findChild<QAbstractButton *>("restoreDefaults");
+    // 没有改过时不能点。
+    QVERIFY(!button->isEnabled());
+    changeShortcut("箭头", Qt::Key_J);
+    QVERIFY(button->isEnabled());
+    // 改回原来的，等于没有改过。
+    changeShortcut("箭头", Qt::Key_1);
+    QVERIFY(!button->isEnabled());
+
+    changeShortcut("箭头", Qt::Key_J);
+    changeShortcut("截图", Qt::Key_F1);
+    restoreDefaultShortcuts("取消");
+    QCOMPARE(shownShortcut("箭头"), "J");
+    restoreDefaultShortcuts("恢复默认");
+    QCOMPARE(shownShortcut("箭头"), "1");
+    QCOMPARE(shownShortcut("截图"), "⌃ ⌥ A");
+    QCOMPARE(registeredShortcut(captureCommand()), captureCommand().defaultShortcut);
+    QVERIFY(!button->isEnabled());
+}
+
+void CaptureTest::takenDefaultGlobalShortcutIsReported()
+{
+    openSettings();
+    changeShortcut("截图", Qt::Key_F1);
+    changeShortcut("箭头", Qt::Key_J);
+    takenHotkeys = {captureCommand().defaultShortcut};
+    restoreDefaultShortcuts("恢复默认");
+    QCOMPARE(shownShortcut("箭头"), "1");
+    // 刚才在“标注”里，切回来才看得到原因。
+    QCOMPARE(shownShortcut("截图"), "⌃ ⌥ A");
+    QCOMPARE(shortcutProblem("截图"), "⌃ ⌥ A 不能用，可能被其他程序占用了，请换一个");
+    QCOMPARE(registeredShortcut(captureCommand()), QKeySequence());
+    changeShortcut("截图", Qt::Key_F1);
+    QCOMPARE(shortcutProblem("截图"), "");
+    QCOMPARE(registeredShortcut(captureCommand()), QKeySequence(Qt::Key_F1));
+}
+
+void CaptureTest::changedShortcutsReachOpenPins()
+{
+    PinnedImage *pin = pinSelection(plainFrame(), QRect(300, 200, 200, 100));
+    annotatePin(pin);
+    openSettings();
+    changeShortcut("箭头", Qt::Key_J);
+    pin->activateWindow();
+    QVERIFY(QTest::qWaitForWindowActive(pin));
+    QTest::keyClick(pin, Qt::Key_1);
+    QCOMPARE(openedTool(), "");
+    QTest::keyClick(pin, Qt::Key_J);
+    QCOMPARE(openedTool(), "箭头");
+}
+
+// 左边选一类设置，右边再按标签页分开，不排成很长的一列。
+void CaptureTest::settingsAreGrouped()
+{
+    openSettings();
+    const auto *menu = m_settings->findChild<QListWidget *>();
+    QCOMPARE(menu->count(), 1);
+    QCOMPARE(menu->currentItem()->text(), "快捷键");
+    QVERIFY(menu->mapTo(m_settings.get(), menu->rect().topRight()).x()
+            < shortcutRow("截图")->mapTo(m_settings.get(), QPoint()).x());
+
+    const QSize size = m_settings->size();
+    const auto shows = [this](bool capture, bool tools) {
+        return std::ranges::all_of(QStringList{"截图", "长截图", "固定在屏幕", "OCR 提取文字", "保存", "复制"},
+                                   [&](const QString &name) { return showsShortcut(name) == capture; })
+            && std::ranges::all_of(toolSpecs(),
+                                   [&](const ToolSpec &spec) { return showsShortcut(spec.name) == tools; });
+    };
+    QVERIFY(shows(true, false));
+    openTab("标注");
+    QVERIFY(shows(false, true));
+    openTab("截图");
+    QVERIFY(shows(true, false));
+    QCOMPARE(m_settings->size(), size);
+}
+
+void CaptureTest::switchingTabCancelsChange()
+{
+    openSettings();
+    changeShortcut("长截图", Qt::Key_1);
+    QVERIFY(!shortcutProblem("长截图").isEmpty());
+    openTab("标注");
+    QCOMPARE(registeredShortcut(captureCommand()), captureCommand().defaultShortcut);
+    // 切换以后按的键不会改掉任何快捷键。
+    QTest::keyClick(m_settings->windowHandle(), Qt::Key_J);
+    for (const ToolSpec &spec : toolSpecs())
+        QCOMPARE(shownShortcut(spec.name), spec.defaultShortcut.toString(QKeySequence::NativeText));
+    openTab("截图");
+    QCOMPARE(shownShortcut("长截图"), "L");
+    QCOMPARE(shortcutProblem("长截图"), "");
+}
+
+void CaptureTest::settingsFitOnScreen()
+{
+    openSettings();
+    const QRect usable = m_settings->screen()->availableGeometry();
+    QVERIFY(usable.contains(m_settings->frameGeometry()));
+    const QSize size = m_settings->size();
+    for (const auto &[tab, last] : {std::pair("截图", "复制"), std::pair("标注", "马赛克")}) {
+        openTab(tab);
+        const auto areas = m_settings->findChildren<QScrollArea *>();
+        QScrollArea *area = *std::ranges::find_if(areas, &QWidget::isVisible);
+        // 平时不用滚动，在下面显示一行说明时也不用。
+        m_settings->resize(size);
+        QCoreApplication::processEvents();
+        startChanging(last);
+        QTest::keyClick(m_settings->windowHandle(), Qt::Key_W);
+        QVERIFY(!shortcutProblem(last).isEmpty());
+        QCoreApplication::processEvents();
+        QVERIFY(area->widget()->height() <= area->viewport()->height());
+        // 窗口很矮时可以滚动到最后一项，不需要左右滚动。
+        m_settings->resize(m_settings->minimumSize());
+        QCoreApplication::processEvents();
+        QVERIFY(area->widget()->height() > area->viewport()->height());
+        QVERIFY(area->widget()->width() <= area->viewport()->width());
+        area->ensureWidgetVisible(shortcutRow(last));
+        QVERIFY(!shortcutRow(last)->visibleRegion().isEmpty());
+    }
+}
+
+void CaptureTest::settingsAreReadable_data()
+{
+    QTest::addColumn<QColor>("background");
+    QTest::addColumn<QColor>("text");
+    QTest::newRow("浅色") << QColor(236, 236, 236) << QColor(Qt::black);
+    QTest::newRow("深色") << QColor(40, 40, 40) << QColor(Qt::white);
+}
+
+// 图标、文字和按键的框在浅色和深色外观下都看得清。
+void CaptureTest::settingsAreReadable()
+{
+    QFETCH(QColor, background);
+    QFETCH(QColor, text);
+    const QPalette before = QApplication::palette();
+    QPalette palette = before;
+    palette.setColor(QPalette::Window, background);
+    for (const auto role : {QPalette::WindowText, QPalette::Text, QPalette::ButtonText})
+        palette.setColor(role, text);
+    QApplication::setPalette(palette);
+    // 窗口打开时鼠标不在它上面。
+    QCursor::setPos(QGuiApplication::primaryScreen()->geometry().bottomRight());
+    openSettings();
+    openTab("标注");
+    // 看得出现在是哪个标签页。
+    const auto *tabs = m_settings->findChild<QTabBar *>();
+    const QImage tabsImage = m_settings->grab(QRect(tabs->mapTo(m_settings.get(), QPoint()), tabs->size())).toImage();
+    const auto tabColor = [&](int index) {
+        return tabsImage.pixelColor(tabs->tabRect(index).center() - QPoint(40, 0));
+    };
+    QVERIFY(std::abs(qGray(tabColor(0).rgb()) - qGray(tabColor(1).rgb())) >= 15);
+    const QImage image = shortcutRow("箭头")->grab().toImage();
+    // 鼠标停在按键的框上时底色变化，看得出可以点。
+    auto *field = shortcutRow("箭头")->findChild<ui::ShortcutField *>();
+    QCursor::setPos(field->mapToGlobal(field->rect().center()));
+    QTRY_VERIFY(field->grab().toImage().pixelColor(12, 12) != image.pixelColor(field->pos() + QPoint(12, 12)));
+    startChanging("直线");
+    const QImage recording = shortcutRow("直线")->grab().toImage();
+    QApplication::setPalette(before);
+
+    const auto darkness = [](const QColor &color) { return qGray(color.rgb()); };
+    const int height = image.height();
+    // 图标在最左边，名称在中间，按键的框在最右边。
+    for (const QRect &part :
+         {QRect(0, 0, 40, height), QRect(44, 0, 40, height), QRect(image.width() - 140, 0, 130, height)}) {
+        const QColor plain = image.pixelColor(part.center().x(), 2);
+        int contrast = 0;
+        for (int y = part.top(); y <= part.bottom(); ++y) {
+            for (int x = part.left(); x <= part.right(); ++x)
+                contrast = std::max(contrast, std::abs(darkness(image.pixelColor(x, y)) - darkness(plain)));
+        }
+        QVERIFY2(contrast > 120, qPrintable(QString::number(contrast)));
+    }
+    QVERIFY(recording.pixelColor(0, 2) == image.pixelColor(0, 2));
+}
+
+void CaptureTest::closingSettingsLeavesFront()
+{
+    openSettings();
+    frontLeft = false;
+    QTest::keySequence(m_settings.get(), QKeySequence::Close);
+    QVERIFY(!m_settings->isVisible());
+    QVERIFY(frontLeft);
 }
 
 int main(int argc, char **argv)

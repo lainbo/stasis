@@ -86,6 +86,8 @@ private:
     void showOpacity();
     // 平时点贴图不影响正在使用的程序，标注和拖动贴图时才接收键盘输入。
     void setTakesKeyboard(bool takes);
+    // 拖动贴图时它也接收键盘输入，不在标注时要停用标注的快捷键。
+    void setAnnotating(bool annotating);
     void annotate();
     void finish();
     // 复制和保存的图片：和看到的形状一样，带有标注，像素和原来一样多。
@@ -100,6 +102,7 @@ private:
     // 图片在屏幕上的位置，全局坐标。
     QRect m_place;
     std::optional<Drag> m_drag;
+    QAction *m_finishAction = nullptr;
     QMenu m_menu;
     // 显示不透明度的窗口。单独一个窗口，贴图很透明时也看得清。
     QWidget m_opacityWindow;

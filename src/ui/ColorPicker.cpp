@@ -170,7 +170,7 @@ ColorPicker::ColorPicker(const QColorTransform &toDisplay, QWidget *parent)
 
     m_input = new QLineEdit(panel);
     m_input->setPlaceholderText(tr("HEX 或 RGB，回车确认"));
-    m_input->setToolTip(tr("输入 #d84a2e 或 216, 74, 46 这样的颜色值，按回车确认"));
+    m_input->setToolTip(tr("例如 #d84a2e 或 216, 74, 46"));
     connect(m_input, &QLineEdit::returnPressed, this, &ColorPicker::applyInput);
     connect(m_input, &QLineEdit::textEdited, this, [this] { setInputValid(true); });
 

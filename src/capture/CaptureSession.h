@@ -36,7 +36,6 @@ signals:
     void finished();
 
 private:
-    QAction *createAction(const QString &iconPath, const QString &text, const QList<QKeySequence> &shortcuts);
     CaptureOverlay *selectedOverlay() const;
     void updateActions();
     // 后退一步：有选区时放弃它，回到识别窗口的阶段，否则退出截图。pos 是鼠标在屏幕上的位置。
@@ -57,10 +56,10 @@ private:
 
     ToolState *m_tools = nullptr;
     TargetPicker *m_picker = nullptr;
-    QAction *m_cancelAction = nullptr;
-    QAction *m_saveAction = nullptr;
     QAction *m_copyAction = nullptr;
     QAction *m_pinAction = nullptr;
+    // 有选区时才能用的动作。
+    QList<QAction *> m_selectionActions;
     // 勾选表示正在滚动截取。
     QAction *m_scrollAction = nullptr;
     // 滚动截取时工具栏里的按钮，比截图窗口多了滚动方向。

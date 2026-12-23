@@ -3,6 +3,7 @@
 #include "capture/CaptureToolbar.h"
 #include "capture/PanelLayout.h"
 #include "capture/PropertyBar.h"
+#include "capture/Shortcuts.h"
 #include "capture/ToolState.h"
 #include "output/ImageOutput.h"
 #include "platform/Windowing.h"
@@ -73,11 +74,12 @@ PinnedImage::PinnedImage(const QImage &image, const QPoint &topLeft, const QRect
     setAttribute(Qt::WA_ShowWithoutActivating);
     tools->setParent(this);
 
-    auto *finishAction = new QAction(QIcon(QStringLiteral(":/icons/exit.svg")), tr("退出标注"), this);
-    finishAction->setShortcuts({Qt::Key_Return, Qt::Key_Enter, Qt::Key_Escape});
-    showShortcutInToolTip(finishAction);
-    connect(finishAction, &QAction::triggered, this, &PinnedImage::finish);
-    setToolbarItems({{}, {finishAction}});
+    m_finishAction = new QAction(QIcon(QStringLiteral(":/icons/exit.svg")), tr("完成标注"), this);
+    m_finishAction->setShortcuts(kConfirmKeys + kLeaveKeys);
+    showShortcutInToolTip(m_finishAction);
+    connect(m_finishAction, &QAction::triggered, this, &PinnedImage::finish);
+    setToolbarItems({{}, {m_finishAction}});
+    setAnnotating(false);
 
     const QSizeF natural = naturalSize();
     const QSize size = sizeAt(std::min({1.0, screen.width() / natural.width(), screen.height() / natural.height()}));
@@ -98,15 +100,15 @@ PinnedImage::PinnedImage(const QImage &image, const QPoint &topLeft, const QRect
     connect(&m_opacityTimer, &QTimer::timeout, &m_opacityWindow, &QWidget::hide);
 
     QAction *annotateAction = m_menu.addAction(tr("标注"), this, &PinnedImage::annotate);
-    QAction *leaveAction = m_menu.addAction(tr("退出标注"), this, &PinnedImage::finish);
+    QAction *leaveAction = m_menu.addAction(tr("完成标注"), this, &PinnedImage::finish);
     m_menu.addSeparator();
-    m_menu.addAction(tr("复制图像"), this, [this] { output::copyImage(result()); });
-    m_menu.addAction(tr("保存图像…"), this, &PinnedImage::save);
+    m_menu.addAction(tr("复制图片"), this, [this] { output::copyImage(result()); });
+    m_menu.addAction(tr("保存图片…"), this, &PinnedImage::save);
     m_menu.addSeparator();
     m_menu.addAction(tr("水平翻转"), this, [this] { transform(QTransform::fromScale(-1, 1)); });
     m_menu.addAction(tr("垂直翻转"), this, [this] { transform(QTransform::fromScale(1, -1)); });
-    m_menu.addAction(tr("左旋 90°"), this, [this] { transform(QTransform().rotate(-90)); });
-    m_menu.addAction(tr("右旋 90°"), this, [this] { transform(QTransform().rotate(90)); });
+    m_menu.addAction(tr("向左旋转 90°"), this, [this] { transform(QTransform().rotate(-90)); });
+    m_menu.addAction(tr("向右旋转 90°"), this, [this] { transform(QTransform().rotate(90)); });
     connect(&m_menu, &QMenu::aboutToShow, this, [this, annotateAction, leaveAction] {
         annotateAction->setVisible(!m_opacity);
         leaveAction->setVisible(m_opacity.has_value());
@@ -379,11 +381,18 @@ void PinnedImage::setTakesKeyboard(bool takes)
         platform::releaseKeyboard(this);
 }
 
+void PinnedImage::setAnnotating(bool annotating)
+{
+    m_tools->setEnabled(annotating);
+    m_finishAction->setEnabled(annotating);
+}
+
 void PinnedImage::annotate()
 {
     m_opacity = windowOpacity();
     setWindowOpacity(1);
     m_opacityWindow.hide();
+    setAnnotating(true);
     updatePanels();
     setTakesKeyboard(true);
 }
@@ -393,6 +402,7 @@ void PinnedImage::finish()
     finishAnnotating();
     setWindowOpacity(*m_opacity);
     m_opacity.reset();
+    setAnnotating(false);
     updatePanels();
     setTakesKeyboard(false);
 }

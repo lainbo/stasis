@@ -156,10 +156,33 @@ void activateApp()
 
 void restorePreviousApp()
 {
-    if (!previousApp)
+    if (previousApp) {
+        [previousApp activateWithOptions:0];
+        previousApp = nil;
         return;
-    [previousApp activateWithOptions:0];
+    }
+    // 截图前本程序就在前台，说明设置窗口开着。覆盖窗口关闭后，系统不会自动让它接收按键。
+    for (NSWindow *window in NSApp.orderedWindows) {
+        if (window.visible && window.level == NSNormalWindowLevel && window.canBecomeKeyWindow) {
+            [window makeKeyWindow];
+            return;
+        }
+    }
+}
+
+void showInFront(QWidget *window)
+{
     previousApp = nil;
+    [NSApp activateIgnoringOtherApps:YES];
+    window->show();
+    window->raise();
+    window->activateWindow();
+}
+
+void leaveFront()
+{
+    // Stasis 没有自己的菜单栏，它在前台时，菜单栏仍然属于上一个程序。
+    [NSWorkspace.sharedWorkspace.menuBarOwningApplication activateWithOptions:0];
 }
 
 } // namespace stasis::platform

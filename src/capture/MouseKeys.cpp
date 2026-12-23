@@ -1,5 +1,6 @@
 #include "capture/MouseKeys.h"
 
+#include "capture/Shortcuts.h"
 #include "platform/Windowing.h"
 
 #include <QApplication>
@@ -9,6 +10,7 @@
 #include <QScreen>
 
 #include <algorithm>
+#include <array>
 
 namespace stasis {
 
@@ -63,6 +65,11 @@ void MouseKeys::enableIn(QWidget *window)
     window->setProperty(kEnabledProperty, true);
 }
 
+bool MouseKeys::movesMouse(QKeyCombination keys)
+{
+    return !(keys.keyboardModifiers() & ~Qt::ShiftModifier) && !directionOf(keys.key()).isNull();
+}
+
 MouseKeys::MouseKeys(QObject *parent)
     : QObject(parent)
 {
@@ -78,6 +85,12 @@ bool MouseKeys::eventFilter(QObject *object, QEvent *event)
         if (object->isWindowType())
             m_pressed = static_cast<QWindow *>(object);
         return false;
+    case QEvent::ShortcutOverride:
+        if (!object->isWidgetType() || !static_cast<QWidget *>(object)->window()->property(kEnabledProperty).toBool()
+            || !blocksShortcut(static_cast<QKeyEvent *>(event)))
+            return false;
+        event->accept();
+        return true;
     case QEvent::KeyPress:
         return object->isWidgetType() && press(static_cast<QWidget *>(object), static_cast<QKeyEvent *>(event));
     case QEvent::KeyRelease:
@@ -87,6 +100,18 @@ bool MouseKeys::eventFilter(QObject *object, QEvent *event)
     default:
         return false;
     }
+}
+
+bool MouseKeys::blocksShortcut(const QKeyEvent *event)
+{
+    if (QGuiApplication::mouseButtons() == Qt::NoButton)
+        return false;
+    // 拖动途中不能换工具或开始长截图，按字母还可能是在移动鼠标或取色。复制、保存、撤销和重做不影响拖动。
+    const int key = event->key();
+    return (key < Qt::Key_Escape || isFunctionKey(key))
+        && std::ranges::none_of(
+               std::array{QKeySequence::Copy, QKeySequence::Save, QKeySequence::Undo, QKeySequence::Redo},
+               [event](auto standard) { return event->matches(standard); });
 }
 
 bool MouseKeys::press(QWidget *receiver, const QKeyEvent *event)

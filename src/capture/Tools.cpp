@@ -45,6 +45,7 @@ const QList<ToolSpec> &toolSpecs()
             .name = tr("箭头"),
             .icon = QStringLiteral(":/icons/arrow.svg"),
             .settingsKey = QStringLiteral("arrow"),
+            .defaultShortcut = Qt::Key_1,
             // 顺序和 ArrowAnnotation::Variant 一致。
             .variants = {{tr("等宽箭头"), QStringLiteral(":/icons/arrow.svg")},
                          {tr("渐细箭头"), QStringLiteral(":/icons/arrow-tapered.svg")}},
@@ -55,28 +56,18 @@ const QList<ToolSpec> &toolSpecs()
             .name = tr("直线"),
             .icon = QStringLiteral(":/icons/line.svg"),
             .settingsKey = QStringLiteral("line"),
+            .defaultShortcut = Qt::Key_2,
             // 顺序和 LineAnnotation::Variant 一致。
             .variants = {{tr("直线"), QStringLiteral(":/icons/line.svg")},
                          {tr("波浪线"), QStringLiteral(":/icons/line-wavy.svg")}},
             .defaultStyle = {ui::kPrimaryColor, kDefaultWidth, LineAnnotation::Straight},
         },
         {
-            .tool = Tool::Highlighter,
-            .name = tr("荧光笔"),
-            .icon = QStringLiteral(":/icons/highlighter.svg"),
-            .settingsKey = QStringLiteral("highlighter"),
-            .variants = {{tr("荧光笔"), QStringLiteral(":/icons/highlighter.svg")}},
-            .defaultStyle = {ui::kHighlighterColor, kDefaultHighlighterWidth, LineAnnotation::Straight},
-            // 系统指针不能和画面正片叠底，用半透明代替：看得清下面的文字，也认得出颜色。
-            .cursorDotOpacity = 0.5,
-            // 正片叠底时白色画不出来，黑色会盖住文字，所以不列出黑白两色。
-            .presetColors = ui::kPresetColors,
-        },
-        {
             .tool = Tool::Rectangle,
             .name = tr("矩形"),
             .icon = QStringLiteral(":/icons/rectangle.svg"),
             .settingsKey = QStringLiteral("rectangle"),
+            .defaultShortcut = Qt::Key_3,
             // 顺序和 ShapeAnnotation::Variant 一致。
             .variants = {{tr("空心矩形"), QStringLiteral(":/icons/rectangle.svg")},
                          {tr("实心矩形"), QStringLiteral(":/icons/rectangle-filled.svg"), false}},
@@ -89,6 +80,7 @@ const QList<ToolSpec> &toolSpecs()
             .name = tr("圆形"),
             .icon = QStringLiteral(":/icons/ellipse.svg"),
             .settingsKey = QStringLiteral("ellipse"),
+            .defaultShortcut = Qt::Key_4,
             // 顺序和 ShapeAnnotation::Variant 一致。
             .variants = {{tr("空心圆形"), QStringLiteral(":/icons/ellipse.svg")},
                          {tr("实心圆形"), QStringLiteral(":/icons/ellipse-filled.svg"), false}},
@@ -100,6 +92,7 @@ const QList<ToolSpec> &toolSpecs()
             .name = tr("聚光灯"),
             .icon = QStringLiteral(":/icons/spotlight.svg"),
             .settingsKey = QStringLiteral("spotlight"),
+            .defaultShortcut = Qt::Key_5,
             // 顺序和 SpotlightAnnotation::Variant 一致。
             .variants = {{tr("矩形聚光灯"), QStringLiteral(":/icons/rectangle.svg"), false},
                          {tr("圆形聚光灯"), QStringLiteral(":/icons/ellipse.svg"), false}},
@@ -109,23 +102,11 @@ const QList<ToolSpec> &toolSpecs()
             .hasColor = false,
         },
         {
-            .tool = Tool::Mosaic,
-            .name = tr("马赛克"),
-            .icon = QStringLiteral(":/icons/mosaic.svg"),
-            .settingsKey = QStringLiteral("mosaic"),
-            .variants = {{tr("像素马赛克"), QStringLiteral(":/icons/mosaic.svg"), false},
-                         {tr("噪点色块"), QStringLiteral(":/icons/noise.svg"), false}},
-            .defaultStyle = {ui::kBlue, 28, annotation::MosaicTextures::Pixels},
-            .isShape = true,
-            .hasCornerRadius = true,
-            .hasColor = false,
-            .presetColors = {ui::kPresetColors[0], ui::kPresetColors[1], ui::kPrimaryColor, Qt::white, Qt::black},
-        },
-        {
             .tool = Tool::Text,
             .name = tr("文字"),
             .icon = QStringLiteral(":/icons/text.svg"),
             .settingsKey = QStringLiteral("text"),
+            .defaultShortcut = Qt::Key_6,
             // 顺序和 TextAnnotation::Variant 一致。
             .variants = {{tr("描边文字"), QStringLiteral(":/icons/text-outlined.svg"), true, true},
                          {tr("无描边文字"), QStringLiteral(":/icons/text.svg")}},
@@ -136,6 +117,7 @@ const QList<ToolSpec> &toolSpecs()
             .name = tr("序号"),
             .icon = QStringLiteral(":/icons/number-outlined.svg"),
             .settingsKey = QStringLiteral("number"),
+            .defaultShortcut = Qt::Key_7,
             // 顺序和 NumberAnnotation::Variant 一致。
             .variants = {{tr("实心圆形"), QStringLiteral(":/icons/number-filled.svg")},
                          {tr("双圈圆形"), QStringLiteral(":/icons/number-ringed.svg")},
@@ -143,6 +125,33 @@ const QList<ToolSpec> &toolSpecs()
                          {tr("只有数字"), QStringLiteral(":/icons/number-plain.svg")},
                          {tr("实心方形"), QStringLiteral(":/icons/number-square.svg")}},
             .defaultStyle = {ui::kPrimaryColor, kDefaultNumberSize, NumberAnnotation::Filled},
+        },
+        {
+            .tool = Tool::Highlighter,
+            .name = tr("荧光笔"),
+            .icon = QStringLiteral(":/icons/highlighter.svg"),
+            .settingsKey = QStringLiteral("highlighter"),
+            .defaultShortcut = Qt::Key_8,
+            .variants = {{tr("荧光笔"), QStringLiteral(":/icons/highlighter.svg")}},
+            .defaultStyle = {ui::kHighlighterColor, kDefaultHighlighterWidth, LineAnnotation::Straight},
+            // 系统指针不能和画面正片叠底，用半透明代替：看得清下面的文字，也认得出颜色。
+            .cursorDotOpacity = 0.5,
+            // 正片叠底时白色画不出来，黑色会盖住文字，所以不列出黑白两色。
+            .presetColors = ui::kPresetColors,
+        },
+        {
+            .tool = Tool::Mosaic,
+            .name = tr("马赛克"),
+            .icon = QStringLiteral(":/icons/mosaic.svg"),
+            .settingsKey = QStringLiteral("mosaic"),
+            .defaultShortcut = Qt::Key_9,
+            .variants = {{tr("像素马赛克"), QStringLiteral(":/icons/mosaic.svg"), false},
+                         {tr("噪点色块：完全盖住原来的内容"), QStringLiteral(":/icons/noise.svg"), false}},
+            .defaultStyle = {ui::kBlue, 28, annotation::MosaicTextures::Pixels},
+            .isShape = true,
+            .hasCornerRadius = true,
+            .hasColor = false,
+            .presetColors = {ui::kPresetColors[0], ui::kPresetColors[1], ui::kPrimaryColor, Qt::white, Qt::black},
         },
     };
     return specs;

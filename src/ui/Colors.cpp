@@ -8,6 +8,12 @@
 
 namespace stasis::ui {
 
+QColor withOpacity(QColor color, qreal opacity)
+{
+    color.setAlphaF(opacity);
+    return color;
+}
+
 std::optional<QColor> parseColor(QStringView text)
 {
     const QString input = text.trimmed().toString();

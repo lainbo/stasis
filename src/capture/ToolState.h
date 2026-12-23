@@ -10,6 +10,7 @@
 #include <optional>
 
 class QAction;
+class QActionGroup;
 
 namespace stasis {
 
@@ -27,6 +28,9 @@ public:
 
     // 工具栏按钮用的动作：勾选就选中这个工具，再点一次取消。
     QAction *action(Tool tool) const { return m_actions.at(tool); }
+
+    // 能不能用按钮和快捷键打开工具。没有可以画标注的地方时要停用。
+    void setEnabled(bool enabled);
 
     // 全部工具按工具栏里的顺序分组，格式见 CaptureToolbar。截图和贴图的工具栏都用它。
     QList<QList<QAction *>> toolbarItems() const;
@@ -78,6 +82,7 @@ private:
     std::optional<Tool> m_tool;
     std::map<Tool, annotation::Style> m_styles;
     std::map<Tool, QAction *> m_actions;
+    QActionGroup *m_actionGroup = nullptr;
     int m_dimming = 0;
     int m_nextNumber = 1;
     bool m_brush = false;

@@ -28,6 +28,9 @@ inline const QList<QColor> kPresetColors{
 inline const QList<QColor> kPresetColorsWithBlackAndWhite =
     kPresetColors + QList<QColor>{QColor::fromRgb(0xffffff), QColor::fromRgb(0x000000)};
 
+// 半透明的 color。用文字的颜色画底色和边框时，浅色和深色外观下都看得清。
+QColor withOpacity(QColor color, qreal opacity);
+
 // 解析用户输入的颜色，不区分大小写，前后空格不限：
 // HEX 写成 #d84a2e、d84a2e 或缩写 #d4a；RGB 写成 rgb(216, 74, 46)、216, 74, 46 或 216 74 46。
 std::optional<QColor> parseColor(QStringView text);

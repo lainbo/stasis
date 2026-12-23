@@ -4,6 +4,7 @@
 #include "ui/Colors.h"
 
 #include <QColor>
+#include <QKeySequence>
 #include <QList>
 #include <QPointF>
 #include <QString>
@@ -30,13 +31,14 @@ struct ToolVariant {
     bool hasOutline = false;
 };
 
-// 一种工具的说明：名称、图标、可选样式和默认样式。
+// 一种工具的说明：名称、图标、默认的快捷键、可选样式和默认样式。
 struct ToolSpec {
     Tool tool;
     QString name;
     QString icon;
-    // 在 QSettings 里保存这个工具的样式时用的名字，不随界面文字变化。
+    // 在 QSettings 里保存这个工具的样式和快捷键时用的名字，不随界面文字变化。
     QString settingsKey;
+    QKeySequence defaultShortcut;
     // 下标就是 annotation::Style::variant。只有一种时二级菜单不显示样式按钮。
     QList<ToolVariant> variants;
     annotation::Style defaultStyle;
@@ -52,7 +54,7 @@ struct ToolSpec {
     QList<QColor> presetColors = ui::kPresetColorsWithBlackAndWhite;
 };
 
-// 所有工具的说明。
+// 所有工具的说明，顺序和工具栏一致。
 const QList<ToolSpec> &toolSpecs();
 const ToolSpec &toolSpec(Tool tool);
 

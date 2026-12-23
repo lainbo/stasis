@@ -16,7 +16,7 @@ public:
     CaptureToolbar(const QList<QList<QAction *>> &items, QWidget *parent);
 };
 
-// 鼠标停在按钮上时，在名称后面显示第一个快捷键。
-void showShortcutInToolTip(QAction *action);
+// 鼠标停在按钮上时，在名称后面显示第一个快捷键，detail 不为空时显示在下一行。
+void showShortcutInToolTip(QAction *action, const QString &detail = {});
 
 } // namespace stasis

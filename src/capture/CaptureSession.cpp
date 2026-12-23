@@ -5,6 +5,7 @@
 #include "capture/Magnifier.h"
 #include "capture/PinnedImage.h"
 #include "capture/ScrollCapture.h"
+#include "capture/Shortcuts.h"
 #include "capture/TargetPicker.h"
 #include "capture/ToolState.h"
 #include "ocr/TextRecognizer.h"
@@ -35,23 +36,26 @@ CaptureSession::CaptureSession(const QList<platform::ScreenFrame> &frames, const
         screens.append(frame.geometry);
     m_picker = new TargetPicker(windows, screens, this);
 
-    m_cancelAction = createAction(QStringLiteral(":/icons/close.svg"), tr("退出截图"), {Qt::Key_Escape});
-    m_saveAction = createAction(QStringLiteral(":/icons/save.svg"), tr("保存"), {QKeySequence::Save});
-    m_copyAction = createAction(QStringLiteral(":/icons/copy.svg"), tr("复制"),
-                                {QKeySequence::Copy, Qt::Key_Return, Qt::Key_Enter});
-    connect(m_cancelAction, &QAction::triggered, this, &CaptureSession::finish);
-    connect(m_saveAction, &QAction::triggered, this, &CaptureSession::saveSelection);
+    auto *cancelAction = new QAction(QIcon(QStringLiteral(":/icons/close.svg")), tr("退出截图"), this);
+    cancelAction->setShortcuts(kLeaveKeys);
+    showShortcutInToolTip(cancelAction);
+    connect(cancelAction, &QAction::triggered, this, &CaptureSession::finish);
+
+    const auto createAction = [this](const Command &command, const QList<QKeySequence> &fixed = {}) {
+        QAction *action = Shortcuts::shared()->createAction(command, this, fixed);
+        m_selectionActions.append(action);
+        return action;
+    };
+    QAction *saveAction = createAction(saveCommand());
+    connect(saveAction, &QAction::triggered, this, &CaptureSession::saveSelection);
+    m_copyAction = createAction(copyCommand(), kConfirmKeys);
     connect(m_copyAction, &QAction::triggered, this, &CaptureSession::copySelection);
-
-    m_pinAction = new QAction(QIcon(QStringLiteral(":/icons/pin.svg")), tr("固定在屏幕"), this);
-    m_pinAction->setToolTip(tr("固定在屏幕：图片一直显示在其他窗口上面。也可以按鼠标中键"));
+    m_pinAction = createAction(pinCommand());
     connect(m_pinAction, &QAction::triggered, this, &CaptureSession::pinSelection);
-
-    auto *textAction = new QAction(QIcon(QStringLiteral(":/icons/copy-text.svg")), tr("复制识别到的文字"), this);
+    QAction *textAction = createAction(extractTextCommand());
     connect(textAction, &QAction::triggered, this, &CaptureSession::copyText);
 
-    m_scrollAction = new QAction(QIcon(QStringLiteral(":/icons/scroll-capture.svg")), tr("长截图"), this);
-    m_scrollAction->setToolTip(tr("长截图：滚动页面，拼成一张长图"));
+    m_scrollAction = createAction(longCaptureCommand());
     m_scrollAction->setCheckable(true);
     connect(m_scrollAction, &QAction::toggled, this, &CaptureSession::setScrolling);
     // 选了标注工具就停下来画。
@@ -61,9 +65,9 @@ CaptureSession::CaptureSession(const QList<platform::ScreenFrame> &frames, const
     });
     auto *directions = new QActionGroup(this);
     QAction *verticalAction = directions->addAction(QIcon(QStringLiteral(":/icons/scroll-vertical.svg")), tr("纵向"));
-    verticalAction->setToolTip(tr("上下滚动。换方向后重新开始截"));
+    verticalAction->setToolTip(tr("上下滚动。切换后从头开始截"));
     m_horizontalAction = directions->addAction(QIcon(QStringLiteral(":/icons/scroll-horizontal.svg")), tr("横向"));
-    m_horizontalAction->setToolTip(tr("左右滚动。换方向后重新开始截"));
+    m_horizontalAction->setToolTip(tr("左右滚动。切换后从头开始截"));
     for (QAction *action : directions->actions())
         action->setCheckable(true);
     verticalAction->setChecked(true);
@@ -71,7 +75,7 @@ CaptureSession::CaptureSession(const QList<platform::ScreenFrame> &frames, const
             [this](bool checked) { m_scroll->setDirection(checked ? Qt::Horizontal : Qt::Vertical); });
 
     const QList<QList<QAction *>> toolbarItems{
-        {}, {m_scrollAction}, {}, {m_cancelAction}, {m_pinAction}, {textAction}, {m_saveAction}, {m_copyAction},
+        {}, {m_scrollAction}, {}, {cancelAction}, {m_pinAction}, {textAction}, {saveAction}, {m_copyAction},
     };
     m_scrollToolbarItems = m_tools->toolbarItems() + toolbarItems;
     const auto afterScroll = m_scrollToolbarItems.indexOf({m_scrollAction}) + 1;
@@ -128,15 +132,6 @@ void CaptureSession::start()
     }
 }
 
-QAction *CaptureSession::createAction(const QString &iconPath, const QString &text,
-                                      const QList<QKeySequence> &shortcuts)
-{
-    auto *action = new QAction(QIcon(iconPath), text, this);
-    action->setShortcuts(shortcuts);
-    showShortcutInToolTip(action);
-    return action;
-}
-
 CaptureOverlay *CaptureSession::selectedOverlay() const
 {
     const auto it = std::ranges::find_if(m_overlays, [](const auto &overlay) { return overlay->hasSelection(); });
@@ -150,9 +145,9 @@ void CaptureSession::updateActions()
     m_picker->setEnabled(!hasSelection);
     if (m_magnifier)
         m_magnifier->setActive(!hasSelection || overlay->isResizingSelection());
-    m_saveAction->setEnabled(hasSelection);
-    m_copyAction->setEnabled(hasSelection);
-    m_pinAction->setEnabled(hasSelection);
+    m_tools->setEnabled(hasSelection);
+    for (QAction *action : m_selectionActions)
+        action->setEnabled(hasSelection);
 }
 
 void CaptureSession::goBack(const QPoint &pos)
@@ -235,7 +230,8 @@ void CaptureSession::copyText()
     QtConcurrent::run(ocr::recognizeText, image).then(this, [this](const QString &text) {
         if (text.isEmpty()) {
             platform::activateApp();
-            ui::showWarning(tr("没有识别到文字"), tr("选区里没有文字，或者文字太模糊。剪贴板里的内容没有改变。"));
+            ui::showWarning(tr("没有识别到文字"),
+                            tr("可能是文字太小或太模糊，把页面放大后再截一次。剪贴板里的内容没有变。"));
         } else {
             QGuiApplication::clipboard()->setText(text);
         }

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QKeyCombination>
 #include <QList>
 #include <QObject>
 #include <QPoint>
@@ -18,6 +19,8 @@ class MouseKeys : public QObject {
 public:
     // window 接收键盘输入时可以用按键移动鼠标。
     static void enableIn(QWidget *window);
+    // 是不是用来移动鼠标的按键，按住 Shift 时也是。
+    static bool movesMouse(QKeyCombination keys);
 
 protected:
     bool eventFilter(QObject *object, QEvent *event) override;
@@ -25,6 +28,8 @@ protected:
 private:
     explicit MouseKeys(QObject *parent);
 
+    // 正在按住鼠标，按的键是不是不能触发快捷键。
+    static bool blocksShortcut(const QKeyEvent *event);
     // 返回是不是用来移动鼠标的按键，receiver 是收到它的控件。
     bool press(QWidget *receiver, const QKeyEvent *event);
     void release(int key);

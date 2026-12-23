@@ -69,6 +69,7 @@ file(GLOB core_sources CONFIGURE_DEPENDS
     src/capture/*.cpp src/capture/*.h
     src/ocr/*.cpp src/ocr/*.h
     src/output/*.cpp src/output/*.h
+    src/settings/*.cpp src/settings/*.h
     src/ui/*.cpp src/ui/*.h
 )
 qt_add_library(StasisCore STATIC ${core_sources})
