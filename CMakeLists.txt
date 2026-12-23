@@ -55,6 +55,41 @@ set_target_properties(onnxruntime PROPERTIES
     INTERFACE_INCLUDE_DIRECTORIES "${onnxruntime_SOURCE_DIR}/include"
 )
 
+# 录屏保存成 WebM 时用的 AV1 编码器和封装库，第一次配置时下载源码，编译进程序里。
+FetchContent_Declare(svtav1
+    URL https://gitlab.com/AOMediaCodec/SVT-AV1/-/archive/v4.3.0/SVT-AV1-v4.3.0.tar.gz
+    URL_HASH SHA256=95ce8fc2381ba707e65ac8b9b2e165915bfbe9cd4d2f7b0f58d64ce31bd98f6d
+)
+block()
+    # 不优化时编码跟不上屏幕，所以 Debug 构建里也用优化过的。
+    set(CMAKE_BUILD_TYPE Release)
+    set(CMAKE_COMPILE_WARNING_AS_ERROR OFF)
+    set(CMAKE_AUTOMOC OFF)
+    set(CMAKE_AUTOUIC OFF)
+    set(BUILD_SHARED_LIBS OFF)
+    set(BUILD_TESTING OFF)
+    set(BUILD_APPS OFF)
+    set(LOG_QUIET ON)
+    FetchContent_MakeAvailable(svtav1)
+endblock()
+# 它自己的 CMakeLists.txt 会改掉整个项目的编译选项，所以只下载，在这里编译用到的文件。
+FetchContent_Declare(libwebm
+    URL https://github.com/webmproject/libwebm/archive/refs/tags/libwebm-1.0.0.32.tar.gz
+    URL_HASH SHA256=7fd5e085bda9f8031cf2ad2a1e52d9b7b29cba9c0b96ad2ce794ce89e4249eb8
+    SOURCE_SUBDIR none
+)
+FetchContent_MakeAvailable(libwebm)
+add_library(webm STATIC
+    "${libwebm_SOURCE_DIR}/mkvmuxer/mkvmuxer.cc"
+    "${libwebm_SOURCE_DIR}/mkvmuxer/mkvmuxerutil.cc"
+    "${libwebm_SOURCE_DIR}/mkvmuxer/mkvwriter.cc"
+    # 端到端测试用这两个文件读录好的视频。
+    "${libwebm_SOURCE_DIR}/mkvparser/mkvparser.cc"
+    "${libwebm_SOURCE_DIR}/mkvparser/mkvreader.cc"
+)
+target_include_directories(webm SYSTEM PUBLIC "${libwebm_SOURCE_DIR}")
+set_target_properties(webm PROPERTIES AUTOMOC OFF COMPILE_WARNING_AS_ERROR OFF)
+
 add_compile_options(-Wall -Wextra)
 include_directories(src)
 
@@ -69,13 +104,24 @@ file(GLOB core_sources CONFIGURE_DEPENDS
     src/capture/*.cpp src/capture/*.h
     src/ocr/*.cpp src/ocr/*.h
     src/output/*.cpp src/output/*.h
+    src/recording/*.cpp src/recording/*.h
     src/settings/*.cpp src/settings/*.h
     src/ui/*.cpp src/ui/*.h
 )
 qt_add_library(StasisCore STATIC ${core_sources})
-target_link_libraries(StasisCore PUBLIC StasisAnnotation Qt6::Widgets PRIVATE Qt6::Concurrent onnxruntime)
-# 长截图每秒要比较几十帧画面，文字识别要逐个像素处理图片。不优化时慢好几倍，所以 Debug 构建里也优化。
-set_source_files_properties(src/capture/ScrollStitcher.cpp src/ocr/TextRecognizer.cpp PROPERTIES COMPILE_OPTIONS -O2)
+target_link_libraries(StasisCore
+    PUBLIC StasisAnnotation Qt6::Widgets
+    PRIVATE Qt6::Concurrent onnxruntime SvtAv1Enc webm
+)
+# 长截图和录屏每秒要处理几十帧画面，文字识别要逐个像素处理图片。不优化时慢好几倍，所以 Debug 构建里也优化。
+set_source_files_properties(
+    src/capture/ScrollStitcher.cpp
+    src/ocr/TextRecognizer.cpp
+    src/recording/FrameEffects.cpp
+    src/recording/GifWriter.cpp
+    src/recording/WebmWriter.cpp
+    PROPERTIES COMPILE_OPTIONS -O2
+)
 
 file(GLOB icons CONFIGURE_DEPENDS RELATIVE "${CMAKE_SOURCE_DIR}" resources/icons/*.svg)
 qt_add_resources(StasisCore resources PREFIX / BASE resources FILES ${icons})
@@ -108,10 +154,12 @@ target_link_libraries(Stasis PRIVATE
     StasisCore
     "-framework AppKit"
     "-framework ApplicationServices"
+    "-framework AVFoundation"
     "-framework Carbon"
     "-framework CoreGraphics"
     "-framework CoreMedia"
     "-framework CoreText"
+    "-framework CoreVideo"
     "-framework ScreenCaptureKit"
     "-framework VideoToolbox"
 )

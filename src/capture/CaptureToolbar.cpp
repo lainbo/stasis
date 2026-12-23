@@ -48,6 +48,10 @@ CaptureToolbar::CaptureToolbar(const QList<QList<QAction *>> &items, QWidget *pa
         }
         QToolButton *button = ui::createPanelButton(this);
         button->setDefaultAction(item.first());
+        if (item.first()->icon().isNull())
+            button->setToolButtonStyle(Qt::ToolButtonTextOnly);
+        else if (item.first()->priority() == QAction::HighPriority)
+            button->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
         if (item.size() > 1)
             addToolMenu(button, item);
         // 没有显示成按钮的工具，快捷键也能用。

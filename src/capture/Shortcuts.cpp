@@ -69,6 +69,18 @@ const Command &longCaptureCommand()
     return command;
 }
 
+const Command &recordCommand()
+{
+    static const Command command{
+        .settingsKey = QStringLiteral("record"),
+        .name = tr("录屏"),
+        .icon = QStringLiteral(":/icons/record.svg"),
+        .defaultShortcut = Qt::Key_R,
+        .detail = tr("把选区或整块屏幕录成视频、GIF"),
+    };
+    return command;
+}
+
 const Command &pinCommand()
 {
     static const Command command{
@@ -143,7 +155,7 @@ QList<Command> toolCommands()
 
 QList<Command> outputCommands()
 {
-    return {longCaptureCommand(), pinCommand(), extractTextCommand(), saveCommand(), copyCommand()};
+    return {longCaptureCommand(), recordCommand(), pinCommand(), extractTextCommand(), saveCommand(), copyCommand()};
 }
 
 Shortcuts *Shortcuts::shared()

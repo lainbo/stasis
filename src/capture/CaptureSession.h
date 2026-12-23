@@ -14,12 +14,14 @@ namespace stasis {
 
 class CaptureOverlay;
 class Magnifier;
+class ScreenRecorder;
 class ScrollCapture;
 class TargetPicker;
 class ToolState;
 
 // 一次截图：每块显示器一个覆盖窗口，同一时间只有一块屏幕上有选区。
 // 选区确定后可以画标注，然后复制、保存或固定在屏幕上，结束截图。长截图在滚动截取和画标注之间来回切换。
+// 录屏有自己的界面，录完就结束。
 class CaptureSession : public QObject {
     Q_OBJECT
 
@@ -44,6 +46,8 @@ private:
     void closeTool();
     // 开始或停止长截图的滚动截取。停止后在截图窗口里显示拼好的长图。
     void setScrolling(bool scrolling);
+    // 收起截图窗口，准备录屏，或者还没有录就回到截图。
+    void setRecording(bool recording);
     // 把拼好的长图交给截图窗口。
     void takeLongImage();
     void copySelection();
@@ -51,6 +55,7 @@ private:
     void copyText();
     void saveSelection();
     void pinSelection();
+    void showOverlays();
     void hideWindows();
     void finish();
 
@@ -65,8 +70,13 @@ private:
     // 滚动截取时工具栏里的按钮，比截图窗口多了滚动方向。
     QList<QList<QAction *>> m_scrollToolbarItems;
     QAction *m_horizontalAction = nullptr;
+    // 勾选表示在录屏的界面里。
+    QAction *m_recordAction = nullptr;
+    QAction *m_leaveAction = nullptr;
     // 开始过长截图以后才有。
     std::unique_ptr<ScrollCapture> m_scroll;
+    // 在录屏的界面里才有。
+    std::unique_ptr<ScreenRecorder> m_recorder;
     std::vector<std::unique_ptr<CaptureOverlay>> m_overlays;
     // 用户关掉放大镜时为空。它是截图窗口的子控件，要先于截图窗口销毁。
     std::unique_ptr<Magnifier> m_magnifier;

@@ -1,6 +1,6 @@
 #include "platform/ScreenCapture.h"
 
-#include "platform/macos/WindowLevels.h"
+#include "platform/macos/ScreenContent.h"
 
 #include <QColorSpace>
 #include <QCoreApplication>
@@ -8,14 +8,12 @@
 #include <QGuiApplication>
 #include <QScreen>
 #include <QUrl>
-#include <QtGui/qscreen_platform.h>
 
 #import <AppKit/AppKit.h>
 #import <ScreenCaptureKit/ScreenCaptureKit.h>
 #import <VideoToolbox/VideoToolbox.h>
 
 #include <memory>
-#include <unistd.h>
 #include <vector>
 
 // 接收连续截取的画面。stopped 只在主线程读写，停止以后不再调用回调。
@@ -121,46 +119,6 @@ void finish(const Jobs &jobs, const QList<ScreenWindow> &windows, const Done &do
     if (!result.error.isEmpty())
         result.frames.clear();
     done(std::move(result));
-}
-
-NSScreen *nativeScreen(QScreen *screen)
-{
-    return screen->nativeInterface<QNativeInterface::QCocoaScreen>()->nativeScreen();
-}
-
-CGDirectDisplayID displayIdOf(NSScreen *screen)
-{
-    return [screen.deviceDescription[@"NSScreenNumber"] unsignedIntValue];
-}
-
-// 本程序的贴图。
-NSArray<SCWindow *> *pinnedWindows(SCShareableContent *content)
-{
-    NSMutableArray<SCWindow *> *pinned = [NSMutableArray array];
-    for (SCWindow *window in content.windows) {
-        if (window.owningApplication.processID == getpid() && window.windowLayer == kPinnedLevel)
-            [pinned addObject:window];
-    }
-    return pinned;
-}
-
-// 截取一块显示器上的内容，本程序的窗口里只截取 ownWindows。找不到这块显示器时返回 nil。
-SCContentFilter *displayFilter(SCShareableContent *content, CGDirectDisplayID displayId,
-                               NSArray<SCWindow *> *ownWindows)
-{
-    const pid_t pid = getpid();
-    NSMutableArray<SCRunningApplication *> *ownApp = [NSMutableArray array];
-    for (SCRunningApplication *app in content.applications) {
-        if (app.processID == pid)
-            [ownApp addObject:app];
-    }
-    for (SCDisplay *display in content.displays) {
-        if (display.displayID == displayId)
-            return [[SCContentFilter alloc] initWithDisplay:display
-                                      excludingApplications:ownApp
-                                           exceptingWindows:ownWindows];
-    }
-    return nil;
 }
 
 void captureDisplays(SCShareableContent *content, Jobs jobs, Done done)

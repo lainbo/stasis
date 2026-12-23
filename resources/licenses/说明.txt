@@ -13,3 +13,11 @@ ONNX Runtime（MIT）
 PaddleOCR 的 PP-OCRv6 模型（Apache-2.0）
   全文见 Apache-2.0.txt。
   https://github.com/PaddlePaddle/PaddleOCR
+
+SVT-AV1（BSD-3-Clause-Clear，附带 AOM 专利许可）
+  全文见 SVT-AV1.txt。
+  https://gitlab.com/AOMediaCodec/SVT-AV1
+
+libwebm（BSD-3-Clause，附带专利许可）
+  全文见 libwebm.txt。
+  https://github.com/webmproject/libwebm

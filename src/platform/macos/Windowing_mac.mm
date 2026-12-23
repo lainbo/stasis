@@ -78,6 +78,18 @@ NSWindow *nativeWindow(QWidget *window)
     return ((__bridge NSView *)reinterpret_cast<void *>(window->winId())).window;
 }
 
+// 点击这个窗口时，不把本程序切到前台。只对 Qt::Tool 窗口有效。
+void preventActivation(NSWindow *nsWindow)
+{
+    // Qt::Tool 窗口默认在本程序不在前台时隐藏。
+    nsWindow.hidesOnDeactivate = NO;
+    nsWindow.styleMask |= NSWindowStyleMaskNonactivatingPanel;
+    // 窗口创建以后才加上 NonactivatingPanel 时，系统不会更新“点击时不激活程序”的标记，只能用这个没有公开的方法设置。
+    const SEL setter = NSSelectorFromString(@"_setPreventsActivation:");
+    if ([nsWindow respondsToSelector:setter])
+        reinterpret_cast<void (*)(id, SEL, BOOL)>([nsWindow methodForSelector:setter])(nsWindow, setter, YES);
+}
+
 } // namespace
 
 void prepareOverlayWindow(QWidget *window)
@@ -93,6 +105,12 @@ void prepareOverlayWindow(QWidget *window)
     nsWindow.ignoresMouseEvents = window->windowFlags().testFlag(Qt::WindowTransparentForInput);
 }
 
+void prepareRecordingBar(QWidget *window)
+{
+    prepareOverlayWindow(window);
+    preventActivation(nativeWindow(window));
+}
+
 void preparePinnedWindow(QWidget *window)
 {
     NSWindow *nsWindow = nativeWindow(window);
@@ -100,15 +118,9 @@ void preparePinnedWindow(QWidget *window)
     nsWindow.collectionBehavior = NSWindowCollectionBehaviorCanJoinAllSpaces
         | NSWindowCollectionBehaviorFullScreenAuxiliary | NSWindowCollectionBehaviorIgnoresCycle;
     nsWindow.animationBehavior = NSWindowAnimationBehaviorNone;
-    // Qt::Tool 窗口默认在本程序不在前台时隐藏。
-    nsWindow.hidesOnDeactivate = NO;
     // 贴图自己处理边和角的拖动，不让系统同时缩放窗口。
-    nsWindow.styleMask = (nsWindow.styleMask & ~NSWindowStyleMaskResizable) | NSWindowStyleMaskNonactivatingPanel;
-    // 窗口创建以后才加上 NonactivatingPanel 时，系统不会更新“点击时不激活程序”的标记，只能用这个没有公开的方法设置。
-    const SEL preventActivation = NSSelectorFromString(@"_setPreventsActivation:");
-    if ([nsWindow respondsToSelector:preventActivation])
-        reinterpret_cast<void (*)(id, SEL, BOOL)>([nsWindow methodForSelector:preventActivation])(
-            nsWindow, preventActivation, YES);
+    nsWindow.styleMask &= ~NSWindowStyleMaskResizable;
+    preventActivation(nsWindow);
 
     static const char kCursorKeeper = 0;
     NSView *view = nsWindow.contentView;

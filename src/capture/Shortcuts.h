@@ -27,6 +27,7 @@ struct Command {
 const Command &captureCommand();
 const Command &pinCopiedCommand();
 const Command &longCaptureCommand();
+const Command &recordCommand();
 const Command &pinCommand();
 const Command &extractTextCommand();
 const Command &saveCommand();

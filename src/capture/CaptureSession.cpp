@@ -5,6 +5,7 @@
 #include "capture/CopiedScreenshot.h"
 #include "capture/Magnifier.h"
 #include "capture/PinnedImage.h"
+#include "capture/ScreenRecorder.h"
 #include "capture/ScrollCapture.h"
 #include "capture/Shortcuts.h"
 #include "capture/TargetPicker.h"
@@ -37,10 +38,10 @@ CaptureSession::CaptureSession(const QList<platform::ScreenFrame> &frames, const
         screens.append(frame.geometry);
     m_picker = new TargetPicker(windows, screens, this);
 
-    auto *cancelAction = new QAction(QIcon(QStringLiteral(":/icons/close.svg")), tr("退出截图"), this);
-    cancelAction->setShortcuts(kLeaveKeys);
-    showShortcutInToolTip(cancelAction);
-    connect(cancelAction, &QAction::triggered, this, &CaptureSession::finish);
+    m_leaveAction = new QAction(QIcon(QStringLiteral(":/icons/close.svg")), tr("退出截图"), this);
+    m_leaveAction->setShortcuts(kLeaveKeys);
+    showShortcutInToolTip(m_leaveAction);
+    connect(m_leaveAction, &QAction::triggered, this, &CaptureSession::finish);
 
     const auto createAction = [this](const Command &command, const QList<QKeySequence> &fixed = {}) {
         QAction *action = Shortcuts::shared()->createAction(command, this, fixed);
@@ -59,6 +60,9 @@ CaptureSession::CaptureSession(const QList<platform::ScreenFrame> &frames, const
     m_scrollAction = createAction(longCaptureCommand());
     m_scrollAction->setCheckable(true);
     connect(m_scrollAction, &QAction::toggled, this, &CaptureSession::setScrolling);
+    m_recordAction = createAction(recordCommand());
+    m_recordAction->setCheckable(true);
+    connect(m_recordAction, &QAction::toggled, this, &CaptureSession::setRecording);
     // 选了标注工具就停下来画。
     connect(m_tools, &ToolState::toolChanged, this, [this] {
         if (m_tools->tool())
@@ -76,7 +80,8 @@ CaptureSession::CaptureSession(const QList<platform::ScreenFrame> &frames, const
             [this](bool checked) { m_scroll->setDirection(checked ? Qt::Horizontal : Qt::Vertical); });
 
     const QList<QList<QAction *>> toolbarItems{
-        {}, {m_scrollAction}, {}, {cancelAction}, {m_pinAction}, {textAction}, {saveAction}, {m_copyAction},
+        {},           {m_scrollAction}, {m_recordAction}, {}, {m_leaveAction}, {m_pinAction},
+        {textAction}, {saveAction},     {m_copyAction},
     };
     m_scrollToolbarItems = m_tools->toolbarItems() + toolbarItems;
     const auto afterScroll = m_scrollToolbarItems.indexOf({m_scrollAction}) + 1;
@@ -112,13 +117,18 @@ CaptureSession::CaptureSession(const QList<platform::ScreenFrame> &frames, const
 
 CaptureSession::~CaptureSession() = default;
 
-void CaptureSession::start()
+void CaptureSession::showOverlays()
 {
     for (const auto &overlay : m_overlays) {
         platform::prepareOverlayWindow(overlay.get());
         overlay->show();
     }
     platform::activateApp();
+}
+
+void CaptureSession::start()
+{
+    showOverlays();
 
     // 让鼠标所在屏幕的窗口接收键盘输入。
     const QPoint cursor = QCursor::pos();
@@ -207,6 +217,27 @@ void CaptureSession::setScrolling(bool scrolling)
     m_scroll->activate();
 }
 
+void CaptureSession::setRecording(bool recording)
+{
+    CaptureOverlay *overlay = selectedOverlay();
+    if (!recording) {
+        showOverlays();
+        overlay->activateWindow();
+        m_recorder->hide();
+        // 现在正在处理它的工具栏上按钮的点击。
+        m_recorder.release()->deleteLater();
+        return;
+    }
+    m_scrollAction->setChecked(false);
+    closeTool();
+    m_recorder = std::make_unique<ScreenRecorder>(overlay->geometry(), overlay->selection(), overlay->imageScale(),
+                                                  m_recordAction, m_leaveAction);
+    connect(m_recorder.get(), &ScreenRecorder::finished, this, &CaptureSession::finish);
+    m_recorder->show();
+    for (const auto &other : m_overlays)
+        other->hide();
+}
+
 void CaptureSession::takeLongImage()
 {
     if (const auto image = m_scroll->result())
@@ -268,12 +299,17 @@ void CaptureSession::hideWindows()
 {
     if (m_scroll)
         m_scroll->stop();
+    if (m_recorder)
+        m_recorder->hide();
     for (const auto &overlay : m_overlays)
         overlay->hide();
 }
 
 void CaptureSession::finish()
 {
+    // 录屏时用户可以换到别的程序，先记下现在用的是哪个，再回到它。
+    if (m_recorder)
+        platform::activateApp();
     hideWindows();
     platform::restorePreviousApp();
     emit finished();

@@ -1,0 +1,112 @@
+#pragma once
+
+#include "platform/KeyPresses.h"
+#include "platform/OutsideClicks.h"
+#include "platform/ScreenRecording.h"
+#include "recording/FrameEffects.h"
+#include "recording/FrameWriter.h"
+#include "recording/RecordingFormat.h"
+
+#include <QList>
+#include <QObject>
+#include <QRect>
+#include <QString>
+
+#include <atomic>
+#include <memory>
+
+class QAction;
+class QActionGroup;
+class QLabel;
+class QWidget;
+
+namespace stasis {
+
+class CaptureToolbar;
+
+// 录屏的过程。截图窗口收起，露出真实的画面，屏幕上只有一圈边框标出录制的范围，和它旁边的工具栏。
+// 先选录什么、录成什么格式，再开始录，录完以后复制或保存。录好的画面里没有这些窗口。
+class ScreenRecorder : public QObject {
+    Q_OBJECT
+
+public:
+    // screen 是显示器在全局坐标系里的位置，selection 从显示器的左上角算起，scale 是屏幕的缩放比例。
+    // recordAction 勾选表示在录屏的界面里，取消勾选回到截图。leaveAction 退出截图。
+    ScreenRecorder(const QRect &screen, const QRect &selection, qreal scale, QAction *recordAction,
+                   QAction *leaveAction);
+    ~ScreenRecorder() override;
+
+    // 显示边框和工具栏，工具栏接收键盘输入。
+    void show();
+    void hide();
+
+signals:
+    // 录屏已经复制、保存或放弃，窗口可能还在。
+    void finished();
+
+private:
+    class Frame;
+    struct FormatOption;
+
+    QAction *createOption(const QString &name, const QString &icon, const QString &detail);
+    // 列出录成什么格式、录不录声音和各种效果，沿用上次的选择。
+    void createOptions();
+    const FormatOption &format() const;
+    recording::ClickEffect clickEffect() const;
+    void setMicrophoneOn(bool on);
+    void setKeysOn(bool on);
+    // 没有权限时说明原因，返回用户要不要打开系统设置。
+    bool askToOpenSettings(const QString &title, const QString &detail);
+
+    void startRecording();
+    // 不再录了，等文件写完。
+    void stopRecording();
+    // 录完了，error 是失败的原因。
+    void showResult(const QString &error);
+    void discard();
+    void copy();
+    void save();
+
+    void showBar();
+    // 换一组按钮。status 不为空时显示在最前面。
+    void setToolbar(const QList<QList<QAction *>> &items, const QString &status = {});
+    void setStatus(const QString &status);
+    // 录制的范围，从显示器的左上角算起。
+    QRect recordedArea() const;
+    void placeWindows();
+
+    QRect m_screen;
+    QRect m_selection;
+    qreal m_scale;
+
+    QAction *m_fullScreenAction = nullptr;
+    QActionGroup *m_formats = nullptr;
+    QAction *m_systemAudioAction = nullptr;
+    QAction *m_microphoneAction = nullptr;
+    QActionGroup *m_clickEffects = nullptr;
+    QAction *m_keysAction = nullptr;
+    QAction *m_stopAction = nullptr;
+    QAction *m_discardAction = nullptr;
+
+    std::unique_ptr<Frame> m_frame;
+    // 工具栏在一个透明窗口里。
+    std::unique_ptr<QWidget> m_barWindow;
+    CaptureToolbar *m_toolbar = nullptr;
+    QLabel *m_status = nullptr;
+
+    // 正在录或录好的文件。
+    QString m_path;
+    // 录制被系统停止的原因。
+    QString m_stopReason;
+    // 最后一帧的时间，单位是毫秒。在后台线程里更新。
+    std::atomic<qint64> m_time = 0;
+    std::unique_ptr<recording::FrameEffects> m_effects;
+    // 录 MP4 时为空，由系统编码。
+    std::unique_ptr<recording::FrameWriter> m_writer;
+    std::unique_ptr<platform::OutsideClickWatcher> m_clicks;
+    std::unique_ptr<platform::KeyPressWatcher> m_keys;
+    // 它的回调用到上面的成员，所以先销毁它。
+    std::unique_ptr<platform::ScreenRecording> m_recording;
+};
+
+} // namespace stasis

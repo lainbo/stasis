@@ -1,10 +1,10 @@
 #include "capture/ScrollCapture.h"
 
 #include "capture/CaptureToolbar.h"
+#include "capture/FloatingWindow.h"
 #include "capture/MouseKeys.h"
 #include "capture/PanelLayout.h"
 #include "capture/ScrollPreview.h"
-#include "platform/Windowing.h"
 
 #include <QMouseEvent>
 #include <QPainter>
@@ -23,29 +23,6 @@ namespace {
 constexpr int kMinLength = 40;
 // 把手沿选区边和垂直于边的长度。
 constexpr QSize kHandleSize(56, 14);
-
-// 浮在屏幕最上层、没有标题栏的透明窗口。
-void makeFloating(QWidget *window, Qt::WindowFlags flags = {})
-{
-    window->setWindowFlags(Qt::Window | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint | Qt::NoDropShadowWindowHint
-                           | flags);
-    window->setAttribute(Qt::WA_TranslucentBackground);
-}
-
-// 装面板的窗口。半透明的顶层窗口不画样式表背景，所以面板是里面的子控件，窗口只露出圆角外的透明部分。
-std::unique_ptr<QWidget> createPanelWindow(const QString &name, Qt::WindowFlags flags = {})
-{
-    auto window = std::make_unique<QWidget>();
-    makeFloating(window.get(), flags);
-    window->setObjectName(name);
-    return window;
-}
-
-void showFloating(QWidget *window)
-{
-    platform::prepareOverlayWindow(window);
-    window->show();
-}
 
 } // namespace
 
@@ -179,7 +156,7 @@ void ScrollCapture::start()
             return;
         if (button == Qt::RightButton)
             emit backRequested(pos);
-        else
+        else if (button == Qt::MiddleButton)
             emit pinRequested();
     });
     startStream();

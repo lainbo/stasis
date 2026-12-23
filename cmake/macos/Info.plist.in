@@ -36,6 +36,8 @@
 	<true/>
 	<key>NSHighResolutionCapable</key>
 	<true/>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>录屏时录下麦克风的声音</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
 </dict>

@@ -15,8 +15,10 @@
 #include "capture/Tools.h"
 #include "platform/FontNames.h"
 #include "platform/GlobalHotkey.h"
+#include "platform/KeyPresses.h"
 #include "platform/OutsideClicks.h"
 #include "platform/ScreenCapture.h"
+#include "platform/ScreenRecording.h"
 #include "platform/WindowDetection.h"
 #include "platform/Windowing.h"
 #include "settings/SettingsWindow.h"
@@ -39,6 +41,7 @@
 #include <QFileDialog>
 #include <QFontDatabase>
 #include <QHash>
+#include <QImageReader>
 #include <QInputMethod>
 #include <QInputMethodEvent>
 #include <QLabel>
@@ -66,6 +69,9 @@
 #include <QVariantAnimation>
 #include <QWheelEvent>
 #include <QWindow>
+
+#include <mkvparser/mkvparser.h>
+#include <mkvparser/mkvreader.h>
 
 #include <algorithm>
 #include <array>
@@ -142,6 +148,68 @@ struct FakeOutsideClicks : platform::OutsideClickWatcher {
 
     std::function<void(Qt::MouseButton, const QPoint &)> onPress;
 };
+
+// 正在进行的录屏。画面和声音由测试送出，时间也由测试决定。
+struct FakeRecording : platform::ScreenRecording {
+    static inline FakeRecording *current = nullptr;
+    // 结束时报告的错误。
+    static inline QString error;
+
+    FakeRecording(const platform::RecordingOptions &options, platform::RecordingHandlers handlers)
+        : options(options)
+        , handlers(std::move(handlers))
+    {
+        current = this;
+    }
+    ~FakeRecording() override { current = nullptr; }
+
+    void finish(std::function<void(const QString &)> done) override
+    {
+        if (QFile file(options.mp4Path); !options.mp4Path.isEmpty() && file.open(QFile::WriteOnly))
+            file.write("mp4");
+        QTimer::singleShot(0, qApp, [done = std::move(done)] { done(error); });
+    }
+
+    // 送出 time 毫秒时的画面，返回录进视频的样子。
+    static QImage send(QImage frame, qint64 time)
+    {
+        current->handlers.onFrame(frame, time);
+        QCoreApplication::processEvents();
+        return frame;
+    }
+
+    // 大小符合要求的白色画面。
+    static QImage blank()
+    {
+        QImage frame(current->options.size, QImage::Format_RGB32);
+        frame.fill(Qt::white);
+        return frame;
+    }
+
+    platform::RecordingOptions options;
+    platform::RecordingHandlers handlers;
+};
+
+// 正在监听按键。
+struct FakeKeyPresses : platform::KeyPressWatcher {
+    static inline FakeKeyPresses *current = nullptr;
+
+    explicit FakeKeyPresses(std::function<void(QKeyCombination)> onPress)
+        : onPress(std::move(onPress))
+    {
+        current = this;
+    }
+    ~FakeKeyPresses() override { current = nullptr; }
+
+    std::function<void(QKeyCombination)> onPress;
+};
+
+// 有没有录屏时另外用到的权限，和用户会不会同意使用麦克风。
+bool microphoneAllowed = false;
+bool microphoneWillBeAllowed = false;
+bool keyPressesAllowed = false;
+// 有没有打开系统设置里的权限页面。
+bool accessSettingsOpened = false;
 
 // 其他程序的界面元素。程序什么时候回答由测试决定。
 struct FakeFinder : platform::ElementFinder {
@@ -241,6 +309,11 @@ void prepareOverlayWindow(QWidget *window)
     preparedWindows.insert(window);
 }
 
+void prepareRecordingBar(QWidget *window)
+{
+    preparedWindows.insert(window);
+}
+
 void preparePinnedWindow(QWidget *window)
 {
     preparedWindows.insert(window);
@@ -285,6 +358,45 @@ std::unique_ptr<ScreenStream> startScreenStream(const QRect &area, std::function
 std::unique_ptr<OutsideClickWatcher> watchOutsideClicks(std::function<void(Qt::MouseButton, const QPoint &)> onPress)
 {
     return std::make_unique<FakeOutsideClicks>(std::move(onPress));
+}
+
+std::unique_ptr<ScreenRecording> startScreenRecording(const RecordingOptions &options, RecordingHandlers handlers)
+{
+    return std::make_unique<FakeRecording>(options, std::move(handlers));
+}
+
+bool hasMicrophoneAccess()
+{
+    return microphoneAllowed;
+}
+
+void requestMicrophoneAccess(std::function<void(bool)> done)
+{
+    // 用户过一会儿才回答系统的提示。
+    QTimer::singleShot(50, qApp, [done = std::move(done)] {
+        microphoneAllowed = microphoneWillBeAllowed;
+        done(microphoneAllowed);
+    });
+}
+
+void openMicrophoneSettings()
+{
+    accessSettingsOpened = true;
+}
+
+std::unique_ptr<KeyPressWatcher> watchKeyPresses(std::function<void(QKeyCombination)> onPress)
+{
+    return std::make_unique<FakeKeyPresses>(std::move(onPress));
+}
+
+bool hasKeyPressAccess()
+{
+    return keyPressesAllowed;
+}
+
+void requestKeyPressAccess()
+{
+    accessSettingsOpened = true;
 }
 
 void closeOutsideMenus()
@@ -747,6 +859,38 @@ private slots:
     void longCaptureCanBeCopiedOrCanceled();
     void longCaptureReportsErrors();
     void longCaptureFreesOtherScreens();
+    void recordingShowsLiveScreen();
+    void recordingCanBeLeft();
+    void recordingCoversSelectionOrScreen_data();
+    void recordingCoversSelectionOrScreen();
+    void recordingSizeIsLimited_data();
+    void recordingSizeIsLimited();
+    void clicksAreShownInRecording_data();
+    void clicksAreShownInRecording();
+    void clicksCanBeHidden();
+    void dentPushesScreenIn();
+    void keysAreShownInRecording();
+    void manyKeysFitInRecording();
+    void keysNeedAccess();
+    void microphoneNeedsAccess_data();
+    void microphoneNeedsAccess();
+    void microphoneAnsweredAfterLeaving();
+    void gifHasNoSound();
+    void systemAudioIsRecorded();
+    void gifPlaysRecording();
+    void gifKeepsColors();
+    void webmPlaysRecording();
+    void recordingTimeIsShown();
+    void recordingCanBeCopied();
+    void recordingCanBeSaved();
+    void recordingCanBeDiscarded_data();
+    void recordingCanBeDiscarded();
+    void interruptedRecordingIsKept();
+    void failedRecordingIsReported_data();
+    void failedRecordingIsReported();
+    void recordingReturnsToPreviousApp();
+    void recordingOptionsAreRemembered();
+    void recordingStartsFromLongCapture();
     void pinAppearsInPlace_data();
     void pinAppearsInPlace();
     void middleClickPinsOnlySelection();
@@ -933,6 +1077,23 @@ private:
     void dragHandle(QWidget *handle, const QPoint &offset) const;
     // 停止滚动截取，回到截图窗口，返回导出的长图。
     QImage stoppedLongCapture() const;
+    // 框选 selection，进入录屏，再点 options 里的按钮。
+    void openRecorder(const QStringList &options = {}, const QRect &selection = kSelection);
+    // 同上，并开始录制。
+    void startRecording(const QStringList &options = {}, const QRect &selection = kSelection);
+    // 点“完成”，等录好的文件可以复制或保存。
+    void finishRecording();
+    // 录屏现在显示的工具栏，没有时为空。
+    CaptureToolbar *recordingBar() const;
+    // 录屏范围的边框。
+    QWidget *recordingFrame() const;
+    // 录屏工具栏上显示的时间和大小。
+    QString recordingStatus() const { return recordingBar()->findChild<QLabel *>("status")->text(); }
+    bool isRecordingOptionOn(const QString &text) const;
+    // 点 bar 里的 text，关掉随后弹出的对话框。choice 是对话框里要点的按钮，返回对话框的标题。
+    QString clickAndAnswer(const QString &text, const QString &choice);
+    // 剪贴板里的文件。
+    QString copiedFile() const;
     CaptureOverlay *secondOverlay() const;
     // overlay 上的放大镜，没有显示时为空。
     QWidget *magnifier(const CaptureOverlay *overlay) const;
@@ -959,7 +1120,8 @@ private:
     // 同上，加上停在 mouse 的指针。只有画标注时的准星是图片，其他指针由系统画，这里看不到。
     QImage shownWithCursor(const QPoint &mouse) const;
 
-    QTemporaryDir m_settingsDir;
+    // 设置和录屏的临时文件都放在这里，测试完一起删除。
+    QTemporaryDir m_dataDir;
     WindowMonitor m_monitor;
     std::unique_ptr<CaptureSession> m_session;
     // 第一块屏幕的截图窗口。
@@ -973,7 +1135,8 @@ private:
 void CaptureTest::initTestCase()
 {
     QSettings::setDefaultFormat(QSettings::IniFormat);
-    QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, m_settingsDir.path());
+    QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, m_dataDir.path());
+    qputenv("TMPDIR", m_dataDir.path().toLocal8Bit());
     qApp->installEventFilter(&m_monitor);
     // 和真实的程序用同一个字体。在后台运行时 Qt 默认用另一个。
     QApplication::setFont(QFont(".AppleSystemUIFont"));
@@ -985,6 +1148,11 @@ void CaptureTest::init()
     QSettings().clear();
     previousAppRestored = false;
     takenHotkeys.clear();
+    FakeRecording::error.clear();
+    microphoneAllowed = false;
+    microphoneWillBeAllowed = false;
+    keyPressesAllowed = false;
+    accessSettingsOpened = false;
     openWithSelection();
 }
 
@@ -7095,6 +7263,798 @@ QImage CaptureTest::shownPin(PinnedImage *pin) const
     image.setDevicePixelRatio(kScale);
     pin->render(&image);
     return image;
+}
+
+CaptureToolbar *CaptureTest::recordingBar() const
+{
+    const QWidget *window = scrollWindow("recordingBar");
+    if (!window)
+        return nullptr;
+    const auto bars = window->findChildren<CaptureToolbar *>();
+    const auto visible = std::ranges::find_if(bars, &QWidget::isVisible);
+    return visible != bars.end() ? *visible : nullptr;
+}
+
+QWidget *CaptureTest::recordingFrame() const
+{
+    return scrollWindow("recordingFrame");
+}
+
+void CaptureTest::openRecorder(const QStringList &options, const QRect &selection)
+{
+    open({plainFrame(), plainFrame({kScreenSize.width(), 0})});
+    drag(m_overlay, selection.topLeft(), selection.topLeft() + QPoint(selection.width(), selection.height()));
+    clickButton(toolbar(), "录屏");
+    QVERIFY(recordingBar());
+    for (const QString &option : options)
+        clickButton(recordingBar(), option);
+}
+
+void CaptureTest::startRecording(const QStringList &options, const QRect &selection)
+{
+    openRecorder(options, selection);
+    clickButton(recordingBar(), "开始录制");
+    QVERIFY(FakeRecording::current);
+}
+
+void CaptureTest::finishRecording()
+{
+    clickButton(recordingBar(), "完成");
+    QVERIFY(QTest::qWaitFor([] { return !FakeRecording::current; }));
+}
+
+bool CaptureTest::isRecordingOptionOn(const QString &text) const
+{
+    const auto buttons = recordingBar()->findChildren<QToolButton *>();
+    return (*std::ranges::find_if(buttons, [&](const auto *button) { return button->defaultAction()->text() == text; }))
+        ->isChecked();
+}
+
+QString CaptureTest::clickAndAnswer(const QString &text, const QString &choice)
+{
+    QString title;
+    // 对话框关闭之前不会返回，所以先安排好怎样结束它。
+    QTimer::singleShot(100, this, [&] {
+        auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
+        title = box->text();
+        for (QAbstractButton *button : box->buttons()) {
+            if (button->text() == choice)
+                button->click();
+        }
+    });
+    clickButton(recordingBar(), text);
+    [[maybe_unused]] const bool closed =
+        QTest::qWaitFor([&] { return !title.isEmpty() && !QApplication::activeModalWidget(); });
+    return title;
+}
+
+QString CaptureTest::copiedFile() const
+{
+    return QGuiApplication::clipboard()->mimeData()->urls().value(0).toLocalFile();
+}
+
+void CaptureTest::recordingShowsLiveScreen()
+{
+    openRecorder();
+    // 露出真实的画面，点击交给下面的程序，可以把别的窗口拖进来。
+    QVERIFY(!m_overlay->isVisible());
+    QVERIFY(!secondOverlay()->isVisible());
+    QVERIFY(recordingFrame()->windowFlags().testFlag(Qt::WindowTransparentForInput));
+
+    // 只有选区外面一圈边框，里面和远处都是透明的。开始录制后颜色变了，才知道正在录。
+    const auto border = [this](QColor *color) {
+        const QImage image = recordingFrame()->grab().toImage().convertToFormat(QImage::Format_ARGB32);
+        const qreal scale = image.devicePixelRatio();
+        QCOMPARE(recordingFrame()->geometry(), QRect({}, kScreenSize));
+        const QRect inside(kSelection.topLeft() * scale, kSelection.size() * scale);
+        const QRect outside = inside.adjusted(-8, -8, 8, 8);
+        for (int y = 0; y < image.height(); ++y) {
+            for (int x = 0; x < image.width(); ++x) {
+                if (inside.contains(x, y) || !outside.contains(x, y))
+                    QCOMPARE(qAlpha(image.pixel(x, y)), 0);
+            }
+        }
+        *color = image.pixelColor(inside.center().x(), inside.top() - 2);
+        for (const QPoint &pos :
+             {QPoint(inside.left() - 2, inside.center().y()), QPoint(inside.right() + 2, inside.center().y()),
+              QPoint(inside.center().x(), inside.bottom() + 2)})
+            QCOMPARE(image.pixelColor(pos), *color);
+        QCOMPARE(color->alpha(), 255);
+    };
+    QColor waiting;
+    border(&waiting);
+    clickButton(recordingBar(), "开始录制");
+    QColor recording;
+    border(&recording);
+    QVERIFY(waiting != recording);
+    // 录制时没有退回截图和改选项的按钮。
+    for (const QToolButton *button : recordingBar()->findChildren<QToolButton *>())
+        QVERIFY(button->text() == "完成" || button->text() == "放弃");
+}
+
+void CaptureTest::recordingCanBeLeft()
+{
+    openWithSelection();
+    draw(toolSpec(Tool::Rectangle), {200, 150}, {300, 250});
+    QVERIFY(openTool(toolSpec(Tool::Rectangle)));
+    draw(toolSpec(Tool::Rectangle), {200, 150}, {300, 250});
+    const QImage annotated = exported();
+    QTest::keyClick(m_overlay, Qt::Key_R);
+    QVERIFY(recordingBar());
+    QVERIFY(!propertyBar()->isVisible());
+    // 误按时再按一次就回去，画好的标注还在。
+    QVERIFY(QTest::qWaitForWindowActive(recordingBar()->window()));
+    QTest::keyClick(recordingBar(), Qt::Key_R);
+    QVERIFY(!recordingBar());
+    QVERIFY(!recordingFrame());
+    QVERIFY(m_overlay->isVisible());
+    QCOMPARE(difference(exported(), annotated), "");
+
+    clickButton(toolbar(), "录屏");
+    QVERIFY(QTest::qWaitForWindowActive(recordingBar()->window()));
+    QSignalSpy finished(m_session.get(), &CaptureSession::finished);
+    QTest::keyClick(recordingBar(), Qt::Key_Escape);
+    QCOMPARE(finished.count(), 1);
+}
+
+void CaptureTest::recordingCoversSelectionOrScreen_data()
+{
+    QTest::addColumn<QString>("format");
+    QTest::addColumn<bool>("fullScreen");
+    QTest::addColumn<QRectF>("area");
+    QTest::addColumn<QSize>("size");
+    constexpr QRectF selection(110, 90, 301, 201);
+    constexpr QRectF screen(QPointF(), kScreenSize);
+    QTest::newRow("MP4 选区") << "MP4" << false << selection << QSize(602, 402);
+    QTest::newRow("MP4 全屏") << "MP4" << true << screen << kScreenSize * kScale;
+    QTest::newRow("WebM 选区") << "WebM" << false << selection << QSize(602, 402);
+    QTest::newRow("WebM 全屏") << "WebM" << true << screen << kScreenSize * kScale;
+    // GIF 按屏幕上看到的大小录。宽和高是单数时少录 1 像素，不缩放画面。
+    QTest::newRow("GIF 选区") << "GIF" << false << QRectF(110, 90, 300, 200) << QSize(300, 200);
+    QTest::newRow("GIF 全屏") << "GIF" << true << screen << kScreenSize;
+}
+
+void CaptureTest::recordingCoversSelectionOrScreen()
+{
+    QFETCH(QString, format);
+    QFETCH(bool, fullScreen);
+    QFETCH(QRectF, area);
+    QFETCH(QSize, size);
+    // 选区在第二块屏幕上，只录那一块。
+    const QPoint origin(kScreenSize.width(), 0);
+    open({plainFrame(origin), plainFrame()});
+    drag(m_overlay, {110, 90}, {411, 291});
+    clickButton(toolbar(), "录屏");
+    clickButton(recordingBar(), format);
+    clickButton(recordingBar(), "全屏");
+    if (!fullScreen)
+        clickButton(recordingBar(), "选区");
+    // 工具栏总是在屏幕里面。
+    QVERIFY(QRect(origin, kScreenSize).contains(recordingBar()->window()->geometry()));
+    QCOMPARE(recordingFrame()->geometry(), QRect(origin, kScreenSize));
+    // 录整块屏幕时边框画在屏幕里面，也看得到。
+    QCOMPARE(recordingFrame()->grab().toImage().pixelColor(1, 1).alpha() > 0, fullScreen);
+    clickButton(recordingBar(), "开始录制");
+    QVERIFY(FakeRecording::current);
+
+    const platform::RecordingOptions &options = FakeRecording::current->options;
+    QCOMPARE(options.area, area.translated(origin));
+    QCOMPARE(options.size, size);
+    QCOMPARE(options.framesPerSecond, format == "GIF" ? 12 : 30);
+    QVERIFY(!options.systemAudio);
+    QVERIFY(!options.microphone);
+    QCOMPARE(options.mp4Path.isEmpty(), format != "MP4");
+}
+
+void CaptureTest::recordingSizeIsLimited_data()
+{
+    QTest::addColumn<QString>("format");
+    QTest::addColumn<QSize>("screen");
+    QTest::addColumn<QSize>("size");
+    QTest::newRow("MP4") << "MP4" << QSize(2560, 1440) << QSize(3840, 2160);
+    QTest::newRow("MP4 很长") << "MP4" << QSize(3000, 200) << QSize(4096, 272);
+    QTest::newRow("WebM") << "WebM" << QSize(2560, 1440) << QSize(2560, 1440);
+    QTest::newRow("GIF") << "GIF" << QSize(2560, 1440) << QSize(1364, 768);
+}
+
+void CaptureTest::recordingSizeIsLimited()
+{
+    QFETCH(QString, format);
+    QFETCH(QSize, screen);
+    QFETCH(QSize, size);
+    QImage image(screen * kScale, QImage::Format_RGB32);
+    image.fill(Qt::white);
+    image.setDevicePixelRatio(kScale);
+    open({{QRect({}, screen), image}});
+    drag(m_overlay, {300, 50}, {600, 150});
+    clickButton(toolbar(), "录屏");
+    clickButton(recordingBar(), format);
+    clickButton(recordingBar(), "全屏");
+    clickButton(recordingBar(), "开始录制");
+    const platform::RecordingOptions &options = FakeRecording::current->options;
+    QCOMPARE(options.size, size);
+    // 画面不变形，最多在边上少录一点。
+    const qreal scale = qreal(size.width()) / options.area.width();
+    QVERIFY(std::abs(options.area.height() * scale - size.height()) < 0.01);
+    QVERIFY((screen.width() - options.area.width()) * scale < 2);
+    QVERIFY((screen.height() - options.area.height()) * scale < 2);
+}
+
+void CaptureTest::clicksAreShownInRecording_data()
+{
+    QTest::addColumn<QStringList>("options");
+    QTest::addColumn<Qt::MouseButton>("button");
+    // 默认显示水波纹。
+    QTest::newRow("水波纹") << QStringList{} << Qt::LeftButton;
+    QTest::newRow("水波纹 右键") << QStringList{} << Qt::RightButton;
+    QTest::newRow("凹陷") << QStringList{"凹陷"} << Qt::LeftButton;
+    QTest::newRow("凹陷 GIF") << QStringList{"GIF", "凹陷"} << Qt::LeftButton;
+}
+
+void CaptureTest::clicksAreShownInRecording()
+{
+    QFETCH(QStringList, options);
+    QFETCH(Qt::MouseButton, button);
+    startRecording(options);
+    const QImage blank = FakeRecording::blank();
+    QCOMPARE(difference(FakeRecording::send(blank, 0), blank), "");
+
+    // 两次点击各自显示，互不影响。
+    const QList<QPoint> clicks{{150, 100}, {400, 200}};
+    FakeOutsideClicks::press(button, kSelection.topLeft() + clicks[0]);
+    QList<QRect> changed;
+    for (int time = 30; time <= 330; time += 30) {
+        if (time == 180)
+            FakeOutsideClicks::press(button, kSelection.topLeft() + clicks[1]);
+        QRegion region;
+        for (const QPoint &pixel : changedPixels(blank, FakeRecording::send(blank, time)))
+            region += QRect(pixel, QSize(1, 1));
+        changed.append(region.boundingRect());
+    }
+    const qreal scale = blank.width() / qreal(kSelection.width());
+    const QRect around(clicks[0] * scale - QPoint(80, 80) * scale, QSize(160, 160) * scale);
+    QVERIFY(changed[2].contains(clicks[0] * scale));
+    QVERIFY(around.contains(changed[2]));
+    QVERIFY(changed[8].contains(clicks[1] * scale));
+    // 过一会儿就消失。
+    FakeRecording::send(blank, 900);
+    QCOMPARE(difference(FakeRecording::send(blank, 930), blank), "");
+}
+
+void CaptureTest::clicksCanBeHidden()
+{
+    // 再点一次选中的效果就关掉。
+    startRecording({"水波纹"});
+    QVERIFY(!FakeOutsideClicks::current);
+}
+
+void CaptureTest::dentPushesScreenIn()
+{
+    startRecording({"凹陷"});
+    // 一圈黑线，圆心是点击的位置。
+    QImage frame = FakeRecording::blank();
+    const QPoint center(400, 300);
+    constexpr int kRadius = 50;
+    {
+        QPainter painter(&frame);
+        painter.setPen(QPen(Qt::black, 4));
+        painter.drawEllipse(center, kRadius, kRadius);
+    }
+    // 从圆心往右、往左，第一个深色像素离圆心多远。
+    const auto distance = [&](const QImage &image, int step) {
+        int offset = 0;
+        while (qGray(image.pixel(center.x() + offset * step, center.y())) > 100)
+            ++offset;
+        return offset;
+    };
+    FakeOutsideClicks::press(Qt::LeftButton, kSelection.topLeft() + center / kScale);
+    int smallest = kRadius;
+    for (int time = 0; time <= 150; time += 30) {
+        const QImage shown = FakeRecording::send(frame, time);
+        smallest = std::min(smallest, distance(shown, 1));
+        // 陷下去的画面仍然是对称的。
+        QVERIFY(std::abs(distance(shown, 1) - distance(shown, -1)) <= 2);
+    }
+    // 陷进屏幕里的内容离得远，看起来变小了。
+    QVERIFY2(smallest < kRadius * 0.9 && smallest > kRadius / 2, qPrintable(QString::number(smallest)));
+    // 点在录屏范围的角上时，只改变画面里的部分。
+    FakeRecording::send(frame, 1000);
+    FakeOutsideClicks::press(Qt::LeftButton, kSelection.topLeft());
+    FakeRecording::send(frame, 1030);
+    QVERIFY(!changedPixels(frame, FakeRecording::send(frame, 1090)).isEmpty());
+}
+
+void CaptureTest::keysAreShownInRecording()
+{
+    keyPressesAllowed = true;
+    startRecording({"按键"});
+    const QImage blank = FakeRecording::blank();
+    const auto shownArea = [&](qint64 time) {
+        QRegion region;
+        for (const QPoint &pixel : changedPixels(blank, FakeRecording::send(blank, time)))
+            region += QRect(pixel, QSize(1, 1));
+        return region.boundingRect();
+    };
+    QVERIFY(shownArea(0).isEmpty());
+    FakeKeyPresses::current->onPress(Qt::ControlModifier | Qt::Key_C);
+    const QRect one = shownArea(100);
+    // 在左下角。
+    const QRect corner(0, blank.height() - 120, 300, 120);
+    QVERIFY(!one.isEmpty() && corner.contains(one));
+    // 接着按的排在后面。
+    FakeKeyPresses::current->onPress(Qt::ControlModifier | Qt::Key_V);
+    const QRect two = shownArea(500);
+    QCOMPARE(two.topLeft(), one.topLeft());
+    QVERIFY(two.width() > one.width() * 3 / 2);
+    // 先按的先消失，剩下的移到最左边。
+    const QRect rest = shownArea(2000);
+    QCOMPARE(rest.topLeft(), one.topLeft());
+    QVERIFY(rest.width() < two.width());
+    shownArea(3000);
+    QVERIFY(shownArea(3030).isEmpty());
+
+    // 停止以后不再监听。
+    finishRecording();
+    QVERIFY(!FakeKeyPresses::current);
+}
+
+void CaptureTest::manyKeysFitInRecording()
+{
+    keyPressesAllowed = true;
+    startRecording({"按键"}, {100, 80, 160, 120});
+    const QImage blank = FakeRecording::blank();
+    for (int key = Qt::Key_A; key <= Qt::Key_Z; ++key)
+        FakeKeyPresses::current->onPress(Qt::Key(key));
+    const auto shown = [&] {
+        QRegion region;
+        for (const QPoint &pixel : changedPixels(blank, FakeRecording::send(blank, 100)))
+            region += QRect(pixel, QSize(1, 1));
+        return region.boundingRect();
+    };
+    // 放不下时只留最近按的，右边也留出空隙。
+    const QRect area = shown();
+    QVERIFY(area.width() > blank.width() / 2);
+    QVERIFY(area.right() < blank.width() - area.left() + 2);
+}
+
+void CaptureTest::keysNeedAccess()
+{
+    openRecorder();
+    QCOMPARE(clickAndAnswer("按键", "取消"), "显示按键需要“输入监控”权限");
+    QVERIFY(!accessSettingsOpened);
+    QVERIFY(!isRecordingOptionOn("按键"));
+    // 对话框关闭后还能继续。
+    QVERIFY(recordingBar()->isVisible() && recordingFrame()->isVisible());
+    clickAndAnswer("按键", "打开系统设置");
+    QVERIFY(accessSettingsOpened);
+    QVERIFY(!isRecordingOptionOn("按键"));
+    clickButton(recordingBar(), "开始录制");
+    QVERIFY(!FakeKeyPresses::current);
+}
+
+void CaptureTest::microphoneNeedsAccess_data()
+{
+    QTest::addColumn<QString>("format");
+    QTest::newRow("MP4") << "MP4";
+    QTest::newRow("WebM") << "WebM";
+}
+
+void CaptureTest::microphoneNeedsAccess()
+{
+    QFETCH(QString, format);
+    openRecorder({format});
+    QCOMPARE(clickAndAnswer("麦克风", "取消"), "没有使用麦克风的权限");
+    QVERIFY(!accessSettingsOpened);
+    clickAndAnswer("麦克风", "打开系统设置");
+    QVERIFY(accessSettingsOpened);
+    QVERIFY(!isRecordingOptionOn("麦克风"));
+
+    microphoneWillBeAllowed = true;
+    clickButton(recordingBar(), "麦克风");
+    QVERIFY(QTest::qWaitFor([this] { return isRecordingOptionOn("麦克风"); }));
+    clickButton(recordingBar(), "开始录制");
+    QVERIFY(FakeRecording::current->options.microphone);
+}
+
+void CaptureTest::microphoneAnsweredAfterLeaving()
+{
+    microphoneWillBeAllowed = true;
+    openRecorder();
+    clickButton(recordingBar(), "麦克风");
+    // 系统还在问的时候就退出录屏。
+    clickButton(recordingBar(), "录屏");
+    QVERIFY(!recordingBar());
+    QVERIFY(QTest::qWaitFor([] { return microphoneAllowed; }));
+    clickButton(toolbar(), "录屏");
+    QVERIFY(!isRecordingOptionOn("麦克风"));
+    clickButton(recordingBar(), "麦克风");
+    QVERIFY(isRecordingOptionOn("麦克风"));
+}
+
+void CaptureTest::gifHasNoSound()
+{
+    microphoneAllowed = true;
+    openRecorder({"电脑声音", "麦克风", "GIF"});
+    const auto buttons = recordingBar()->findChildren<QToolButton *>();
+    for (const QString &name : {"电脑声音", "麦克风"}) {
+        const auto sound = std::ranges::find_if(
+            buttons, [&](const QToolButton *button) { return button->defaultAction()->text() == name; });
+        QVERIFY(!(*sound)->isEnabled());
+    }
+    clickButton(recordingBar(), "开始录制");
+    QVERIFY(!FakeRecording::current->options.systemAudio);
+    QVERIFY(!FakeRecording::current->options.microphone);
+}
+
+void CaptureTest::systemAudioIsRecorded()
+{
+    // 只录电脑的声音，不需要麦克风的权限。
+    startRecording({"MP4", "电脑声音"});
+    QVERIFY(FakeRecording::current->options.systemAudio);
+    QVERIFY(!FakeRecording::current->options.microphone);
+}
+
+void CaptureTest::gifPlaysRecording()
+{
+    startRecording({"GIF"});
+    // 方块一步步往右移，中间停一会儿。
+    const auto frame = [](int step) {
+        QImage image = FakeRecording::blank();
+        QPainter(&image).fillRect(20 + step * 30, 40, 60, 50, Qt::blue);
+        return image;
+    };
+    const QList<std::pair<int, int>> sent{{0, 0}, {83, 1}, {167, 2}, {250, 2}, {1000, 2}, {1083, 3}, {1500, 3}};
+    for (const auto &[time, step] : sent)
+        FakeRecording::send(frame(step), time);
+    const QImage last = frame(3);
+    finishRecording();
+    clickButton(recordingBar(), "复制");
+
+    QImageReader reader(copiedFile());
+    QCOMPARE(reader.format(), "gif");
+    QCOMPARE(reader.loopCount(), -1);
+    // 没有变化的画面不重复保存，只是显示得久一些。
+    QCOMPARE(reader.imageCount(), 4);
+    const QList<int> delays{80, 90, 910};
+    for (int step = 0; step < 4; ++step) {
+        const QImage image = reader.read();
+        QCOMPARE(image.pixelColor(20 + step * 30 + 5, 60), QColor(Qt::blue));
+        QCOMPARE(image.pixelColor(20 + step * 30 - 5, 60), QColor(Qt::white));
+        if (step < delays.size())
+            QCOMPARE(reader.nextImageDelay(), delays[step]);
+        else
+            QCOMPARE(difference(image.convertToFormat(QImage::Format_RGB32), last), "");
+    }
+}
+
+void CaptureTest::gifKeepsColors()
+{
+    startRecording({"GIF", "全屏"});
+    // 颜色很多的画面：渐变，加上每个像素都不同的一块。
+    QImage frame = FakeRecording::blank();
+    for (int y = 0; y < frame.height(); ++y) {
+        for (int x = 0; x < frame.width(); ++x)
+            frame.setPixel(x, y,
+                           x < 400 ? qRgb(x * 255 / 400, y * 255 / 600, 128) : qRgb(x % 256, y % 256, (x * y) % 256));
+    }
+    FakeRecording::send(frame, 0);
+    // 之后换成另一种颜色很多的画面，两张都要对。
+    const QImage second = frame.flipped(Qt::Horizontal);
+    FakeRecording::send(second, 100);
+    finishRecording();
+    clickButton(recordingBar(), "复制");
+    QImageReader reader(copiedFile());
+    for (const QImage &expected : {frame, second}) {
+        const QImage shown = reader.read().convertToFormat(QImage::Format_RGB32);
+        QCOMPARE(shown.size(), expected.size());
+        // 只有 256 种颜色，每个像素的颜色会差一点，平均不能差太多。
+        qint64 error = 0;
+        for (int y = 0; y < shown.height(); ++y) {
+            for (int x = 0; x < shown.width(); ++x) {
+                const QRgb a = shown.pixel(x, y);
+                const QRgb b = expected.pixel(x, y);
+                error += std::abs(qRed(a) - qRed(b)) + std::abs(qGreen(a) - qGreen(b)) + std::abs(qBlue(a) - qBlue(b));
+            }
+        }
+        const qreal average = qreal(error) / (shown.width() * shown.height() * 3);
+        QVERIFY2(average < 14, qPrintable(QString::number(average)));
+    }
+}
+
+void CaptureTest::webmPlaysRecording()
+{
+    startRecording({"WebM", "电脑声音"});
+    constexpr int kFrames = 45;
+    for (int i = 0; i < kFrames; ++i) {
+        QImage frame = FakeRecording::blank();
+        QPainter(&frame).fillRect(i * 10, 100, 80, 80, Qt::red);
+        FakeRecording::send(frame, i * 1000 / 30);
+        FakeRecording::current->handlers.onSound(QByteArray("\xfc\xff\xfe", 3), i * 20);
+    }
+    const QSize size = FakeRecording::current->options.size;
+    finishRecording();
+    clickButton(recordingBar(), "复制");
+    QVERIFY(copiedFile().endsWith(".webm"));
+
+    mkvparser::MkvReader reader;
+    QCOMPARE(reader.Open(copiedFile().toLocal8Bit().constData()), 0);
+    long long position = 0;
+    mkvparser::EBMLHeader header;
+    QCOMPARE(header.Parse(&reader, position), 0);
+    QCOMPARE(header.m_docType, "webm");
+    mkvparser::Segment *created = nullptr;
+    QCOMPARE(mkvparser::Segment::CreateInstance(&reader, position, created), 0);
+    const std::unique_ptr<mkvparser::Segment> segment(created);
+    QCOMPARE(segment->Load(), 0);
+    QCOMPARE(segment->GetTracks()->GetTracksCount(), 2);
+    const auto *video = static_cast<const mkvparser::VideoTrack *>(segment->GetTracks()->GetTrackByIndex(0));
+    QCOMPARE(video->GetCodecId(), "V_AV1");
+    QCOMPARE(QSize(video->GetWidth(), video->GetHeight()), size);
+    const auto *sound = static_cast<const mkvparser::AudioTrack *>(segment->GetTracks()->GetTrackByIndex(1));
+    QCOMPARE(sound->GetCodecId(), "A_OPUS");
+    QCOMPARE(sound->GetSamplingRate(), 48000);
+    QCOMPARE(sound->GetChannels(), 2);
+    // 有索引才能拖动进度条。
+    QVERIFY(segment->GetCues());
+    // 总长到最后一帧显示完，一帧是 1/30 秒。
+    QCOMPARE(segment->GetInfo()->GetDuration() / 1000000, 1500);
+
+    QList<int> times;
+    int sounds = 0;
+    for (const mkvparser::Cluster *cluster = segment->GetFirst(); cluster && !cluster->EOS();
+         cluster = segment->GetNext(cluster)) {
+        const mkvparser::BlockEntry *entry = nullptr;
+        cluster->GetFirst(entry);
+        for (; entry && !entry->EOS(); cluster->GetNext(entry, entry)) {
+            const mkvparser::Block *block = entry->GetBlock();
+            if (block->GetTrackNumber() == sound->GetNumber()) {
+                ++sounds;
+                continue;
+            }
+            QCOMPARE(block->IsKey(), times.isEmpty());
+            times.append(int(block->GetTime(cluster) / 1000000));
+        }
+    }
+    QCOMPARE(sounds, kFrames);
+    QCOMPARE(times.size(), kFrames);
+    for (int i = 0; i < kFrames; ++i)
+        QCOMPARE(times[i], i * 1000 / 30);
+}
+
+void CaptureTest::recordingTimeIsShown()
+{
+    startRecording();
+    QCOMPARE(recordingStatus(), "00:00");
+    FakeRecording::send(FakeRecording::blank(), 0);
+    FakeRecording::send(FakeRecording::blank(), 65'400);
+    QCOMPARE(recordingStatus(), "01:05");
+    FakeRecording::send(FakeRecording::blank(), 3'725'000);
+    QCOMPARE(recordingStatus(), "1:02:05");
+    finishRecording();
+    // 录完显示时长和文件大小。
+    QVERIFY2(recordingStatus().startsWith("1:02:05") && recordingStatus().contains("3 "),
+             qPrintable(recordingStatus()));
+    QVERIFY(!recordingFrame());
+}
+
+void CaptureTest::recordingCanBeCopied()
+{
+    startRecording();
+    FakeRecording::send(FakeRecording::blank(), 0);
+    finishRecording();
+    QVERIFY(QTest::qWaitForWindowActive(recordingBar()->window()));
+    QSignalSpy finished(m_session.get(), &CaptureSession::finished);
+    QTest::keyClick(recordingBar(), Qt::Key_C, Qt::ControlModifier);
+    QCOMPARE(finished.count(), 1);
+    // 粘贴到聊天软件里就是这个文件，名字里有时间。
+    const QFileInfo file(copiedFile());
+    QVERIFY(file.exists());
+    QVERIFY2(QRegularExpression("^录屏 \\d{4}-\\d\\d-\\d\\d \\d\\d\\.\\d\\d\\.\\d\\d\\.mp4$")
+                 .match(file.fileName())
+                 .hasMatch(),
+             qPrintable(file.fileName()));
+    QVERIFY(QFile::remove(file.filePath()));
+}
+
+void CaptureTest::recordingCanBeSaved()
+{
+    startRecording();
+    FakeRecording::send(FakeRecording::blank(), 0);
+    const QString recorded = FakeRecording::current->options.mp4Path;
+    finishRecording();
+    QTemporaryDir directory;
+    QSignalSpy finished(m_session.get(), &CaptureSession::finished);
+    const auto save = [&](const std::function<void(QFileDialog *)> &finish) {
+        QTimer::singleShot(0, this, [&] { finish(qobject_cast<QFileDialog *>(QApplication::activeModalWidget())); });
+        clickButton(recordingBar(), "保存");
+    };
+    // 取消以后还可以再保存，录好的内容不丢。
+    save([](QFileDialog *dialog) { dialog->reject(); });
+    QCOMPARE(finished.count(), 0);
+    QVERIFY(recordingBar());
+
+    // 写不进去时说明原因，也可以换个地方再保存。
+    QFile::setPermissions(directory.path(), QFile::ReadOwner | QFile::ExeOwner);
+    QString warning;
+    save([&](QFileDialog *dialog) {
+        dialog->selectFile(directory.filePath("录屏.mp4"));
+        QTimer::singleShot(100, this, [&] {
+            auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
+            warning = box->text();
+            box->close();
+        });
+        QMetaObject::invokeMethod(dialog, "accept");
+    });
+    QFile::setPermissions(directory.path(), QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+    QCOMPARE(warning, "无法保存录屏");
+    QCOMPARE(finished.count(), 0);
+
+    // 用户在对话框里同意了替换已有的文件。
+    const QString path = directory.filePath("录屏.mp4");
+    QFile existing(path);
+    QVERIFY(existing.open(QFile::WriteOnly));
+    existing.write("原来的文件");
+    existing.close();
+    save([&](QFileDialog *dialog) {
+        dialog->setOption(QFileDialog::DontConfirmOverwrite);
+        dialog->selectFile(path);
+        QMetaObject::invokeMethod(dialog, "accept");
+    });
+    QCOMPARE(finished.count(), 1);
+    QFile saved(path);
+    QVERIFY(saved.open(QFile::ReadOnly));
+    QCOMPARE(saved.readAll(), "mp4");
+    QVERIFY(!QFile::exists(recorded));
+    QCOMPARE(QSettings().value("output/lastSaveDirectory").toString(), directory.path());
+}
+
+void CaptureTest::recordingCanBeDiscarded_data()
+{
+    QTest::addColumn<bool>("isFinished");
+    QTest::newRow("录制时") << false;
+    QTest::newRow("录完以后") << true;
+}
+
+void CaptureTest::recordingCanBeDiscarded()
+{
+    QFETCH(bool, isFinished);
+    startRecording({"WebM"});
+    FakeRecording::send(FakeRecording::blank(), 0);
+    const QDir directory(QDir::temp().filePath("Stasis"));
+    const QStringList files = directory.entryList({"*.webm"}, QDir::Files, QDir::Time);
+    QVERIFY(!files.isEmpty());
+    QSignalSpy finished(m_session.get(), &CaptureSession::finished);
+    if (isFinished)
+        finishRecording();
+    clickButton(recordingBar(), "放弃");
+    QCOMPARE(finished.count(), 1);
+    QVERIFY(!FakeRecording::current);
+    QVERIFY(!recordingBar());
+    QVERIFY(!directory.exists(files.first()));
+}
+
+void CaptureTest::interruptedRecordingIsKept()
+{
+    startRecording();
+    FakeRecording::send(FakeRecording::blank(), 0);
+    FakeRecording::send(FakeRecording::blank(), 5000);
+    FakeRecording::current->handlers.onStopped("用户停止了录制");
+    QVERIFY(QTest::qWaitFor([] { return !FakeRecording::current; }));
+    // 说明为什么停了，录好的部分还可以用。
+    QVERIFY(recordingStatus().startsWith("录制中断"));
+    QVERIFY(recordingStatus().contains("00:05"));
+    clickButton(recordingBar(), "复制");
+    QVERIFY(QFile::remove(copiedFile()));
+}
+
+void CaptureTest::failedRecordingIsReported_data()
+{
+    QTest::addColumn<QString>("format");
+    // 界面上写的原因。
+    QTest::addColumn<QString>("reason");
+    QTest::newRow("系统报告错误") << "MP4" << "没有录到画面";
+    // 系统说明了为什么停止时用它的，比“没有录到画面”有用。
+    QTest::newRow("一开始就被停止") << "MP4" << "没有录屏权限";
+    QTest::newRow("GIF 写不进去") << "GIF" << "没能写入文件";
+    QTest::newRow("WebM 写不进去") << "WebM" << "没能写入文件";
+}
+
+void CaptureTest::failedRecordingIsReported()
+{
+    QFETCH(QString, format);
+    QFETCH(QString, reason);
+    const QString directory = QDir::temp().filePath("Stasis");
+    QDir().mkpath(directory);
+    if (format != "MP4")
+        QFile::setPermissions(directory, QFile::ReadOwner | QFile::ExeOwner);
+    startRecording({format});
+    QFile::setPermissions(directory, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+    FakeRecording::send(FakeRecording::blank(), 0);
+    QSignalSpy finished(m_session.get(), &CaptureSession::finished);
+    if (format == "MP4")
+        FakeRecording::error = "没有录到画面";
+    QString detail;
+    QTimer::singleShot(100, this, [&] {
+        auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
+        detail = box->text() + box->informativeText();
+        box->close();
+    });
+    if (reason == "没有录屏权限")
+        FakeRecording::current->handlers.onStopped(reason);
+    else
+        clickButton(recordingBar(), "完成");
+    QVERIFY(finished.wait());
+    QVERIFY2(detail.startsWith("录屏失败") && detail.contains(reason), qPrintable(detail));
+}
+
+void CaptureTest::recordingReturnsToPreviousApp()
+{
+    openRecorder();
+    // 开始后把前台还给用户的程序，才能马上操作它。
+    frontLeft = false;
+    clickButton(recordingBar(), "开始录制");
+    QVERIFY(frontLeft);
+    FakeRecording::send(FakeRecording::blank(), 0);
+    // 录制时用户可能换了程序，录完要重新记下现在用的是哪个，结束后回到它。
+    appActivated = false;
+    finishRecording();
+    QVERIFY(appActivated);
+    previousAppRestored = false;
+    clickButton(recordingBar(), "放弃");
+    QVERIFY(previousAppRestored);
+
+    // 录制前后点别的按钮离开时也一样。
+    for (const bool recording : {false, true}) {
+        openRecorder();
+        if (recording)
+            clickButton(recordingBar(), "开始录制");
+        appActivated = false;
+        previousAppRestored = false;
+        clickButton(recordingBar(), recording ? "放弃" : "退出截图");
+        QVERIFY(appActivated);
+        QVERIFY(previousAppRestored);
+    }
+}
+
+void CaptureTest::recordingOptionsAreRemembered()
+{
+    keyPressesAllowed = true;
+    microphoneAllowed = true;
+    openRecorder();
+    for (const QString &on : {"选区", "MP4", "水波纹"})
+        QVERIFY2(isRecordingOptionOn(on), qPrintable(on));
+    for (const QString &off : {"全屏", "WebM", "GIF", "电脑声音", "麦克风", "凹陷", "按键"})
+        QVERIFY2(!isRecordingOptionOn(off), qPrintable(off));
+
+    openRecorder({"全屏", "WebM", "电脑声音", "麦克风", "凹陷", "按键"});
+    openRecorder();
+    // 全屏除外，每次先按框选的范围。
+    for (const QString &on : {"选区", "WebM", "电脑声音", "麦克风", "凹陷", "按键"})
+        QVERIFY2(isRecordingOptionOn(on), qPrintable(on));
+    openRecorder({"凹陷"});
+    openRecorder();
+    QVERIFY(!isRecordingOptionOn("水波纹"));
+    QVERIFY(!isRecordingOptionOn("凹陷"));
+
+    // 权限被收回后不再选中。
+    keyPressesAllowed = false;
+    microphoneAllowed = false;
+    openRecorder();
+    QVERIFY(!isRecordingOptionOn("麦克风"));
+    QVERIFY(!isRecordingOptionOn("按键"));
+}
+
+void CaptureTest::recordingStartsFromLongCapture()
+{
+    ScrollingPage page;
+    startLongCapture(page);
+    page.scrollTo({0, 200});
+    clickButton(scrollToolbar(), "录屏");
+    QVERIFY(!scrollToolbar());
+    QVERIFY(!FakeStream::current);
+    QVERIFY(!m_overlay->isVisible());
+    clickButton(recordingBar(), "开始录制");
+    QCOMPARE(FakeRecording::current->options.area, QRectF(kSelection));
 }
 
 void CaptureTest::pinAppearsInPlace_data()
