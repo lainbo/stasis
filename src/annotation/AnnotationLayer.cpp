@@ -1,6 +1,7 @@
 #include "annotation/AnnotationLayer.h"
 
 #include "annotation/Mosaic.h"
+#include "annotation/NumberAnnotation.h"
 #include "annotation/ShapeAnnotation.h"
 #include "annotation/TextAnnotation.h"
 
@@ -114,6 +115,8 @@ QRectF AnnotationLayer::begin(std::unique_ptr<Annotation> annotation, const QPoi
     const QRectF before = deselect();
     const bool wasMasked = hasMask();
     m_selected = annotation.get();
+    if (auto *number = dynamic_cast<NumberAnnotation *>(m_selected))
+        number->setNumber(m_nextNumber++);
     const bool spotlight = dynamic_cast<SpotlightAnnotation *>(m_selected);
     m_items.insert(spotlight ? m_items.begin() : m_items.end(), std::move(annotation));
     m_drag = Drag::Draw;
@@ -215,10 +218,43 @@ QRectF AnnotationLayer::setSelectedStyle(const Style &style, const QRectF &visib
 QRectF AnnotationLayer::removeSelected()
 {
     const Annotation *removed = m_selected;
-    const QRectF area = deselect();
+    QRectF area = deselect();
+    if (const auto *number = dynamic_cast<const NumberAnnotation *>(removed))
+        area |= closeNumberGap(*number);
     const bool wasMasked = hasMask();
     std::erase_if(m_items, [removed](const auto &item) { return item.get() == removed; });
     return wasMasked == hasMask() ? area : kEverywhere;
+}
+
+QRectF AnnotationLayer::closeNumberGap(const NumberAnnotation &removed)
+{
+    QRectF area;
+    int following = removed.number() + 1;
+    const auto position = std::ranges::find(m_items, &removed, &std::shared_ptr<Paintable>::get);
+    for (auto &item : std::ranges::subrange(position + 1, m_items.end())) {
+        const auto *number = dynamic_cast<const NumberAnnotation *>(item.get());
+        if (!number)
+            continue;
+        if (number->number() != following)
+            return area;
+        // 原来的和记下的步骤共用，换成单独的一份再改。
+        auto changed = std::make_shared<NumberAnnotation>(*number);
+        changed->setNumber(following - 1);
+        area |= paintedArea(*number) | paintedArea(*changed);
+        item = std::move(changed);
+        ++following;
+    }
+    if (m_nextNumber == following)
+        --m_nextNumber;
+    return area;
+}
+
+void AnnotationLayer::setNextNumber(int number)
+{
+    if (number == m_nextNumber)
+        return;
+    m_nextNumber = number;
+    m_history[m_current].nextNumber = number;
 }
 
 void AnnotationLayer::clear()
@@ -226,6 +262,7 @@ void AnnotationLayer::clear()
     deselect();
     m_items.clear();
     m_history.resize(1);
+    m_history.front().nextNumber = m_nextNumber;
     m_current = 0;
 }
 
@@ -243,7 +280,7 @@ bool AnnotationLayer::record(bool merged)
     }
     if (!hasChanged())
         return false;
-    State state{m_items, m_dimming};
+    State state{m_items, m_dimming, m_nextNumber};
     if (m_selected)
         *std::ranges::find(state.items, m_selected, &std::shared_ptr<Paintable>::get) = m_selected->clone();
     m_history.resize(++m_current);
@@ -270,6 +307,7 @@ QRectF AnnotationLayer::restore(size_t index)
     deselect();
     m_current = index;
     m_items = m_history[index].items;
+    m_nextNumber = m_history[index].nextNumber;
     // 没有聚光灯时，深浅是之后画的设置，不跟着变。
     if (hasMask())
         m_dimming = m_history[index].dimming;

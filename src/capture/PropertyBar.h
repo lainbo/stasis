@@ -7,6 +7,7 @@ class QColorTransform;
 class QHBoxLayout;
 class QLabel;
 class QSlider;
+class QToolButton;
 
 namespace stasis {
 
@@ -18,7 +19,7 @@ class NumberField;
 
 class ToolState;
 
-// 标注工具的二级菜单：当前工具的样式、字体、粗细、圆角、颜色，或者聚光灯的遮罩。
+// 标注工具的二级菜单：当前工具的样式、字体、数字类型、粗细、圆角、颜色，或者聚光灯的遮罩。
 // 改动写回 ToolState，作用于选中的标注和之后画的标注。
 // 选中工具后显示在工具栏下面，按当前工具的样式选项换按钮。
 class PropertyBar : public QWidget {
@@ -40,6 +41,7 @@ protected:
 private:
     class OutlineMenu;
 
+    void createNumberGroup();
     void rebuildVariants();
     void syncWithStyle();
     void syncWithDimming();
@@ -51,6 +53,10 @@ private:
     QWidget *m_modes = nullptr;
     QButtonGroup *m_modeButtons = nullptr;
     ui::FontBox *m_font = nullptr;
+    // 数字类型和下一个序号，只在选中序号工具时显示。
+    QWidget *m_numberGroup = nullptr;
+    QToolButton *m_numbering = nullptr;
+    ui::NumberField *m_nextNumber = nullptr;
     // 调描边的三级菜单，平时收起。
     OutlineMenu *m_outline = nullptr;
     // 滑杆调的是笔宽或字号时，写在它左边。

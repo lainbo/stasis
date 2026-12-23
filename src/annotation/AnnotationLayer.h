@@ -13,6 +13,7 @@
 namespace stasis::annotation {
 
 class MosaicStroke;
+class NumberAnnotation;
 class TextAnnotation;
 
 // 一块屏幕上的全部标注，以及画新标注、选中、拖动、删除和撤销的过程。与界面控件无关。
@@ -44,7 +45,7 @@ public:
 
     // 按下画笔先画一个点，后续拖动追加路径，松开不选中。
     QRectF beginStroke(std::unique_ptr<MosaicStroke> stroke, const QPointF &pos);
-    // 从 pos 开始画 annotation，画完后它成为选中的标注。
+    // 从 pos 开始画 annotation，画完后它成为选中的标注。序号用 nextNumber() 的数字，下一个随之加 1。
     QRectF begin(std::unique_ptr<Annotation> annotation, const QPointF &pos);
     // 开始拖动 pos 处的手柄；没有手柄时选中这里的标注并开始拖动。只在两者有其一时调用。
     QRectF press(const QPointF &pos, const QRectF &visibleArea);
@@ -64,6 +65,7 @@ public:
     QRectF deselect();
     // 下面两个函数在没有选中的标注时什么也不做。字体、字号或描边宽度变了的文字在 visibleArea 里重新摆放。
     QRectF setSelectedStyle(const Style &style, const QRectF &visibleArea);
+    // 删掉的是序号时，后面和它连着的序号往前补。
     QRectF removeSelected();
     // 删除全部标注和记下的步骤。
     void clear();
@@ -71,6 +73,10 @@ public:
     // 所有聚光灯共用的遮罩的深浅，见 kMaxDimming。
     int dimming() const { return m_dimming; }
     void setDimming(int dimming) { m_dimming = dimming; }
+    // 下一个序号的数字，跟着放置、删除、撤销和重做变。
+    int nextNumber() const { return m_nextNumber; }
+    // 用户改了下一个序号。这不算一步，但是撤销之后放的序号时要退回到这个数字。
+    void setNextNumber(int number);
     // 有没有聚光灯。有的时候显示遮罩。
     bool hasMask() const;
 
@@ -108,9 +114,12 @@ private:
     struct State {
         Items items;
         int dimming = 0;
+        int nextNumber = 1;
     };
 
     Annotation *itemAt(const QPointF &pos, const QRectF &visibleArea) const;
+    // removed 要删掉了，它后面和它连着的序号都减 1。中途改过开始数字的地方断开，之后的不变。返回需要重绘的范围。
+    QRectF closeNumberGap(const NumberAnnotation &removed);
     // 现在的标注和最近记下的一步不同。
     bool hasChanged() const;
     QRectF restore(size_t index);
@@ -120,6 +129,7 @@ private:
     // 没有改过的标注和记下的步骤共用。选中的标注可以修改，总是单独的一份。
     Items m_items;
     int m_dimming = 0;
+    int m_nextNumber = 1;
     // 第一个是没有标注的时候，后面依次是每一步。
     std::vector<State> m_history = std::vector<State>(1);
     // 现在是第几步，后面的是撤销掉的。

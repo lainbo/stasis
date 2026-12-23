@@ -18,13 +18,13 @@ class MosaicTextures;
 } // namespace annotation
 
 // 标注工具。
-enum class Tool { Arrow, Line, Highlighter, Rectangle, Ellipse, Spotlight, Mosaic, Text };
+enum class Tool { Arrow, Line, Highlighter, Rectangle, Ellipse, Spotlight, Mosaic, Text, Number };
 
 // 工具的一种样式，在二级菜单里显示成一个按钮。
 struct ToolVariant {
     QString name;
     QString icon;
-    // 有没有粗细可以调，文字调的是字号。实心的图形和聚光灯没有线条。
+    // 有没有粗细可以调，文字和序号调的是字号。实心的图形和聚光灯没有线条。
     bool hasWidth = true;
     // 有没有描边。有的话，鼠标停在按钮上时展开调描边的三级菜单。
     bool hasOutline = false;

@@ -2,6 +2,7 @@
 
 #include "annotation/LineAnnotation.h"
 #include "annotation/Mosaic.h"
+#include "annotation/NumberAnnotation.h"
 #include "annotation/ShapeAnnotation.h"
 #include "annotation/TextAnnotation.h"
 #include "ui/Colors.h"
@@ -19,6 +20,7 @@ constexpr int kDefaultWidth = 4;
 // 能盖住一行正文大小的文字。
 constexpr int kDefaultHighlighterWidth = 16;
 constexpr int kDefaultFontSize = 20;
+constexpr int kDefaultNumberSize = 18;
 
 QString tr(const char *text)
 {
@@ -31,6 +33,7 @@ const QList<ToolSpec> &toolSpecs()
 {
     using annotation::ArrowAnnotation;
     using annotation::LineAnnotation;
+    using annotation::NumberAnnotation;
     using annotation::ShapeAnnotation;
     using annotation::SpotlightAnnotation;
     using annotation::TextAnnotation;
@@ -128,6 +131,19 @@ const QList<ToolSpec> &toolSpecs()
                          {tr("无描边文字"), QStringLiteral(":/icons/text.svg")}},
             .defaultStyle = {ui::kPrimaryColor, kDefaultFontSize, TextAnnotation::WithOutline},
         },
+        {
+            .tool = Tool::Number,
+            .name = tr("序号"),
+            .icon = QStringLiteral(":/icons/number-outlined.svg"),
+            .settingsKey = QStringLiteral("number"),
+            // 顺序和 NumberAnnotation::Variant 一致。
+            .variants = {{tr("实心圆形"), QStringLiteral(":/icons/number-filled.svg")},
+                         {tr("双圈圆形"), QStringLiteral(":/icons/number-ringed.svg")},
+                         {tr("空心圆形"), QStringLiteral(":/icons/number-outlined.svg")},
+                         {tr("只有数字"), QStringLiteral(":/icons/number-plain.svg")},
+                         {tr("实心方形"), QStringLiteral(":/icons/number-square.svg")}},
+            .defaultStyle = {ui::kPrimaryColor, kDefaultNumberSize, NumberAnnotation::Filled},
+        },
     };
     return specs;
 }
@@ -158,6 +174,8 @@ std::unique_ptr<annotation::Annotation> createAnnotation(Tool tool, const annota
         return std::make_unique<annotation::SpotlightAnnotation>(style, start);
     case Tool::Text:
         return std::make_unique<annotation::TextAnnotation>(style, start);
+    case Tool::Number:
+        return std::make_unique<annotation::NumberAnnotation>(style, start);
     }
     Q_UNREACHABLE_RETURN(nullptr);
 }
@@ -181,6 +199,8 @@ Tool toolOf(const annotation::Annotation &annotation)
         return Tool::Spotlight;
     if (dynamic_cast<const annotation::TextAnnotation *>(&annotation))
         return Tool::Text;
+    if (dynamic_cast<const annotation::NumberAnnotation *>(&annotation))
+        return Tool::Number;
     Q_UNREACHABLE_RETURN({});
 }
 

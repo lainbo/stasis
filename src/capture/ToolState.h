@@ -36,7 +36,7 @@ public:
     const ToolVariant &variant() const { return toolSpec(*m_tool).variants[style().variant]; }
     void setStyle(const annotation::Style &style);
     void setColor(const QColor &color);
-    // 粗细的范围。文字是字号，马赛克是画笔的笔宽。
+    // 粗细的范围。文字和序号是字号，马赛克是画笔的笔宽。
     int minWidth() const;
     int maxWidth() const;
     // 超出粗细范围时取最近的边界值。当前样式没有粗细时什么也不做。
@@ -46,6 +46,7 @@ public:
     // 改文字的描边。选的是无描边时换成有描边。
     void setOutlineWidth(int width);
     void setOutlineColor(const QColor &color);
+    void setNumbering(int numbering);
     void setCornerRadius(int radius);
     void setVariant(int variant);
     bool isBrush() const { return m_tool == Tool::Mosaic && m_brush; }
@@ -61,11 +62,16 @@ public:
     // 超出范围时取最近的边界值。
     void setDimming(int dimming);
 
+    // 下一次点击放下的序号。只在这次截图里有效，不保存。
+    int nextNumber() const { return m_nextNumber; }
+    void setNextNumber(int number);
+
 signals:
     void toolChanged();
     // 当前工具的样式变了。
     void styleChanged();
     void dimmingChanged();
+    void nextNumberChanged();
     void brushChanged();
 
 private:
@@ -73,6 +79,7 @@ private:
     std::map<Tool, annotation::Style> m_styles;
     std::map<Tool, QAction *> m_actions;
     int m_dimming = 0;
+    int m_nextNumber = 1;
     bool m_brush = false;
 };
 

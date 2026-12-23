@@ -1,7 +1,9 @@
 #include "capture/PropertyBar.h"
 
+#include "annotation/NumberAnnotation.h"
 #include "annotation/Style.h"
 #include "capture/ToolState.h"
+#include "platform/Windowing.h"
 #include "ui/ColorControl.h"
 #include "ui/Colors.h"
 #include "ui/FontBox.h"
@@ -14,6 +16,7 @@
 #include <QHBoxLayout>
 #include <QIcon>
 #include <QLabel>
+#include <QMenu>
 #include <QSignalBlocker>
 #include <QSlider>
 #include <QTimer>
@@ -69,6 +72,15 @@ QLabel *createValueLabel(int maximum, QWidget *parent)
     label->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
     label->setFixedWidth(label->fontMetrics().horizontalAdvance(QString::number(maximum)));
     return label;
+}
+
+// 用前三个数字表示 numbering，比如 1.2.3。
+QString numberingName(annotation::Numbering numbering)
+{
+    QStringList numbers;
+    for (int number = 1; number <= 3; ++number)
+        numbers.append(annotation::numberText(number, numbering));
+    return numbers.join(u'.');
 }
 
 } // namespace
@@ -168,6 +180,9 @@ PropertyBar::PropertyBar(ToolState *tools, const QColorTransform &toDisplay, QWi
     , m_modes(new QWidget(this))
     , m_modeButtons(new QButtonGroup(this))
     , m_font(new ui::FontBox(this))
+    , m_numberGroup(new QWidget(this))
+    , m_numbering(ui::createPanelButton(m_numberGroup))
+    , m_nextNumber(new ui::NumberField(annotation::kMaxStartNumber, m_numberGroup))
     , m_outline(new OutlineMenu(tools, toDisplay, parent))
     , m_widthName(new QLabel(this))
     , m_width(new Slider(annotation::kMinWidth, annotation::kMaxWidth, {}, this))
@@ -209,6 +224,7 @@ PropertyBar::PropertyBar(ToolState *tools, const QColorTransform &toDisplay, QWi
             tr("画笔涂抹，滚轮调整笔宽，画完后不能编辑，只能撤销"));
 
     m_font->setToolTip(tr("字体"));
+    createNumberGroup();
 
     m_blockSize->setObjectName(QStringLiteral("blockSize"));
     auto *blocks = new QHBoxLayout(m_blockGroup);
@@ -220,6 +236,7 @@ PropertyBar::PropertyBar(ToolState *tools, const QColorTransform &toDisplay, QWi
     blocks->addWidget(m_blockLabel);
 
     auto *radiusLabel = new QLabel(tr("圆角"), m_cornerRadiusGroup);
+    m_cornerRadius->setObjectName(QStringLiteral("cornerRadius"));
     m_cornerRadius->setToolTip(tr("圆角的半径。选中矩形后，也可以拖动四角内侧的圆点调整"));
     auto *radiusLayout = new QHBoxLayout(m_cornerRadiusGroup);
     radiusLayout->setContentsMargins(0, 0, 0, 0);
@@ -242,6 +259,7 @@ PropertyBar::PropertyBar(ToolState *tools, const QColorTransform &toDisplay, QWi
     layout->addWidget(m_variantSeparator);
     layout->addWidget(m_modes);
     layout->addWidget(m_font);
+    layout->addWidget(m_numberGroup);
     layout->addWidget(m_widthName);
     layout->addWidget(m_width);
     layout->addWidget(m_widthLabel);
@@ -261,6 +279,8 @@ PropertyBar::PropertyBar(ToolState *tools, const QColorTransform &toDisplay, QWi
     connect(m_width, &QSlider::valueChanged, m_tools, &ToolState::setWidth);
     connect(m_font, &ui::FontBox::opened, m_outline, &QWidget::hide);
     connect(m_font, &ui::FontBox::familyChosen, m_tools, &ToolState::setFontFamily);
+    connect(m_nextNumber, &ui::NumberField::valueEdited, m_tools, &ToolState::setNextNumber);
+    connect(m_tools, &ToolState::nextNumberChanged, this, [this] { m_nextNumber->setValue(m_tools->nextNumber()); });
     connect(m_cornerRadius, &ui::NumberField::valueEdited, m_tools, &ToolState::setCornerRadius);
     connect(m_color, &ui::ColorControl::colorChanged, m_tools, &ToolState::setColor);
     connect(m_dimming, &QSlider::valueChanged, m_tools, &ToolState::setDimming);
@@ -268,6 +288,43 @@ PropertyBar::PropertyBar(ToolState *tools, const QColorTransform &toDisplay, QWi
     connect(m_tools, &ToolState::styleChanged, this, &PropertyBar::syncWithStyle);
     connect(m_tools, &ToolState::dimmingChanged, this, &PropertyBar::syncWithDimming);
     syncWithDimming();
+}
+
+void PropertyBar::createNumberGroup()
+{
+    auto *menu = new QMenu(m_numbering);
+    connect(menu, &QMenu::aboutToShow, menu, [menu] { platform::preparePopupWindow(menu); });
+    m_numbering->setObjectName(QStringLiteral("numbering"));
+    m_numbering->setToolTip(tr("数字的类型"));
+    m_numbering->setMenu(menu);
+    m_numbering->setPopupMode(QToolButton::InstantPopup);
+    // 箭头在文字右边。
+    m_numbering->setIcon(QIcon(QStringLiteral(":/icons/chevron-down.svg")));
+    m_numbering->setIconSize(QSize(12, 12));
+    m_numbering->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    m_numbering->setLayoutDirection(Qt::RightToLeft);
+    int width = 0;
+    for (const annotation::Numbering numbering : annotation::kNumberings) {
+        const QString name = numberingName(numbering);
+        connect(menu->addAction(name), &QAction::triggered, m_tools,
+                [this, numbering] { m_tools->setNumbering(int(numbering)); });
+        m_numbering->setText(name);
+        width = std::max(width, m_numbering->sizeHint().width());
+    }
+    // 按最宽的留出，换类型时菜单的宽度不变。
+    m_numbering->setFixedWidth(width);
+
+    m_nextNumber->setObjectName(QStringLiteral("nextNumber"));
+    m_nextNumber->setToolTip(tr("下一次点击放下的数字，之后每次加 1。只对这次截图有效"));
+    m_nextNumber->setValue(m_tools->nextNumber());
+
+    auto *layout = new QHBoxLayout(m_numberGroup);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(4);
+    layout->addWidget(m_numbering);
+    layout->addWidget(new QLabel(tr("下一个"), m_numberGroup));
+    layout->addWidget(m_nextNumber);
+    layout->addWidget(ui::createPanelSeparator(m_numberGroup));
 }
 
 void PropertyBar::rebuildVariants()
@@ -318,8 +375,11 @@ void PropertyBar::syncWithStyle()
     const bool text = spec.tool == Tool::Text;
     m_font->setVisible(text);
     m_font->setFamily(style.fontFamily);
-    m_widthName->setVisible(brush || text);
-    m_widthName->setText(text ? tr("字号") : tr("笔宽"));
+    const bool number = spec.tool == Tool::Number;
+    m_numberGroup->setVisible(number);
+    m_numbering->setText(numberingName(annotation::Numbering(style.numbering)));
+    m_widthName->setVisible(brush || text || number);
+    m_widthName->setText(brush ? tr("笔宽") : tr("字号"));
     const bool hasWidth = brush || std::ranges::any_of(spec.variants, &ToolVariant::hasWidth);
     m_width->setVisible(hasWidth);
     m_widthLabel->setVisible(hasWidth);
@@ -331,8 +391,8 @@ void PropertyBar::syncWithStyle()
     m_blockSize->setValue(style.blockSize);
     m_blockLabel->setNum(style.blockSize);
     const QSignalBlocker blocker(m_width);
-    m_width->setToolTip(text ? tr("字号。可以用滚轮或触摸板双指上下滑动调整")
-                             : tr("粗细。可以用滚轮或触摸板双指上下滑动调整，再按方向键微调"));
+    m_width->setToolTip(text || number ? tr("字号。可以用滚轮或触摸板双指上下滑动调整")
+                                       : tr("粗细。可以用滚轮或触摸板双指上下滑动调整，再按方向键微调"));
     m_width->setRange(m_tools->minWidth(), m_tools->maxWidth());
     m_width->setValue(style.width);
     m_widthLabel->setNum(style.width);

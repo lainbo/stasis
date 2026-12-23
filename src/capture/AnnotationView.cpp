@@ -99,6 +99,7 @@ AnnotationView::AnnotationView(const QImage &image, ToolState *tools, Qt::Window
         updateCursor(mapFromGlobal(QCursor::pos()));
         updatePanels();
     });
+    connect(tools, &ToolState::nextNumberChanged, this, [this] { m_annotations.setNextNumber(m_tools->nextNumber()); });
     m_annotations.setDimming(tools->dimming());
     connect(tools, &ToolState::dimmingChanged, this, [this] {
         m_annotations.setDimming(m_tools->dimming());
@@ -340,8 +341,8 @@ void AnnotationView::showDrawingCursor()
             setCursor(Qt::IBeamCursor);
         return;
     }
-    // 画形状时要看清从哪个点拖起，用和框选截图区域时一样的十字。
-    if (m_tools->drawsShape()) {
+    // 画形状时要看清从哪个点拖起，放序号时要看清正中在哪里，用和框选截图区域时一样的十字。
+    if (m_tools->drawsShape() || m_tools->tool() == Tool::Number) {
         if (cursor() != Qt::CrossCursor)
             setCursor(Qt::CrossCursor);
         return;
@@ -467,6 +468,7 @@ void AnnotationView::showRestored(const QRectF &area)
 void AnnotationView::clearAnnotations()
 {
     m_annotations.clear();
+    m_annotations.setNextNumber(m_tools->nextNumber());
     updateAnnotations({});
 }
 
@@ -508,6 +510,9 @@ void AnnotationView::refreshAnnotations(const QRectF &area)
         m_editor->place(text->textRect(), text->placement() * QTransform::fromTranslate(offset.x(), offset.y()));
         m_editor->setCaretColor(m_toDisplay.map(text->style().color));
     }
+    // 没有选区的屏幕上也能放下看不见的序号，不占用数字。
+    if (!frame().isEmpty())
+        m_tools->setNextNumber(m_annotations.nextNumber());
     m_undoAction->setEnabled(m_annotations.canUndo());
     m_redoAction->setEnabled(m_annotations.canRedo() || m_editor->document()->isRedoAvailable());
 }

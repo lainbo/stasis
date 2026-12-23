@@ -1,6 +1,7 @@
 #include "capture/ToolState.h"
 
 #include "annotation/Mosaic.h"
+#include "annotation/NumberAnnotation.h"
 #include "annotation/TextAnnotation.h"
 
 #include <QAction>
@@ -24,6 +25,7 @@ constexpr auto kBrushKey = "brush";
 constexpr auto kFontFamilyKey = "fontFamily";
 constexpr auto kOutlineWidthKey = "outlineWidth";
 constexpr auto kOutlineColorKey = "outlineColor";
+constexpr auto kNumberingKey = "numbering";
 constexpr auto kDimmingKey = "dimming";
 
 constexpr int kDefaultDimming = 35;
@@ -33,14 +35,20 @@ QString settingsGroup(const ToolSpec &spec)
     return QStringLiteral("annotation/") + spec.settingsKey;
 }
 
+// 粗细调的是不是字号。
+bool hasFontSize(Tool tool)
+{
+    return tool == Tool::Text || tool == Tool::Number;
+}
+
 int minWidthOf(Tool tool)
 {
-    return tool == Tool::Text ? annotation::kMinFontSize : annotation::kMinWidth;
+    return hasFontSize(tool) ? annotation::kMinFontSize : annotation::kMinWidth;
 }
 
 int maxWidthOf(Tool tool)
 {
-    if (tool == Tool::Text)
+    if (hasFontSize(tool))
         return annotation::kMaxFontSize;
     return tool == Tool::Mosaic ? annotation::kMaxBrushWidth : annotation::kMaxWidth;
 }
@@ -59,6 +67,7 @@ annotation::Style loadStyle(const ToolSpec &spec)
     const QString fontFamily = settings.value(kFontFamilyKey).toString();
     const int outlineWidth = settings.value(kOutlineWidthKey, defaults.outlineWidth).toInt();
     const QColor outlineColor = QColor::fromString(settings.value(kOutlineColorKey).toString());
+    const int numbering = settings.value(kNumberingKey, defaults.numbering).toInt();
     return {
         .color = color.isValid() ? color : defaults.color,
         .width = std::clamp(width, minWidthOf(spec.tool), maxWidthOf(spec.tool)),
@@ -69,6 +78,7 @@ annotation::Style loadStyle(const ToolSpec &spec)
         .fontFamily = QFontDatabase::hasFamily(fontFamily) ? fontFamily : QString(),
         .outlineWidth = std::clamp(outlineWidth, annotation::kMinOutlineWidth, annotation::kMaxOutlineWidth),
         .outlineColor = outlineColor.isValid() ? outlineColor : defaults.outlineColor,
+        .numbering = numbering >= 0 && numbering < int(annotation::kNumberings.size()) ? numbering : defaults.numbering,
     };
 }
 
@@ -86,6 +96,8 @@ void saveStyle(const ToolSpec &spec, const annotation::Style &style)
         settings.setValue(kOutlineWidthKey, style.outlineWidth);
         settings.setValue(kOutlineColorKey, style.outlineColor.name());
     }
+    if (spec.tool == Tool::Number)
+        settings.setValue(kNumberingKey, style.numbering);
     if (spec.hasCornerRadius)
         settings.setValue(kCornerRadiusKey, style.cornerRadius);
 }
@@ -141,6 +153,7 @@ QList<QList<QAction *>> ToolState::toolbarItems() const
         {action(Tool::Arrow), action(Tool::Line)},
         {action(Tool::Rectangle), action(Tool::Ellipse), action(Tool::Spotlight)},
         {action(Tool::Text)},
+        {action(Tool::Number)},
         {action(Tool::Highlighter)},
         {action(Tool::Mosaic)},
     };
@@ -205,6 +218,13 @@ void ToolState::setOutlineColor(const QColor &color)
     setStyle(style);
 }
 
+void ToolState::setNumbering(int numbering)
+{
+    annotation::Style style = this->style();
+    style.numbering = numbering;
+    setStyle(style);
+}
+
 void ToolState::setCornerRadius(int radius)
 {
     annotation::Style style = this->style();
@@ -255,6 +275,14 @@ void ToolState::setDimming(int dimming)
     settings.beginGroup(settingsGroup(toolSpec(Tool::Spotlight)));
     settings.setValue(kDimmingKey, m_dimming);
     emit dimmingChanged();
+}
+
+void ToolState::setNextNumber(int number)
+{
+    if (number == m_nextNumber)
+        return;
+    m_nextNumber = number;
+    emit nextNumberChanged();
 }
 
 } // namespace stasis

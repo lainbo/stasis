@@ -39,6 +39,15 @@ QToolButton::menu-arrow {
     height: 10px;
     subcontrol-position: left center;
 }
+QToolButton[popupMode="2"] {
+    background: white;
+    border: 1px solid rgba(0, 0, 0, 0.18);
+    border-radius: 5px;
+    padding: 3px 5px;
+}
+QToolButton::menu-indicator {
+    image: none;
+}
 QLineEdit {
     background: white;
     border: 1px solid rgba(0, 0, 0, 0.18);
