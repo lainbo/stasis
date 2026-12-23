@@ -44,6 +44,19 @@ const Command &captureCommand()
     return command;
 }
 
+const Command &pinCopiedCommand()
+{
+    static const Command command{
+        .settingsKey = QStringLiteral("pinCopied"),
+        .name = tr("固定上次复制的截图"),
+        .icon = QStringLiteral(":/icons/pin.svg"),
+        .defaultShortcut = Qt::MetaModifier | Qt::AltModifier | Qt::Key_V,
+        .detail = {},
+        .isGlobal = true,
+    };
+    return command;
+}
+
 const Command &longCaptureCommand()
 {
     static const Command command{
@@ -117,7 +130,7 @@ Command toolCommand(const ToolSpec &spec)
 
 QList<Command> globalCommands()
 {
-    return {captureCommand()};
+    return {captureCommand(), pinCopiedCommand()};
 }
 
 QList<Command> toolCommands()

@@ -7,6 +7,7 @@
 #include "capture/CaptureOverlay.h"
 #include "capture/CaptureSession.h"
 #include "capture/CaptureToolbar.h"
+#include "capture/CopiedScreenshot.h"
 #include "capture/GlobalShortcuts.h"
 #include "capture/PinnedImage.h"
 #include "capture/PropertyBar.h"
@@ -761,6 +762,9 @@ private slots:
     void pinMenuCopiesAndSaves();
     void pinCanBeFlippedAndRotated();
     void doubleClickClosesPin();
+    void copiedScreenshotCanBePinnedLater();
+    void copiedPinCanBePinnedAgain();
+    void copiedScreenshotOutlivesItsScreen();
     void pinCanBeAnnotated_data() { everyVariantCanBeDrawnAndEdited_data(); }
     void pinCanBeAnnotated();
     void pinAnnotationsCanBeEditedAgain();
@@ -796,6 +800,7 @@ private slots:
     void captureShortcutCanBeChanged();
     void shiftedDigitIsShownAsDigit();
     void defaultShortcutsCanBeRestored();
+    void swappedGlobalShortcutsCanBeRestored();
     void takenDefaultGlobalShortcutIsReported();
     void changedShortcutsReachOpenPins();
     void settingsAreGrouped();
@@ -7437,6 +7442,80 @@ void CaptureTest::doubleClickClosesPin()
     QCOMPARE(pins().first(), second);
 }
 
+// 先复制，去做别的事，之后再固定在屏幕上。
+void CaptureTest::copiedScreenshotCanBePinnedLater()
+{
+    openWithSelection(gradientFrame());
+    QVERIFY(openTool(toolSpec(Tool::Arrow)));
+    drag(m_overlay, {200, 200}, {420, 260});
+    const QImage expected = exported();
+    clickButton(toolbar(), "复制");
+    QVERIFY(!m_overlay->isVisible());
+    QVERIFY(hasCopiedScreenshot());
+    QVERIFY(pins().isEmpty());
+    // 中间又复制了别的内容，固定的仍然是截图，剪贴板不变。
+    QGuiApplication::clipboard()->setText("别的内容");
+    pinCopiedScreenshot();
+    QCOMPARE(pins().size(), 1);
+    PinnedImage *pin = pins().first();
+    QVERIFY(pin->isVisible());
+    QCOMPARE(pin->geometry(), kSelection);
+    QCOMPARE(difference(shownPin(pin), expected), "");
+    QCOMPARE(QGuiApplication::clipboard()->text(), "别的内容");
+
+    // 已经固定着时，再按一次不会在同一个位置多叠一张。
+    pinCopiedScreenshot();
+    QCOMPARE(pins(), QList{pin});
+    // 关掉以后可以再固定。
+    doubleClick(pin, {200, 100});
+    QVERIFY(QTest::qWaitFor([&] { return pins().isEmpty(); }));
+    pinCopiedScreenshot();
+    QCOMPARE(pins().size(), 1);
+    pin = pins().first();
+    QCOMPARE(pin->geometry(), kSelection);
+
+    // 又复制了一张，之后固定的是新的，原来那张还在。
+    const QRect selection(20, 30, 100, 60);
+    open({plainFrame()});
+    drag(m_overlay, selection.topLeft(), selection.topLeft() + QPoint(selection.width(), selection.height()));
+    QTest::keyClick(m_overlay, Qt::Key_Return);
+    pinCopiedScreenshot();
+    QCOMPARE(pins().size(), 2);
+    QVERIFY(std::ranges::any_of(pins(), [&](const PinnedImage *other) { return other->geometry() == selection; }));
+    QCOMPARE(pin->geometry(), kSelection);
+}
+
+void CaptureTest::copiedPinCanBePinnedAgain()
+{
+    PinnedImage *pin = pinSelection(gradientFrame(), QRect(300, 200, 200, 100));
+    // 有一部分移到屏幕外面。
+    dragPin(pin, {100, 50}, {-360, -20});
+    QCOMPARE(pin->pos(), QPoint(-60, 180));
+    const QImage image = copiedPin(pin);
+    // 它自己还在屏幕上，不用再固定一张。
+    pinCopiedScreenshot();
+    QCOMPARE(pins(), QList{pin});
+    doubleClick(pin, {100, 50});
+    QVERIFY(QTest::qWaitFor([&] { return pins().isEmpty(); }));
+    pinCopiedScreenshot();
+    QCOMPARE(pins().size(), 1);
+    // 整张都在屏幕里。
+    QCOMPARE(pins().first()->geometry(), QRect(0, 180, 200, 100));
+    QCOMPARE(copiedPin(pins().first()), image);
+}
+
+void CaptureTest::copiedScreenshotOutlivesItsScreen()
+{
+    // 复制以后，截图所在的显示器断开了。
+    open({plainFrame({5000, 0})});
+    drag(m_overlay, {100, 100}, {300, 200});
+    QTest::keyClick(m_overlay, Qt::Key_Return);
+    pinCopiedScreenshot();
+    QCOMPARE(pins().size(), 1);
+    QCOMPARE(pins().first()->size(), QSize(200, 100));
+    QVERIFY(QGuiApplication::primaryScreen()->geometry().contains(pins().first()->geometry()));
+}
+
 // 贴图和截图用同一套标注工具，在同样的地方画出来的结果一样。
 void CaptureTest::pinCanBeAnnotated()
 {
@@ -8364,6 +8443,9 @@ void CaptureTest::unusableShortcutsAreExplained_data()
     // 单独一个字母会让用户在别的程序里打不出这个字母。
     add("截图只有字母", "截图", Qt::Key_X, {}, "要加上 ⌘、⌃ 或 ⌥，否则会影响打字");
     add("截图只加 Shift", "截图", Qt::Key_X, Qt::ShiftModifier, "要加上 ⌘、⌃ 或 ⌥，否则会影响打字");
+    add("固定上次复制的截图只有字母", "固定上次复制的截图", Qt::Key_X, {}, "要加上 ⌘、⌃ 或 ⌥，否则会影响打字");
+    add("两个全局快捷键相同", "固定上次复制的截图", Qt::Key_A, Qt::MetaModifier | Qt::AltModifier,
+        "⌃ ⌥ A 已用于“截图”，请换一个");
     add("截图被占用", "截图", Qt::Key_X, Qt::ControlModifier, "⌘ X 不能用，可能被其他程序占用了，请换一个");
 }
 
@@ -8472,12 +8554,15 @@ void CaptureTest::captureShortcutCanBeChanged()
 {
     openSettings();
     QCOMPARE(shownShortcut("截图"), "⌃ ⌥ A");
+    QCOMPARE(shownShortcut("固定上次复制的截图"), "⌃ ⌥ V");
     startChanging("截图");
-    // 等用户按键时先停用，否则按下现在的快捷键会开始截图，也录不到。
+    // 等用户按键时全部停用，否则按下现在的快捷键会开始截图，也录不到。
     QCOMPARE(registeredShortcut(captureCommand()), QKeySequence());
+    QCOMPARE(registeredShortcut(pinCopiedCommand()), QKeySequence());
     QTest::keyClick(m_settings->windowHandle(), Qt::Key_4, Qt::ControlModifier | Qt::AltModifier);
     QCOMPARE(shownShortcut("截图"), "⌥ ⌘ 4");
     QCOMPARE(registeredShortcut(captureCommand()), QKeySequence(Qt::ControlModifier | Qt::AltModifier | Qt::Key_4));
+    QCOMPARE(registeredShortcut(pinCopiedCommand()), pinCopiedCommand().defaultShortcut);
     // F1 这样的键不会打出文字，可以单独用。
     changeShortcut("截图", Qt::Key_F1);
     QCOMPARE(shownShortcut("截图"), "F1");
@@ -8533,6 +8618,23 @@ void CaptureTest::defaultShortcutsCanBeRestored()
     QVERIFY(!button->isEnabled());
 }
 
+void CaptureTest::swappedGlobalShortcutsCanBeRestored()
+{
+    openSettings();
+    const QKeySequence capture = captureCommand().defaultShortcut;
+    const QKeySequence pin = pinCopiedCommand().defaultShortcut;
+    changeShortcut("截图", Qt::Key_F1);
+    changeShortcut("固定上次复制的截图", capture[0].key(), capture[0].keyboardModifiers());
+    changeShortcut("截图", pin[0].key(), pin[0].keyboardModifiers());
+    QCOMPARE(registeredShortcut(captureCommand()), pin);
+    QCOMPARE(registeredShortcut(pinCopiedCommand()), capture);
+    restoreDefaultShortcuts("恢复默认");
+    QCOMPARE(shortcutProblem("截图"), "");
+    QCOMPARE(shortcutProblem("固定上次复制的截图"), "");
+    QCOMPARE(registeredShortcut(captureCommand()), capture);
+    QCOMPARE(registeredShortcut(pinCopiedCommand()), pin);
+}
+
 void CaptureTest::takenDefaultGlobalShortcutIsReported()
 {
     openSettings();
@@ -8544,6 +8646,7 @@ void CaptureTest::takenDefaultGlobalShortcutIsReported()
     // 刚才在“标注”里，切回来才看得到原因。
     QCOMPARE(shownShortcut("截图"), "⌃ ⌥ A");
     QCOMPARE(shortcutProblem("截图"), "⌃ ⌥ A 不能用，可能被其他程序占用了，请换一个");
+    QCOMPARE(shortcutProblem("固定上次复制的截图"), "");
     QCOMPARE(registeredShortcut(captureCommand()), QKeySequence());
     changeShortcut("截图", Qt::Key_F1);
     QCOMPARE(shortcutProblem("截图"), "");
@@ -8576,8 +8679,9 @@ void CaptureTest::settingsAreGrouped()
 
     const QSize size = m_settings->size();
     const auto shows = [this](bool capture, bool tools) {
-        return std::ranges::all_of(QStringList{"截图", "长截图", "固定在屏幕", "OCR 提取文字", "保存", "复制"},
-                                   [&](const QString &name) { return showsShortcut(name) == capture; })
+        return std::ranges::all_of(
+                   QStringList{"截图", "固定上次复制的截图", "长截图", "固定在屏幕", "OCR 提取文字", "保存", "复制"},
+                   [&](const QString &name) { return showsShortcut(name) == capture; })
             && std::ranges::all_of(toolSpecs(),
                                    [&](const ToolSpec &spec) { return showsShortcut(spec.name) == tools; });
     };

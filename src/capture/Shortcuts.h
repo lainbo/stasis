@@ -25,6 +25,7 @@ struct Command {
 };
 
 const Command &captureCommand();
+const Command &pinCopiedCommand();
 const Command &longCaptureCommand();
 const Command &pinCommand();
 const Command &extractTextCommand();

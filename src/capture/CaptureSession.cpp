@@ -2,6 +2,7 @@
 
 #include "capture/CaptureOverlay.h"
 #include "capture/CaptureToolbar.h"
+#include "capture/CopiedScreenshot.h"
 #include "capture/Magnifier.h"
 #include "capture/PinnedImage.h"
 #include "capture/ScrollCapture.h"
@@ -216,7 +217,8 @@ void CaptureSession::copySelection()
 {
     if (m_scrollAction->isChecked())
         takeLongImage();
-    output::copyImage(selectedOverlay()->selectedImage());
+    const CaptureOverlay *overlay = selectedOverlay();
+    copyScreenshot(overlay->selectedImage(), overlay->selection().translated(overlay->geometry().topLeft()));
     finish();
 }
 

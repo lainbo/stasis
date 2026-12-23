@@ -1,6 +1,7 @@
 #include "app/Application.h"
 
 #include "capture/CaptureSession.h"
+#include "capture/CopiedScreenshot.h"
 #include "capture/GlobalShortcuts.h"
 #include "capture/Shortcuts.h"
 #include "platform/GlobalHotkey.h"
@@ -24,6 +25,8 @@ Application::Application(QObject *parent)
 {
     const platform::GlobalHotkey *captureHotkey = m_globalShortcuts->hotkey(captureCommand());
     connect(captureHotkey, &platform::GlobalHotkey::activated, this, &Application::startCapture);
+    connect(m_globalShortcuts->hotkey(pinCopiedCommand()), &platform::GlobalHotkey::activated, this,
+            &Application::pinCopied);
 
     QAction *captureAction = m_menu.addAction(captureCommand().name, this, &Application::startCapture);
     // 只用来在菜单里显示全局快捷键，按键由 GlobalHotkey 处理。
@@ -68,6 +71,16 @@ Application::Application(QObject *parent)
 Application::~Application()
 {
     delete m_settings;
+}
+
+void Application::pinCopied()
+{
+    if (m_capturing)
+        return;
+    if (hasCopiedScreenshot())
+        pinCopiedScreenshot();
+    else
+        showWarning(tr("还没有复制过截图"), tr("先截图并复制，再固定在屏幕上。重启 Stasis 后要重新复制。"));
 }
 
 void Application::openSettings()

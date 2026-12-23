@@ -28,6 +28,7 @@ public:
     void startCapture();
 
 private:
+    void pinCopied();
     void openSettings();
     void showPermissionHelp();
     void showWarning(const QString &title, const QString &text);

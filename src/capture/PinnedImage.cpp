@@ -1,6 +1,7 @@
 #include "capture/PinnedImage.h"
 
 #include "capture/CaptureToolbar.h"
+#include "capture/CopiedScreenshot.h"
 #include "capture/PanelLayout.h"
 #include "capture/PropertyBar.h"
 #include "capture/Shortcuts.h"
@@ -102,7 +103,7 @@ PinnedImage::PinnedImage(const QImage &image, const QPoint &topLeft, const QRect
     QAction *annotateAction = m_menu.addAction(tr("标注"), this, &PinnedImage::annotate);
     QAction *leaveAction = m_menu.addAction(tr("完成标注"), this, &PinnedImage::finish);
     m_menu.addSeparator();
-    m_menu.addAction(tr("复制图片"), this, [this] { output::copyImage(result()); });
+    m_menu.addAction(tr("复制图片"), this, [this] { copyScreenshot(result(), m_place, this); });
     m_menu.addAction(tr("保存图片…"), this, &PinnedImage::save);
     m_menu.addSeparator();
     m_menu.addAction(tr("水平翻转"), this, [this] { transform(QTransform::fromScale(-1, 1)); });
