@@ -18,6 +18,7 @@
 #include "platform/FontNames.h"
 #include "platform/GlobalHotkey.h"
 #include "platform/HttpRequest.h"
+#include "platform/ImageWriting.h"
 #include "platform/KeyPresses.h"
 #include "platform/OutsideClicks.h"
 #include "platform/ScreenCapture.h"
@@ -42,6 +43,7 @@
 #include <QClipboard>
 #include <QColorSpace>
 #include <QColorTransform>
+#include <QComboBox>
 #include <QContextMenuEvent>
 #include <QCryptographicHash>
 #include <QCursor>
@@ -70,6 +72,7 @@
 #include <QPushButton>
 #include <QRadioButton>
 #include <QRandomGenerator>
+#include <QRegularExpression>
 #include <QScopeGuard>
 #include <QScreen>
 #include <QScrollArea>
@@ -308,6 +311,9 @@ bool microphoneWillBeAllowed = false;
 bool keyPressesAllowed = false;
 // 有没有打开系统设置里的权限页面。
 bool accessSettingsOpened = false;
+
+// 上一次写成 AVIF 的图片。
+QImage writtenAvif;
 
 // 其他程序的界面元素。程序什么时候回答由测试决定。
 struct FakeFinder : platform::ElementFinder {
@@ -595,6 +601,13 @@ std::unique_ptr<HttpRequest> startHttpRequest(const QUrl &url, std::function<voi
                                               std::function<void(qint64)> onProgress)
 {
     return std::make_unique<FakeHttpRequest>(url, std::move(done), std::move(onProgress));
+}
+
+bool writeAvif(const QImage &image, const QString &path)
+{
+    writtenAvif = image;
+    QFile file(path);
+    return file.open(QFile::WriteOnly) && file.write("avif") > 0;
 }
 
 QString problemWithUpdating()
@@ -1213,6 +1226,11 @@ private slots:
     void blankTextCopyIsReported();
     void copyAndSave();
     void saveCanBeCanceledOrFail();
+    void imageCanBeSavedInEachFormat_data();
+    void imageCanBeSavedInEachFormat();
+    void savedJpgHasUsualSuffix();
+    void defaultImageFormatCanBeChosen();
+    void longImageIsNotSavedAsWebP();
     void earlierCapturesCanBeShown();
     void earlierAnnotationsCanBeEdited_data() { everyVariantCanBeDrawnAndEdited_data(); }
     void earlierAnnotationsCanBeEdited();
@@ -1366,10 +1384,11 @@ private:
     void openSettingsPage(const QString &name);
     // 打开设置窗口里的“智能打码”。
     void openMosaicSettings() { openSettingsPage("智能打码"); }
-    // 打开设置窗口里的“外观”，选 name。
-    void chooseAppearance(const QString &name);
-    // “外观”里现在选中的一项。
-    QString chosenAppearance() const;
+    // 打开设置窗口里的 page，选 name。
+    void chooseOption(const QString &page, const QString &name);
+    void chooseAppearance(const QString &name) { chooseOption("外观", name); }
+    // 打开着的页面里现在选中的一项。
+    QString chosenOption() const;
     // “智能打码”里的规则，从上到下，空着的也算。
     QList<QLineEdit *> ruleFields() const;
     // 点 parent 里写着 text 的按钮。
@@ -1551,6 +1570,7 @@ void CaptureTest::init()
     microphoneWillBeAllowed = false;
     keyPressesAllowed = false;
     accessSettingsOpened = false;
+    writtenAvif = {};
     FakeInstaller::obstacle.clear();
     FakeInstaller::error.clear();
     QCoreApplication::setApplicationVersion("0.1.0");
@@ -11070,6 +11090,153 @@ void CaptureTest::saveCanBeCanceledOrFail()
     QCOMPARE(failed.count(), 1);
 }
 
+namespace {
+
+// 保存对话框里选格式的框。
+QComboBox *fileTypes(const QFileDialog *dialog)
+{
+    return dialog->findChild<QComboBox *>("fileTypeCombo");
+}
+
+QString fileName(const QFileDialog *dialog)
+{
+    return dialog->findChild<QLineEdit *>("fileNameEdit")->text();
+}
+
+} // namespace
+
+void CaptureTest::imageCanBeSavedInEachFormat_data()
+{
+    QTest::addColumn<QString>("suffix");
+    QTest::addColumn<QByteArray>("content");
+    // 每个颜色通道最多差多少。
+    QTest::addColumn<int>("tolerance");
+    QTest::newRow("PNG") << "png" << QByteArray("png") << 0;
+    QTest::newRow("WebP") << "webp" << QByteArray("webp") << 0;
+    QTest::newRow("JPG") << "jpg" << QByteArray("jpeg") << 40;
+    QTest::newRow("AVIF") << "avif" << QByteArray() << 0;
+}
+
+void CaptureTest::imageCanBeSavedInEachFormat()
+{
+    QFETCH(QString, suffix);
+    QFETCH(QByteArray, content);
+    QFETCH(int, tolerance);
+    openWithSelection(gradientFrame());
+    // 彩色的细线最容易在压缩时发糊。
+    QVERIFY(openTool(toolSpec(Tool::Rectangle)));
+    drag(m_overlay, {200, 150}, {301, 251});
+    closeTool();
+    const QImage image = exported();
+    QTemporaryDir directory;
+    saveWith([&](QFileDialog *dialog) {
+        dialog->setDirectory(directory.path());
+        QTest::keyClicks(fileTypes(dialog), QTest::currentDataTag());
+        QMetaObject::invokeMethod(dialog, "accept");
+    });
+    const QFileInfoList files = QDir(directory.path()).entryInfoList(QDir::Files);
+    QCOMPARE(files.size(), 1);
+    const QString path = files.first().filePath();
+    // 扩展名跟着选的格式变，名字的其他部分不变。
+    QVERIFY2(
+        QRegularExpression("^截图 [\\d-]{10} [\\d.]{8}\\." + suffix + "$").match(files.first().fileName()).hasMatch(),
+        qPrintable(path));
+    QCOMPARE(QImageReader::imageFormat(path), content);
+    const QImage saved = writtenAvif.isNull() ? QImage(path) : writtenAvif;
+    QCOMPARE(saved.colorSpace(), image.colorSpace());
+    QCOMPARE(saved.size(), image.size());
+    int worst = 0;
+    for (int y = 0; y < image.height(); ++y) {
+        for (int x = 0; x < image.width(); ++x) {
+            const QRgb from = image.pixel(x, y);
+            const QRgb to = saved.pixel(x, y);
+            worst = std::max({worst, std::abs(qRed(from) - qRed(to)), std::abs(qGreen(from) - qGreen(to)),
+                              std::abs(qBlue(from) - qBlue(to))});
+        }
+    }
+    QVERIFY2(worst <= tolerance, qPrintable(QString::number(worst)));
+}
+
+// 在 macOS 的对话框里换成 JPG，得到的扩展名是 jpeg。
+void CaptureTest::savedJpgHasUsualSuffix()
+{
+    QTemporaryDir directory;
+    const auto save = [&](const QString &name) {
+        openWithSelection();
+        saveWith([&](QFileDialog *dialog) {
+            QTest::keyClicks(fileTypes(dialog), "JPG");
+            // 用户同意了替换已有的文件。
+            dialog->setOption(QFileDialog::DontConfirmOverwrite);
+            dialog->findChild<QLineEdit *>("fileNameEdit")->setText(directory.filePath(name));
+            QMetaObject::invokeMethod(dialog, "accept");
+        });
+        return QDir(directory.path()).entryList(QDir::Files);
+    };
+    QCOMPARE(save("1.5 倍.jpeg"), QStringList{"1.5 倍.jpg"});
+    // 对话框没有问过要不要替换 1.5 倍.jpg，所以不能动它。
+    const QString existing = directory.filePath("1.5 倍.jpg");
+    QVERIFY(QFile::resize(existing, 3));
+    QCOMPARE(save("1.5 倍.jpeg"), (QStringList{"1.5 倍.jpeg", "1.5 倍.jpg"}));
+    QCOMPARE(QFileInfo(existing).size(), 3);
+    // 同意替换 1.5 倍.jpeg 以后，换掉的就是它。
+    QVERIFY(QFile::remove(existing));
+    QCOMPARE(save("1.5 倍.jpeg"), QStringList{"1.5 倍.jpeg"});
+}
+
+void CaptureTest::defaultImageFormatCanBeChosen()
+{
+    QTemporaryDir directory;
+    QString type;
+    QString name;
+    // 按 ⌘S，记下对话框一开始选的格式和文件名，再换成 change 保存。
+    const auto saveAs = [&](const QString &change) {
+        openWithSelection();
+        saveWith([&](QFileDialog *dialog) {
+            type = fileTypes(dialog)->currentText();
+            name = fileName(dialog);
+            dialog->setDirectory(directory.path());
+            QTest::keyClicks(fileTypes(dialog), change);
+            QMetaObject::invokeMethod(dialog, "accept");
+        });
+    };
+    openSettingsPage("截图");
+    QCOMPARE(chosenOption(), "PNG");
+    saveAs("PNG");
+    QVERIFY2(type.startsWith("PNG") && name.endsWith(".png"), qPrintable(type + name));
+
+    chooseOption("截图", "WebP");
+    saveAs("JPG");
+    QVERIFY2(type.startsWith("WebP") && name.endsWith(".webp"), qPrintable(type + name));
+    // 在对话框里换的格式只用这一次。
+    saveAs("WebP");
+    QVERIFY2(type.startsWith("WebP") && name.endsWith(".webp"), qPrintable(type + name));
+    openSettingsPage("截图");
+    QCOMPARE(chosenOption(), "WebP");
+}
+
+// WebP 的宽和高最多 16383 像素，再长的不能选它，免得截好的长图存不下来。
+void CaptureTest::longImageIsNotSavedAsWebP()
+{
+    chooseOption("截图", "WebP");
+    ScrollingPage page({1360, 17000});
+    startLongCapture(page);
+    page.scrollTo({0, 15800}, 400);
+    QTemporaryDir directory;
+    const QString path = directory.filePath("长图.png");
+    QStringList types;
+    QString chosen;
+    saveWith([&](QFileDialog *dialog) {
+        types = dialog->nameFilters();
+        chosen = fileTypes(dialog)->currentText();
+        dialog->selectFile(path);
+        QMetaObject::invokeMethod(dialog, "accept");
+    });
+    QCOMPARE(QImage(path).size(), QSize(1000, 16400));
+    QVERIFY2(chosen.startsWith("PNG"), qPrintable(chosen));
+    QCOMPARE(types.size(), 3);
+    QVERIFY(types.filter("WebP").isEmpty());
+}
+
 void CaptureTest::saveWith(const std::function<void(QFileDialog *)> &finish)
 {
     // 保存对话框会一直等到用户操作，所以先安排好怎样结束它。
@@ -12331,17 +12498,17 @@ void CaptureTest::settingsFitOnScreen()
     }
 }
 
-void CaptureTest::chooseAppearance(const QString &name)
+void CaptureTest::chooseOption(const QString &page, const QString &name)
 {
-    openSettingsPage("外观");
+    openSettingsPage(page);
     for (auto *button : m_settings->findChildren<QRadioButton *>()) {
         if (button->text() == name)
             QTest::mouseClick(button, Qt::LeftButton, {}, QPoint(10, button->height() / 2));
     }
-    QCOMPARE(chosenAppearance(), name);
+    QCOMPARE(chosenOption(), name);
 }
 
-QString CaptureTest::chosenAppearance() const
+QString CaptureTest::chosenOption() const
 {
     QStringList chosen;
     for (const auto *button : m_settings->findChildren<QRadioButton *>()) {
@@ -12361,7 +12528,7 @@ void CaptureTest::appearanceCanBeChosen()
     };
     // 默认跟随系统，系统换了就跟着换。
     openSettingsPage("外观");
-    QCOMPARE(chosenAppearance(), "跟随系统");
+    QCOMPARE(chosenOption(), "跟随系统");
     QVERIFY(!isDark());
     FakeAppearance::current->changeSystem(Qt::ColorScheme::Dark);
     QVERIFY(isDark());
@@ -12375,7 +12542,7 @@ void CaptureTest::appearanceCanBeChosen()
 
     // 重新打开设置、重新启动 Stasis 以后还是选好的外观。
     openSettingsPage("外观");
-    QCOMPARE(chosenAppearance(), "深色");
+    QCOMPARE(chosenOption(), "深色");
     QGuiApplication::styleHints()->unsetColorScheme();
     QVERIFY(!isDark());
     ui::applySavedColorScheme();
@@ -12384,7 +12551,7 @@ void CaptureTest::appearanceCanBeChosen()
     chooseAppearance("跟随系统");
     QVERIFY(!isDark());
     openSettingsPage("外观");
-    QCOMPARE(chosenAppearance(), "跟随系统");
+    QCOMPARE(chosenOption(), "跟随系统");
 }
 
 void CaptureTest::settingsAreReadable_data()

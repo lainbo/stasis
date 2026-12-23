@@ -40,6 +40,10 @@ message(STATUS "代码签名身份：${STASIS_CODESIGN_IDENTITY}")
 
 find_package(Qt6 6.8 REQUIRED COMPONENTS Concurrent Widgets)
 qt_standard_project_setup()
+# 保存 WebP 用的插件，缺少时程序照样能构建，只是保存会失败。
+if(NOT TARGET Qt6::QWebpPlugin)
+    message(FATAL_ERROR "找不到 Qt 的 WebP 插件，运行 brew bundle 安装 qtimageformats。")
+endif()
 
 # 运行文字识别模型的库，第一次配置时下载官方编译好的版本，开发和发布用同一份。
 # 升级前先看它的 Privacy.md：1.29 起的官方版本会把使用数据发给微软，不能用。
@@ -165,6 +169,7 @@ target_link_libraries(Stasis PRIVATE
     "-framework CoreMedia"
     "-framework CoreText"
     "-framework CoreVideo"
+    "-framework ImageIO"
     "-framework ScreenCaptureKit"
     "-framework Security"
     "-framework VideoToolbox"

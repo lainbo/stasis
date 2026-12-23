@@ -1,7 +1,7 @@
 Stasis 以 MIT 许可证发布，全文见 Stasis.txt。程序里还包含以下软件：
 
 Qt 6（LGPL-3.0）
-  全文见 LGPL-3.0.txt，Qt 用到的其他软件和它们的许可证见 qtbase.spdx 和 qtsvg.spdx。
+  全文见 LGPL-3.0.txt，Qt 用到的其他软件和它们的许可证见 qtbase.spdx、qtimageformats.spdx 和 qtsvg.spdx。
   没有修改 Qt 的代码，源代码在 https://download.qt.io/official_releases/qt/
   Qt 放在 Stasis.app/Contents/Frameworks 里，可以换成自己编译的版本。换完要重新签名：
   codesign --force --deep --sign - Stasis.app

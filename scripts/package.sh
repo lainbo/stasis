@@ -4,24 +4,27 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-QT_URL=https://download.qt.io/online/qtsdkrepository/mac_x64/desktop/qt6_6121/qt6_6121/qt.qt6.6121.clang_64
+QT_URL=https://download.qt.io/online/qtsdkrepository/mac_x64/desktop/qt6_6121/qt6_6121
 QT="$PWD/build/qt-6.12.1"
 WORK="$PWD/build/package"
 APP="$WORK/dmg/Stasis.app"
 
 fetch_qt() {
     local name="6.12.1-0-202611180803$1-MacOS-MacOS_26-Clang-MacOS-MacOS_26-X86_64-ARM64.7z"
-    curl -fL --retry 3 -o "$QT.tmp/$1.7z" "$QT_URL/$name"
-    echo "$2  $QT.tmp/$1.7z" | shasum -a 256 -c
+    curl -fL --retry 3 -o "$QT.tmp/$1.7z" "$QT_URL/$2/$name"
+    echo "$3  $QT.tmp/$1.7z" | shasum -a 256 -c
     # 系统自带的 tar 能解压 7z。
     /usr/bin/tar -xf "$QT.tmp/$1.7z" -C "$QT.tmp"
     rm "$QT.tmp/$1.7z"
 }
-if [[ ! -d "$QT" ]]; then
-    rm -rf "$QT.tmp"
+# 以前下载的可能缺少后来才用到的模块，这时重新下载。
+if [[ ! -f "$QT/sbom/qtimageformats-6.12.1.spdx" ]]; then
+    rm -rf "$QT" "$QT.tmp"
     mkdir -p "$QT.tmp"
-    fetch_qt qtbase e62976c77ce878b1aa04eac204a5e77eafe08cba7aae7fbf545f00b7df12978c
-    fetch_qt qtsvg ea786535052c13deea2a54124572df363a5c29d4de0908995f13ce2130df3860
+    fetch_qt qtbase qt.qt6.6121.clang_64 e62976c77ce878b1aa04eac204a5e77eafe08cba7aae7fbf545f00b7df12978c
+    fetch_qt qtsvg qt.qt6.6121.clang_64 ea786535052c13deea2a54124572df363a5c29d4de0908995f13ce2130df3860
+    fetch_qt qtimageformats qt.qt6.6121.addons.qtimageformats.clang_64 \
+        3fb74cea5f8105f023082ddc0e4b62e6be5225cc431eab5a0c224f5a061cabd4
     mv "$QT.tmp" "$QT"
 fi
 
@@ -48,6 +51,7 @@ cp "$DEPS/onnxruntime-src/ThirdPartyNotices.txt" "$LICENSES/ONNXRuntime-ThirdPar
 cat "$DEPS"/svtav1-src/{LICENSE,LICENSE-BSD2,PATENTS}.md >"$LICENSES/SVT-AV1.txt"
 cat "$DEPS"/libwebm-src/{LICENSE,PATENTS}.TXT >"$LICENSES/libwebm.txt"
 cp "$QT/sbom/qtbase-6.12.1.spdx" "$LICENSES/qtbase.spdx"
+cp "$QT/sbom/qtimageformats-6.12.1.spdx" "$LICENSES/qtimageformats.spdx"
 cp "$QT/sbom/qtsvg-6.12.1.spdx" "$LICENSES/qtsvg.spdx"
 
 # 从里到外签名。

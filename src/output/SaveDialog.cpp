@@ -22,12 +22,13 @@ QString tr(const char *text)
 
 } // namespace
 
-QString askSavePath(const QString &title, const QString &fileName, const QString &filter)
+QString askSavePath(const QString &title, const QString &fileName, const QString &filter, QString *selectedFilter)
 {
     QSettings settings;
     const QString directory =
         settings.value(kLastSaveDirKey, QStandardPaths::writableLocation(QStandardPaths::DesktopLocation)).toString();
-    const QString path = QFileDialog::getSaveFileName(nullptr, title, QDir(directory).filePath(fileName), filter);
+    const QString path =
+        QFileDialog::getSaveFileName(nullptr, title, QDir(directory).filePath(fileName), filter, selectedFilter);
     if (!path.isEmpty())
         settings.setValue(kLastSaveDirKey, QFileInfo(path).absolutePath());
     return path;
