@@ -5,16 +5,23 @@ find_package(Qt6 REQUIRED COMPONENTS Test)
 qt_add_executable(StasisE2E e2e.cpp "${CMAKE_SOURCE_DIR}/src/platform/GlobalHotkey.h")
 target_link_libraries(StasisE2E PRIVATE StasisCore Qt6::Test webm)
 # 头文件里的内联函数可能用的是测试程序编译的那一份，也要记录。
-target_compile_options(StasisE2E PRIVATE ${coverage_options})
+# 测试要逐个像素比较图片，不优化时占用的 CPU 时间多一倍，所以 Debug 构建里也优化。
+target_compile_options(StasisE2E PRIVATE ${coverage_options} -O2)
 
-set(profile "${CMAKE_CURRENT_BINARY_DIR}/e2e.profraw")
-add_test(NAME e2e COMMAND StasisE2E)
-set_tests_properties(e2e PROPERTIES
-    TIMEOUT 120
-    ENVIRONMENT "LLVM_PROFILE_FILE=${profile}"
-    FIXTURES_SETUP profile
-)
+# 分成几份同时运行，每份单独计时。份数和 CMakePresets.json 里同时运行的数量相同。
+set(parts 3)
+foreach(part RANGE 1 ${parts})
+    set(profile "${CMAKE_CURRENT_BINARY_DIR}/e2e_${part}.profraw")
+    list(APPEND profiles "${profile}")
+    add_test(NAME e2e_${part} COMMAND StasisE2E --part ${part}/${parts})
+    set_tests_properties(e2e_${part} PROPERTIES
+        TIMEOUT 120
+        ENVIRONMENT "LLVM_PROFILE_FILE=${profile}"
+        FIXTURES_SETUP profile
+    )
+endforeach()
 add_test(NAME coverage COMMAND "${CMAKE_CURRENT_SOURCE_DIR}/coverage.py"
-    "${profile}" "$<TARGET_FILE:StasisCore>" "$<TARGET_FILE:StasisAnnotation>"
+    --profiles ${profiles}
+    --libraries "$<TARGET_FILE:StasisCore>" "$<TARGET_FILE:StasisAnnotation>"
 )
 set_tests_properties(coverage PROPERTIES FIXTURES_REQUIRED profile)

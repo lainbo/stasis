@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """端到端测试没有运行到的界面代码按错误处理，精确到表达式。由 ctest 在 e2e 之后运行。
 
-用法：coverage.py <profraw 文件> <静态库>...
+用法：coverage.py --profiles <profraw 文件>... --libraries <静态库>...
 """
 
+import argparse
 import json
 import subprocess
 import sys
@@ -19,9 +20,13 @@ def run(*command):
 
 
 def main():
-    raw, *libraries = sys.argv[1:]
-    data = raw + ".profdata"
-    run("llvm-profdata", "merge", "-sparse", raw, "-o", data)
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--profiles", nargs="+", required=True)
+    parser.add_argument("--libraries", nargs="+", required=True)
+    arguments = parser.parse_args()
+    libraries = arguments.libraries
+    data = str(Path(arguments.profiles[0]).with_name("e2e.profdata"))
+    run("llvm-profdata", "merge", "-sparse", *arguments.profiles, "-o", data)
     objects = [argument for library in libraries[1:] for argument in ("-object", library)]
     report = json.loads(run("llvm-cov", "export", libraries[0], *objects, f"-instr-profile={data}"))
 

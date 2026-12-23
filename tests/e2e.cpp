@@ -11083,6 +11083,32 @@ void CaptureTest::closingSettingsLeavesFront()
     QVERIFY(frontLeft);
 }
 
+namespace {
+
+// “--part 2/3” 只运行三份里的第二份，ctest 用它同时运行几份。其他参数交给 Qt Test。
+QStringList testArguments()
+{
+    QStringList arguments = QCoreApplication::arguments();
+    const qsizetype option = arguments.indexOf("--part");
+    if (option < 0)
+        return arguments;
+    const QStringList part = arguments.takeAt(option + 1).split(u'/');
+    arguments.removeAt(option);
+    const QMetaObject &tests = CaptureTest::staticMetaObject;
+    int index = 0;
+    for (int i = tests.methodOffset(); i < tests.methodCount(); ++i) {
+        const QByteArray name = tests.method(i).name();
+        // 这些不是用例，由 Qt Test 在用例前后调用。
+        if (name == "initTestCase" || name == "init" || name == "cleanup" || name.endsWith("_data"))
+            continue;
+        if (index++ % part[1].toInt() == part[0].toInt() - 1)
+            arguments.append(name);
+    }
+    return arguments;
+}
+
+} // namespace
+
 int main(int argc, char **argv)
 {
     qputenv("QT_QPA_PLATFORM", "offscreen");
@@ -11090,7 +11116,7 @@ int main(int argc, char **argv)
     QCoreApplication::setOrganizationName("StasisE2E");
     QCoreApplication::setApplicationName("StasisE2E");
     CaptureTest test;
-    return QTest::qExec(&test, argc, argv);
+    return QTest::qExec(&test, testArguments());
 }
 
 #include "e2e.moc"
