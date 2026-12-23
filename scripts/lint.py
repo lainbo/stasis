@@ -4,6 +4,7 @@
 import re
 import subprocess
 import sys
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -29,6 +30,11 @@ LIBRARIES = {"ocr": {"onnxruntime_cxx_api.h"}, "recording": {"EbSvtAv1Enc.h", "m
 # 允许存在的文档和字节数上限。AGENTS.md 每次会话都会整份读进上下文，上限贴近现有大小，要加内容就得先删。
 DOCS = {"AGENTS.md": 2300, "README.md": None, "需求与技术方案.md": None}
 DOC_SUFFIXES = {".md", ".mdc", ".mdx", ".txt", ".rst", ".adoc"}
+
+# 面板里的图标按这几个颜色替换成深色外观的颜色，写成别的值不会跟着变。菜单栏图标不经过替换，颜色不检查。
+ICON_COLORS = {"none", "#3a3a3c", "#fff"}
+MENU_BAR_ICONS = {"tray.svg", "tray-recording.svg"}
+ICON_ELEMENTS = {"path", "rect", "circle", "ellipse"}
 
 HAN = re.compile(r"[\u4e00-\u9fff]")
 # 依次匹配注释、原始字符串、普通字符串，三者互不混淆。
@@ -102,6 +108,10 @@ def check_source(path, preset_colors):
         icon = literal.removeprefix(":/")
         if icon != literal and not (ROOT / "resources" / icon).exists():
             report(path, text, match.start(), f"找不到图标 resources/{icon}，界面上会显示为空白")
+        # 设置窗口给图标整体着色，白色会和旁边的颜色染成一样。
+        elif icon != literal and (layer == "settings" or text[: match.start()].endswith(".icon = QStringLiteral(")):
+            if "#fff" in (ROOT / "resources" / icon).read_text():
+                report(path, text, match.start(), f"设置窗口也用 resources/{icon}，里面不能有 #fff，会糊成一块")
 
     code = TOKEN.sub(lambda match: " " * len(match[0]) if match["comment"] else match[0], text)
     if path != Path("src/ui/Colors.h"):
@@ -115,6 +125,25 @@ def check_source(path, preset_colors):
     if layer in {"capture", "ui"} and "preparePopupWindow(" not in code:
         for match in re.finditer(r"\bnew (?:QMenu|QComboBox)\b|\bQt::Popup\b", code):
             report(path, text, match.start(), "弹出窗口每次显示之前要调用 platform::preparePopupWindow()")
+
+
+def check_icon(path, primary_color):
+    root = ET.parse(ROOT / path).getroot()
+    if [root.get(name) for name in ("width", "height", "viewBox")] != ["24", "24", "0 0 24 24"]:
+        errors.append(f'{path}: 画布要写成 width="24" height="24" viewBox="0 0 24 24"')
+    for element in root.iter():
+        name = element.tag.split("}")[-1]
+        if element is not root and name not in ICON_ELEMENTS:
+            errors.append(f"{path}: 不能用 <{name}>，只用 {'、'.join(sorted(ICON_ELEMENTS))}")
+        if path.name in MENU_BAR_ICONS:
+            continue
+        for key in ("fill", "stroke"):
+            color = element.get(key, "none")
+            if color not in ICON_COLORS | {primary_color}:
+                errors.append(f"{path}: {key} 不能用 {color}，前景写小写的 #3a3a3c，反白写 #fff，强调用主色 {primary_color}")
+        for key in ("opacity", "fill-opacity", "stroke-opacity"):
+            if 0.45 <= float(element.get(key, 1)) <= 0.55:
+                errors.append(f"{path}: {key} 要避开 0.45 到 0.55，正好在明暗中间，深色外观的测试分不清它算亮还是算暗")
 
 
 def check_docs(files):
@@ -147,6 +176,10 @@ def main():
     for path in sources:
         if path.parts[0] == "src":
             check_source(path, preset_colors)
+    primary_color = "#" + re.search(r"kPrimaryColor = QColor::fromRgb\(0x([0-9a-f]{6})\)", colors)[1]
+    for path in files:
+        if path.parts[:2] == ("resources", "icons"):
+            check_icon(path, primary_color)
     check_docs(files)
 
     print("\n".join(errors) or "没有发现问题")
