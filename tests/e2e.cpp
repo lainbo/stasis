@@ -4065,7 +4065,7 @@ void CaptureTest::savedStylesStayReadable()
         {"ellipse", {":/icons/ellipse.svg", ":/icons/ellipse-filled.svg"}},
         {"spotlight", {":/icons/rectangle.svg", ":/icons/ellipse.svg"}},
         {"mosaic", {":/icons/mosaic.svg", ":/icons/noise.svg"}},
-        {"text", {":/icons/text-outlined.svg", ":/icons/text.svg"}},
+        {"text", {":/icons/text-outlined.svg", ":/icons/text-plain.svg"}},
         {"number",
          {":/icons/number-filled.svg", ":/icons/number-ringed.svg", ":/icons/number-outlined.svg",
           ":/icons/number-plain.svg", ":/icons/number-square.svg"}},

@@ -109,7 +109,7 @@ const QList<ToolSpec> &toolSpecs()
             .defaultShortcut = Qt::Key_6,
             // 顺序和 TextAnnotation::Variant 一致。
             .variants = {{tr("描边文字"), QStringLiteral(":/icons/text-outlined.svg"), true, true},
-                         {tr("无描边文字"), QStringLiteral(":/icons/text.svg")}},
+                         {tr("无描边文字"), QStringLiteral(":/icons/text-plain.svg")}},
             .defaultStyle = {ui::kPrimaryColor, kDefaultFontSize, TextAnnotation::WithOutline},
         },
         {

@@ -1,5 +1,10 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="#3a3a3c">
-  <rect x="2" y="3" width="20" height="18" rx="3" opacity=".28"/>
-  <path d="M5 6h4v4H5zm10 8h4v4h-4zm-5-3h3v3h-3z"/>
-  <path opacity=".65" d="M11 6h2v2h-2zm4 1h3v3h-3zM5 13h2v2H5zm4 3h3v2H9zm10-5h2v2h-2z"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#3a3a3c" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M12 3.5H6A2.5 2.5 0 0 0 3.5 6v12A2.5 2.5 0 0 0 6 20.5h12a2.5 2.5 0 0 0 2.5-2.5v-6"/>
+  <path d="M4 10.5L13.5 20H6a2 2 0 0 1-2-2z" fill="#3a3a3c" stroke="none"/>
+  <circle cx="11.5" cy="11.5" r="1.5" fill="#3a3a3c" stroke="none"/>
+  <circle cx="15.5" cy="14.5" r="1.4" fill="#3a3a3c" stroke="none"/>
+  <circle cx="15.5" cy="8.5" r="1.35" fill="#3a3a3c" stroke="none"/>
+  <circle cx="19.5" cy="8.5" r="1.15" fill="#3a3a3c" stroke="none"/>
+  <circle cx="16.5" cy="4.2" r="1.2" fill="#3a3a3c" stroke="none"/>
+  <circle cx="20.2" cy="4.2" r="1.05" opacity="0.65" fill="#3a3a3c" stroke="none"/>
 </svg>
