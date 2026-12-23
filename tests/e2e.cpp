@@ -1027,6 +1027,7 @@ private slots:
     void clicksAreShownInRecording();
     void clicksCanBeHidden();
     void dentPushesScreenIn();
+    void dentHasNoShadow();
     void keysAreShownInRecording();
     void manyKeysFitInRecording();
     void keysNeedAccess();
@@ -7886,6 +7887,29 @@ void CaptureTest::dentPushesScreenIn()
     FakeOutsideClicks::press(Qt::LeftButton, kSelection.topLeft());
     FakeRecording::send(frame, 1030);
     QVERIFY(!changedPixels(frame, FakeRecording::send(frame, 1090)).isEmpty());
+}
+
+// 陷下去的形状靠弯折的画面看出来，亮度几乎不变，空白处只有一圈很淡的反光。
+void CaptureTest::dentHasNoShadow()
+{
+    startRecording({"凹陷"});
+    int start = 0;
+    for (const QColor &color : {QColor(Qt::white), QColor(200, 205, 210), QColor(30, 30, 36)}) {
+        QImage frame = FakeRecording::blank();
+        frame.fill(color);
+        const QPoint center(400, 300);
+        FakeOutsideClicks::press(Qt::LeftButton, kSelection.topLeft() + center / kScale);
+        int strongest = 0;
+        for (int time = 0; time <= 600; time += 30) {
+            const QImage shown = FakeRecording::send(frame, start + time);
+            for (const QPoint &pixel : changedPixels(frame, shown))
+                strongest = std::max(strongest, std::abs(qGray(shown.pixel(pixel)) - qGray(color.rgb())));
+            // 鼠标点的地方不变暗，也不变亮。
+            QCOMPARE(shown.pixelColor(center), color);
+        }
+        QVERIFY2(strongest >= 6 && strongest <= 40, qPrintable(QString::number(strongest)));
+        start += 1000;
+    }
 }
 
 void CaptureTest::keysAreShownInRecording()
