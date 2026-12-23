@@ -28,7 +28,8 @@ if [[ ! -f "$QT/sbom/qtimageformats-6.12.1.spdx" ]]; then
     mv "$QT.tmp" "$QT"
 fi
 
-cmake --fresh --preset release -DCMAKE_PREFIX_PATH="$QT"
+# SVT-AV1 会把源文件的完整路径写进程序，里面有本机的用户名，只留下项目里的部分。
+CFLAGS="-ffile-prefix-map=$PWD/=" cmake --fresh --preset release -DCMAKE_PREFIX_PATH="$QT"
 cmake --build --preset release
 cached() { sed -n "s/^$1:[A-Z]*=//p" build/release/CMakeCache.txt; }
 IDENTITY="$(cached STASIS_CODESIGN_IDENTITY)"
