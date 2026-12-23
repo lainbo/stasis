@@ -148,7 +148,11 @@ file(GLOB app_sources CONFIGURE_DEPENDS
     src/platform/*.h
     src/platform/macos/*.mm
 )
-qt_add_executable(Stasis MACOSX_BUNDLE ${app_sources})
+# 由 resources/logo.svg 生成。Qt 画不全它的投影和裁切，改图后用浏览器渲染成 1024×1024 的透明图片，再用 iconutil 合成。
+# 不放 16 和 32 像素的版本，macOS 会给它们套上灰底；没有时系统从大图缩小，显示正常。
+set(app_icon "${CMAKE_SOURCE_DIR}/resources/Stasis.icns")
+set_source_files_properties("${app_icon}" PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
+qt_add_executable(Stasis MACOSX_BUNDLE ${app_sources} "${app_icon}")
 target_compile_options(Stasis PRIVATE $<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>)
 target_link_libraries(Stasis PRIVATE
     StasisCore
@@ -167,6 +171,9 @@ target_link_libraries(Stasis PRIVATE
 
 set_target_properties(Stasis PROPERTIES
     OUTPUT_NAME Stasis
+    # 只换图标时也要重新链接，这样才会重新签名。
+    LINK_DEPENDS "${app_icon}"
+    MACOSX_BUNDLE_ICON_FILE Stasis.icns
     MACOSX_BUNDLE_INFO_PLIST "${CMAKE_SOURCE_DIR}/cmake/macos/Info.plist.in"
     MACOSX_BUNDLE_GUI_IDENTIFIER "${STASIS_BUNDLE_ID}"
     MACOSX_BUNDLE_BUNDLE_NAME Stasis

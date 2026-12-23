@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <!-- Stasis 应用图标：暗幕之上，对角取景框定格一帧明亮的屏幕画面 -->
+  <defs>
+    <!-- macOS 连续圆角（Squircle）图标轮廓，占 512 画布的 416×416 安全区 -->
+    <path id="squircle" d="M 190.17 48.00 L 321.83 48.00 C 362.77 48.00 383.24 48.00 401.70 54.97 C 429.33 63.72 448.28 82.67 457.03 110.30 C 464.00 128.76 464.00 149.23 464.00 190.17 L 464.00 321.83 C 464.00 362.77 464.00 383.24 457.03 401.70 C 448.28 429.33 429.33 448.28 401.70 457.03 C 383.24 464.00 362.77 464.00 321.83 464.00 L 190.17 464.00 C 149.23 464.00 128.76 464.00 110.30 457.03 C 82.67 448.28 63.72 429.33 54.97 401.70 C 48.00 383.24 48.00 362.77 48.00 321.83 L 48.00 190.17 C 48.00 149.23 48.00 128.76 54.97 110.30 C 63.72 82.67 82.67 63.72 110.30 54.97 C 128.76 48.00 149.23 48.00 190.17 48.00 Z"/>
+    <clipPath id="squircleClip">
+      <use href="#squircle"/>
+    </clipPath>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#282b33"/>
+      <stop offset="100%" stop-color="#131418"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.18"/>
+      <stop offset="38%" stop-color="#ffffff" stop-opacity="0.03"/>
+      <stop offset="100%" stop-color="#000000" stop-opacity="0.30"/>
+    </linearGradient>
+    <radialGradient id="redAmbient" cx="356" cy="344" r="156" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#d84a2e" stop-opacity="0.28"/>
+      <stop offset="55%" stop-color="#d84a2e" stop-opacity="0.08"/>
+      <stop offset="100%" stop-color="#d84a2e" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="frame" x1="0.12" y1="0" x2="0.88" y2="1">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="68%" stop-color="#f2f4f8"/>
+      <stop offset="100%" stop-color="#e5e8f0"/>
+    </linearGradient>
+    <linearGradient id="frameRim" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.90"/>
+      <stop offset="62%" stop-color="#ffffff" stop-opacity="0.08"/>
+      <stop offset="100%" stop-color="#d84a2e" stop-opacity="0.18"/>
+    </linearGradient>
+    <linearGradient id="armWhite" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="100%" stop-color="#dfe3ec"/>
+    </linearGradient>
+    <linearGradient id="armRed" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#f26748"/>
+      <stop offset="52%" stop-color="#d84a2e"/>
+      <stop offset="100%" stop-color="#bf371d"/>
+    </linearGradient>
+    <filter id="iconShadow" x="-14%" y="-10%" width="128%" height="132%">
+      <feDropShadow dx="0" dy="14" stdDeviation="16" flood-color="#000000" flood-opacity="0.34"/>
+    </filter>
+    <filter id="elemShadow" x="-22%" y="-22%" width="144%" height="154%">
+      <feDropShadow dx="0" dy="9" stdDeviation="10" flood-color="#000000" flood-opacity="0.44"/>
+    </filter>
+  </defs>
+
+  <!-- 深色暗房底板与外投影 -->
+  <g filter="url(#iconShadow)">
+    <use href="#squircle" fill="url(#bg)"/>
+  </g>
+  <!-- 裁切在底板内的微弱朱红漫反射 -->
+  <g clip-path="url(#squircleClip)">
+    <circle cx="356" cy="344" r="156" fill="url(#redAmbient)"/>
+  </g>
+  <!-- 极克制的顶部高光内描边 -->
+  <path d="M 189.37 49.50 L 322.63 49.50 C 362.92 49.50 383.07 49.50 401.24 56.36 C 428.43 64.97 447.03 83.57 455.64 110.76 C 462.50 128.93 462.50 149.08 462.50 189.37 L 462.50 322.63 C 462.50 362.92 462.50 383.07 455.64 401.24 C 447.03 428.43 428.43 447.03 401.24 455.64 C 383.07 462.50 362.92 462.50 322.63 462.50 L 189.37 462.50 C 149.08 462.50 128.93 462.50 110.76 455.64 C 83.57 447.03 64.97 428.43 56.36 401.24 C 49.50 383.07 49.50 362.92 49.50 322.63 L 49.50 189.37 C 49.50 149.08 49.50 128.93 56.36 110.76 C 64.97 83.57 83.57 64.97 110.76 56.36 C 128.93 49.50 149.08 49.50 189.37 49.50 Z" fill="none" stroke="url(#rim)" stroke-width="2"/>
+
+  <!-- 主体意象：对角取景双臂 + 中央定格画幅 -->
+  <g filter="url(#elemShadow)">
+    <path d="M 128 256 L 128 174 A 28 28 0 0 1 156 146 L 256 146" fill="none" stroke="url(#armWhite)" stroke-width="24" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M 384 256 L 384 338 A 28 28 0 0 1 356 366 L 256 366" fill="none" stroke="url(#armRed)" stroke-width="24" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="160" y="178" width="192" height="156" rx="14" fill="url(#frame)"/>
+    <rect x="161" y="179" width="190" height="154" rx="13" fill="none" stroke="url(#frameRim)" stroke-width="2"/>
+  </g>
+</svg>
