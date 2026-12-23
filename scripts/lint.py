@@ -14,11 +14,14 @@ LAYERS = {
     "platform": set(),
     "ui": {"platform"},
     "output": {"ui", "platform"},
-    "capture": {"annotation", "output", "ui", "platform"},
+    "ocr": set(),
+    "capture": {"annotation", "ocr", "output", "ui", "platform"},
     "app": {"capture", "annotation", "output", "ui", "platform"},
 }
 # app 和 capture 直接用 stasis，其他目录用自己的名字。
 PLAIN_NAMESPACE = {"app", "capture"}
+# 只能在这个目录里使用的第三方库，每个系统上都有。
+LIBRARIES = {"ocr": {"onnxruntime_cxx_api.h"}}
 
 # 允许存在的文档和字节数上限。AGENTS.md 每次会话都会整份读进上下文，上限贴近现有大小，要加内容就得先删。
 DOCS = {"AGENTS.md": 2300, "README.md": None, "需求与技术方案.md": None}
@@ -61,7 +64,7 @@ def check_includes(path, text, layer):
     for match in re.finditer(r'^#\s*(?:include|import)\s*([<"])([^>"]+)[>"]', text, re.M):
         style, name = match.groups()
         if style == "<":
-            if not system_code and not re.fullmatch(r"Q\w+|[a-z_]+", name):
+            if not system_code and not re.fullmatch(r"Q\w+|[a-z_]+", name) and name not in LIBRARIES.get(layer, ()):
                 report(path, text, match.start(), f"<{name}> 是系统头文件，只能在 src/platform/<系统>/ 里使用")
             continue
         if not (ROOT / "src" / name).exists():

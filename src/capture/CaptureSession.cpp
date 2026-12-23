@@ -6,14 +6,19 @@
 #include "capture/ScrollCapture.h"
 #include "capture/TargetPicker.h"
 #include "capture/ToolState.h"
+#include "ocr/TextRecognizer.h"
 #include "output/ImageOutput.h"
 #include "platform/OutsideClicks.h"
 #include "platform/Windowing.h"
+#include "ui/Alerts.h"
 
 #include <QAction>
 #include <QActionGroup>
+#include <QClipboard>
 #include <QCursor>
+#include <QGuiApplication>
 #include <QIcon>
+#include <QtConcurrentRun>
 
 #include <algorithm>
 
@@ -41,6 +46,9 @@ CaptureSession::CaptureSession(const QList<platform::ScreenFrame> &frames, const
     m_pinAction->setToolTip(tr("固定在屏幕：图片一直显示在其他窗口上面。也可以按鼠标中键"));
     connect(m_pinAction, &QAction::triggered, this, &CaptureSession::pinSelection);
 
+    auto *textAction = new QAction(QIcon(QStringLiteral(":/icons/copy-text.svg")), tr("复制识别到的文字"), this);
+    connect(textAction, &QAction::triggered, this, &CaptureSession::copyText);
+
     m_scrollAction = new QAction(QIcon(QStringLiteral(":/icons/scroll-capture.svg")), tr("长截图"), this);
     m_scrollAction->setToolTip(tr("长截图：滚动页面，拼成一张长图"));
     m_scrollAction->setCheckable(true);
@@ -63,7 +71,7 @@ CaptureSession::CaptureSession(const QList<platform::ScreenFrame> &frames, const
 
     const QList<QList<QAction *>> toolbarItems = m_tools->toolbarItems()
         + QList<QList<QAction *>>{
-            {}, {m_scrollAction}, {}, {m_cancelAction}, {m_pinAction}, {m_saveAction}, {m_copyAction},
+            {}, {m_scrollAction}, {}, {m_cancelAction}, {m_pinAction}, {textAction}, {m_saveAction}, {m_copyAction},
         };
     m_scrollToolbarItems = toolbarItems;
     const auto afterScroll = toolbarItems.indexOf({m_scrollAction}) + 1;
@@ -215,6 +223,24 @@ void CaptureSession::copySelection()
         takeLongImage();
     output::copyImage(selectedOverlay()->selectedImage());
     finish();
+}
+
+void CaptureSession::copyText()
+{
+    if (m_scrollAction->isChecked())
+        takeLongImage();
+    const QImage image = selectedOverlay()->selectedImage();
+    hideWindows();
+    platform::restorePreviousApp();
+    QtConcurrent::run(ocr::recognizeText, image).then(this, [this](const QString &text) {
+        if (text.isEmpty()) {
+            platform::activateApp();
+            ui::showWarning(tr("没有识别到文字"), tr("选区里没有文字，或者文字太模糊。剪贴板里的内容没有改变。"));
+        } else {
+            QGuiApplication::clipboard()->setText(text);
+        }
+        finish();
+    });
 }
 
 void CaptureSession::pinSelection()

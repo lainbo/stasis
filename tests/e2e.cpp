@@ -678,6 +678,11 @@ private slots:
     void pinLeavesDesktopUsableWhileAnnotating();
     void pinCanBeAdjustedWhileAnnotating();
     void handlesOutsidePinStayReachable();
+    void textCanBeCopied();
+    void textAtEdgesCanBeCopied_data();
+    void textAtEdgesCanBeCopied();
+    void longCaptureTextCanBeCopied();
+    void blankTextCopyIsReported();
     void copyAndSave();
     void saveCanBeCanceledOrFail();
 
@@ -6881,6 +6886,136 @@ void CaptureTest::handlesOutsidePinStayReachable()
     drag(pin, pin->mapFromGlobal(QPoint(560, 180)), pin->mapFromGlobal(QPoint(480, 280)));
     // 拖回来以后，外面不再占用。
     QVERIFY(!covers({560, 180}));
+}
+
+// 屏幕上有几行文字，lines 是每行的位置和内容，单位是逻辑像素。和真实的界面一样用系统字体。
+platform::ScreenFrame textFrame(const QList<std::pair<QPoint, QString>> &lines, int pixelSize = 14)
+{
+    platform::ScreenFrame frame = plainFrame();
+    QPainter painter(&frame.image);
+    QFont font("PingFang SC");
+    font.setPixelSize(pixelSize);
+    painter.setFont(font);
+    for (const auto &[pos, text] : lines)
+        painter.drawText(pos, text);
+    return frame;
+}
+
+void CaptureTest::textCanBeCopied()
+{
+    // 同一行里隔得远的文字用空格隔开。选区外面的文字不识别。
+    openWithSelection(textFrame({
+        {{120, 120}, "截图工具支持中文和 English 混排，版本 0.1.0"},
+        {{120, 160}, "if (x != 0 && y >= 1) return 'ok';"},
+        {{120, 200}, "名称"},
+        {{400, 200}, "价格"},
+        {{120, 300}, "这一行打了码"},
+        {{120, 500}, "选区外面"},
+    }));
+    // 打码的文字不能被识别出来。
+    openShape(Tool::Rectangle, kFilled);
+    drag(m_overlay, {110, 280}, {300, 310});
+    QGuiApplication::clipboard()->clear();
+    QSignalSpy finished(m_session.get(), &CaptureSession::finished);
+    clickButton(toolbar(), "复制识别到的文字");
+    // 识别需要时间，不让用户等：截图界面马上消失，前台交还给原来的程序。
+    QVERIFY(!m_overlay->isVisible());
+    QVERIFY(previousAppRestored);
+    QCOMPARE(finished.count(), 0);
+    QVERIFY(finished.wait());
+    QCOMPARE(QGuiApplication::clipboard()->text(),
+             "截图工具支持中文和 English 混排，版本 0.1.0\nif (x != 0 && y >= 1) return 'ok';\n名称 价格");
+}
+
+void CaptureTest::textAtEdgesCanBeCopied_data()
+{
+    QTest::addColumn<QColor>("background");
+    QTest::addColumn<QColor>("color");
+    QTest::newRow("浅色") << QColor(Qt::white) << QColor(Qt::black);
+    QTest::newRow("深色") << QColor(30, 30, 30) << QColor(Qt::white);
+}
+
+// 单击选中界面元素时，选区紧贴着文字。
+void CaptureTest::textAtEdgesCanBeCopied()
+{
+    QFETCH(QColor, background);
+    QFETCH(QColor, color);
+    platform::ScreenFrame frame = plainFrame();
+    frame.image.fill(background);
+    QFont font("PingFang SC");
+    font.setPixelSize(14);
+    const QPoint baseline(300, 200);
+    QPainter painter(&frame.image);
+    painter.setFont(font);
+    painter.setPen(color);
+    painter.drawText(baseline, "7");
+    painter.end();
+    open({frame});
+    const QRect text = QFontMetrics(font).tightBoundingRect("7").translated(baseline);
+    drag(m_overlay, text.topLeft(), text.topLeft() + QPoint(text.width(), text.height()));
+    QGuiApplication::clipboard()->clear();
+    QSignalSpy finished(m_session.get(), &CaptureSession::finished);
+    // 没有识别到时会弹出警告，关掉它才能继续。
+    QTimer::singleShot(1000, m_session.get(), [] {
+        if (QWidget *warning = QApplication::activeModalWidget())
+            warning->close();
+    });
+    clickButton(toolbar(), "复制识别到的文字");
+    QVERIFY(finished.wait());
+    QCOMPARE(QGuiApplication::clipboard()->text(), "7");
+}
+
+// 滚动时直接点按钮，识别整张长图。长图分段检测，切口上的文字不能漏掉或重复。
+void CaptureTest::longCaptureTextCanBeCopied()
+{
+    ScrollingPage page({1360, 4000});
+    page.page.fill(Qt::white);
+    QPainter painter(&page.page);
+    QFont font("PingFang SC");
+    font.setPixelSize(28);
+    painter.setFont(font);
+    QStringList expected;
+    for (int y = 140; y < 3600; y += 36) {
+        expected.append(QString("%1 Downloads 里的照片已经整理好").arg(expected.size() + 100));
+        painter.drawText(120, y, expected.last());
+    }
+    painter.end();
+    startLongCapture(page);
+    page.scrollTo({0, 3000});
+    QGuiApplication::clipboard()->clear();
+    QSignalSpy finished(m_session.get(), &CaptureSession::finished);
+    clickButton(scrollToolbar(), "复制识别到的文字");
+    QVERIFY(!scrollToolbar());
+    QVERIFY(!FakeStream::current);
+    QVERIFY(finished.wait(20000));
+    QCOMPARE(QGuiApplication::clipboard()->text().remove(' '), expected.join('\n').remove(' '));
+}
+
+void CaptureTest::blankTextCopyIsReported()
+{
+    QGuiApplication::clipboard()->setText("原来的内容");
+    QSignalSpy finished(m_session.get(), &CaptureSession::finished);
+    clickButton(toolbar(), "复制识别到的文字");
+    appActivated = false;
+    previousAppRestored = false;
+    const auto warning = [] { return qobject_cast<QMessageBox *>(QApplication::activeModalWidget()); };
+    QString title;
+    bool inFront = false;
+    QTimer timer;
+    connect(&timer, &QTimer::timeout, this, [&] {
+        if (!warning())
+            return;
+        title = warning()->text();
+        // 本程序要先到前台，否则警告可能被别的窗口挡住。
+        inFront = appActivated && !previousAppRestored;
+        warning()->close();
+    });
+    timer.start(10);
+    QVERIFY(finished.wait());
+    QCOMPARE(title, "没有识别到文字");
+    QVERIFY(inFront);
+    QVERIFY(previousAppRestored);
+    QCOMPARE(QGuiApplication::clipboard()->text(), "原来的内容");
 }
 
 void CaptureTest::copyAndSave()
