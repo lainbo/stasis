@@ -13,6 +13,8 @@ namespace stasis {
 // 选区边框的颜色，和选区外面盖上的半透明黑色。
 inline constexpr QColor kAccent(0x0A, 0x84, 0xFF);
 inline constexpr QColor kDim(0, 0, 0, 110);
+// 面板和选区、屏幕边缘的间距。
+inline constexpr int kPanelGap = 8;
 
 // 工具栏（连同二级菜单）优先放在选区下方并与右边对齐；下方放不下就放到上方，上下都放不下就放进选区里。
 QPoint panelPosition(const QSize &size, const QRect &selection, const QSize &screen);

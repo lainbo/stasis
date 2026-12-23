@@ -16,9 +16,11 @@
 #include <optional>
 
 class QAction;
+class QUrl;
 
 namespace stasis {
 
+class QrCodes;
 class ScrollPreview;
 class TargetPicker;
 
@@ -62,6 +64,9 @@ signals:
     void pinRequested();
     // 在屏幕的 pos 点了鼠标右键。
     void backRequested(const QPoint &pos);
+    // 要复制二维码的内容，或者打开二维码里的网址。
+    void copyTextRequested(const QString &text);
+    void openRequested(const QUrl &url);
 
 protected:
     QRect frame() const override { return m_selector.rect(); }
@@ -132,6 +137,8 @@ private:
     TargetPicker *m_picker = nullptr;
     // 长截图的缩略图，普通截图时隐藏。
     ScrollPreview *m_preview = nullptr;
+    // 选区里的二维码，长截图时是整张长图里的。
+    QrCodes *m_codes = nullptr;
     QRect m_decorationBounds;
     // 智能窗口识别的预览框，没有时为空。
     QRect m_previewFrame;

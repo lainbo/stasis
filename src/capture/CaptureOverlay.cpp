@@ -3,6 +3,7 @@
 #include "capture/CaptureToolbar.h"
 #include "capture/PanelLayout.h"
 #include "capture/PropertyBar.h"
+#include "capture/QrCodes.h"
 #include "capture/ScrollPreview.h"
 #include "capture/ScrollStitcher.h"
 #include "capture/TargetPicker.h"
@@ -71,6 +72,10 @@ CaptureOverlay::CaptureOverlay(const platform::ScreenFrame &frame, const QList<Q
     m_preview->hide();
     connect(m_preview, &ScrollPreview::viewRequested, this,
             [this](qreal ratio) { setViewStart(qRound(ratio * lastViewStart())); });
+    m_codes = new QrCodes(this);
+    connect(m_codes, &QrCodes::found, this, &CaptureOverlay::updatePanels);
+    connect(m_codes, &QrCodes::copyRequested, this, &CaptureOverlay::copyTextRequested);
+    connect(m_codes, &QrCodes::openRequested, this, &CaptureOverlay::openRequested);
     connect(picker, &TargetPicker::previewChanged, this, &CaptureOverlay::onPreviewChanged);
 }
 
@@ -386,10 +391,15 @@ void CaptureOverlay::keyPressEvent(QKeyEvent *event)
 
 void CaptureOverlay::updatePanels()
 {
-    if (hasSelection() && !m_selector.isDragging())
+    const bool settled = hasSelection() && !m_selector.isDragging();
+    if (settled) {
         placePanels(panelPosition(panelsSize(), frame(), size()));
-    else
+        m_codes->find(m_image, toPixels(exportedArea()) & m_image.rect());
+    } else {
         hidePanels();
+    }
+    // 选了标注工具时不显示，不挡住要画的地方。
+    m_codes->place(imageOffset(), settled && !m_tools->tool() ? frame() : QRect());
     if (m_long)
         updatePreview(m_tools->tool() ? m_toolbar->geometry() | m_propertyBar->geometry() : m_toolbar->geometry());
 }

@@ -5,13 +5,6 @@
 
 namespace stasis {
 
-namespace {
-
-// 面板和选区、屏幕边缘的间距。
-constexpr int kPanelGap = 8;
-
-} // namespace
-
 QPoint panelPosition(const QSize &size, const QRect &selection, const QSize &screen)
 {
     const int selectionRight = selection.x() + selection.width();

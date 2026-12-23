@@ -20,8 +20,10 @@
 #include <QActionGroup>
 #include <QClipboard>
 #include <QCursor>
+#include <QDesktopServices>
 #include <QGuiApplication>
 #include <QIcon>
+#include <QUrl>
 #include <QtConcurrentRun>
 
 #include <algorithm>
@@ -109,6 +111,15 @@ CaptureSession::CaptureSession(const QList<platform::ScreenFrame> &frames, const
         connect(current, &CaptureOverlay::confirmRequested, m_copyAction, &QAction::trigger);
         connect(current, &CaptureOverlay::pinRequested, m_pinAction, &QAction::trigger);
         connect(current, &CaptureOverlay::backRequested, this, &CaptureSession::goBack);
+        connect(current, &CaptureOverlay::copyTextRequested, this, [this](const QString &text) {
+            QGuiApplication::clipboard()->setText(text);
+            finish();
+        });
+        connect(current, &CaptureOverlay::openRequested, this, [this](const QUrl &url) {
+            // 先把前台交还给原来的程序，之后打开的浏览器才会留在最前面。
+            finish();
+            QDesktopServices::openUrl(url);
+        });
         if (m_magnifier)
             m_magnifier->watch(current, frame);
     }
