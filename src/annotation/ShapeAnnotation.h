@@ -20,6 +20,7 @@ public:
     {
     }
 
+    bool equals(const Annotation &other) const override;
     void dragTo(const QPointF &pos, bool constrained) override;
     bool isEmpty() const override;
 
@@ -62,6 +63,7 @@ class RectangleAnnotation : public ShapeAnnotation {
 public:
     using ShapeAnnotation::ShapeAnnotation;
 
+    std::unique_ptr<Annotation> clone() const override { return std::make_unique<RectangleAnnotation>(*this); }
     // 方框放得下时，四角内侧各多一个 CornerRadius 手柄。
     QList<Handle> handles() const override;
     void moveHandle(const Handle &handle, const QPointF &from, const QPointF &to, bool constrained) override;
@@ -82,6 +84,8 @@ class EllipseAnnotation : public ShapeAnnotation {
 public:
     using ShapeAnnotation::ShapeAnnotation;
 
+    std::unique_ptr<Annotation> clone() const override { return std::make_unique<EllipseAnnotation>(*this); }
+
 protected:
     QPainterPath area() const override;
 };
@@ -93,6 +97,8 @@ public:
     enum Variant { Rectangle = 0, Ellipse = 1 };
 
     using ShapeAnnotation::ShapeAnnotation;
+
+    std::unique_ptr<Annotation> clone() const override { return std::make_unique<SpotlightAnnotation>(*this); }
 
     // 没有遮罩的范围，坐标是截图窗口的逻辑像素。
     QPainterPath litArea() const { return toCanvas().map(area()); }

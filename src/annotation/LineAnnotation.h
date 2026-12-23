@@ -12,6 +12,7 @@ public:
 
     using TwoPointAnnotation::TwoPointAnnotation;
 
+    std::unique_ptr<Annotation> clone() const override { return std::make_unique<LineAnnotation>(*this); }
     bool contains(const QPointF &pos, qreal tolerance) const override;
     QRectF bounds() const override;
     void paint(QPainter &painter, const QColorTransform &toTarget) const override;
@@ -26,6 +27,7 @@ class HighlighterAnnotation : public LineAnnotation {
 public:
     using LineAnnotation::LineAnnotation;
 
+    std::unique_ptr<Annotation> clone() const override { return std::make_unique<HighlighterAnnotation>(*this); }
     void paint(QPainter &painter, const QColorTransform &toTarget) const override;
 };
 
@@ -37,6 +39,7 @@ public:
 
     using TwoPointAnnotation::TwoPointAnnotation;
 
+    std::unique_ptr<Annotation> clone() const override { return std::make_unique<ArrowAnnotation>(*this); }
     bool contains(const QPointF &pos, qreal tolerance) const override;
     QRectF bounds() const override;
     void paint(QPainter &painter, const QColorTransform &toTarget) const override;

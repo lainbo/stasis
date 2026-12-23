@@ -4,6 +4,7 @@
 
 #include <QPointF>
 #include <QRegion>
+#include <QSet>
 
 #include <memory>
 #include <optional>
@@ -14,7 +15,7 @@ namespace stasis::annotation {
 class MosaicStroke;
 class TextAnnotation;
 
-// 一块屏幕上的全部标注，以及画新标注、选中、拖动和删除的过程。与界面控件无关。
+// 一块屏幕上的全部标注，以及画新标注、选中、拖动、删除和撤销的过程。与界面控件无关。
 // 修改标注的函数返回需要重绘的范围。参数和返回值的坐标都是现在画面的逻辑像素。
 class AnnotationLayer {
 public:
@@ -64,17 +65,35 @@ public:
     // 下面两个函数在没有选中的标注时什么也不做。字体、字号或描边宽度变了的文字在 visibleArea 里重新摆放。
     QRectF setSelectedStyle(const Style &style, const QRectF &visibleArea);
     QRectF removeSelected();
+    // 删除全部标注和记下的步骤。
     void clear();
-    // 截图画面的左上角变了，全部标注跟着移动，留在原来的内容上。
+
+    // 所有聚光灯共用的遮罩的深浅，见 kMaxDimming。
+    int dimming() const { return m_dimming; }
+    void setDimming(int dimming) { m_dimming = dimming; }
+    // 有没有聚光灯。有的时候显示遮罩。
+    bool hasMask() const;
+
+    // 把上次记下之后的改动记成一步，可以撤销。没有改动，或者选中的文字还没有内容时不记。返回有没有记下。
+    // merged 表示和上一步合成一步。拖动时不能调用。
+    bool record(bool merged = false);
+    // 有没有可以撤销的，包括还没有记下的改动。
+    bool canUndo() const { return m_current > 0 || hasChanged(); }
+    bool canRedo() const { return m_current + 1 < m_history.size() && !hasChanged(); }
+    // 回到上一步或者下一步，不选中标注。只在改动都记下了，并且有上一步或下一步时调用。
+    QRectF undo() { return restore(m_current - 1); }
+    QRectF redo() { return restore(m_current + 1); }
+
+    // 截图画面的左上角变了，全部标注跟着移动，留在原来的内容上。记下的每一步也一样。
     void translate(const QPointF &offset);
-    // 画面翻转、旋转或缩放了，全部标注跟着变。
+    // 画面翻转、旋转或缩放了，全部标注跟着变，记下的每一步也一样。
     void transform(const QTransform &change);
     // 选中标注的骨架和手柄可以按住的范围，没有选中时为空。
     QRegion handleArea() const;
 
     // 在 area 里画遮罩，聚光灯的范围除外。没有聚光灯时什么也不画。
-    // dimming 是遮罩的深浅，见 kMaxDimming。遮罩只压暗截图，要在 paint() 之前画。
-    void paintMask(QPainter &painter, const QRectF &area, int dimming) const;
+    // 遮罩只压暗截图，要在 paint() 之前画。
+    void paintMask(QPainter &painter, const QRectF &area) const;
     // toTarget 把 sRGB 颜色换算到 painter 目标的色彩空间。
     void paint(QPainter &painter, const QColorTransform &toTarget) const;
     // 画选中标注的骨架和手柄。正在画新标注时不显示，文字除外：它还没有内容，只有框能看。
@@ -82,13 +101,29 @@ public:
 
 private:
     enum class Drag { None, Draw, Stroke, Handle, Body };
+    // 按从下到上的顺序排列。聚光灯都排在其他标注前面。
+    using Items = std::vector<std::shared_ptr<Paintable>>;
+
+    // 一步操作之后的全部标注。
+    struct State {
+        Items items;
+        int dimming = 0;
+    };
 
     Annotation *itemAt(const QPointF &pos, const QRectF &visibleArea) const;
-    // 有没有聚光灯。有的时候显示遮罩。
-    bool hasMask() const;
+    // 现在的标注和最近记下的一步不同。
+    bool hasChanged() const;
+    QRectF restore(size_t index);
+    // 现在的标注和记下的每一步里的标注，共用的只算一次。
+    QSet<Paintable *> allItems() const;
 
-    // 按从下到上的顺序排列。聚光灯都排在其他标注前面。
-    std::vector<std::unique_ptr<Paintable>> m_items;
+    // 没有改过的标注和记下的步骤共用。选中的标注可以修改，总是单独的一份。
+    Items m_items;
+    int m_dimming = 0;
+    // 第一个是没有标注的时候，后面依次是每一步。
+    std::vector<State> m_history = std::vector<State>(1);
+    // 现在是第几步，后面的是撤销掉的。
+    size_t m_current = 0;
     MosaicStroke *m_stroke = nullptr;
     bool m_spotlightActive = false;
     Annotation *m_selected = nullptr;

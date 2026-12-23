@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <numbers>
+#include <typeinfo>
 
 namespace stasis::annotation {
 
@@ -27,6 +28,19 @@ QPointF snapTo45Degrees(const QPointF &origin, const QPointF &pos)
 }
 
 } // namespace
+
+bool Annotation::equals(const Annotation &other) const
+{
+    return typeid(*this) == typeid(other) && m_style == other.m_style;
+}
+
+bool TwoPointAnnotation::equals(const Annotation &other) const
+{
+    if (!Annotation::equals(other))
+        return false;
+    const auto &line = static_cast<const TwoPointAnnotation &>(other);
+    return m_start == line.m_start && m_end == line.m_end;
+}
 
 bool TwoPointAnnotation::isEmpty() const
 {

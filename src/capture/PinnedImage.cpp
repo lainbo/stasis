@@ -75,10 +75,9 @@ PinnedImage::PinnedImage(const QImage &image, const QPoint &topLeft, const QRect
 
     auto *finishAction = new QAction(QIcon(QStringLiteral(":/icons/exit.svg")), tr("退出标注"), this);
     finishAction->setShortcuts({Qt::Key_Return, Qt::Key_Enter, Qt::Key_Escape});
-    finishAction->setToolTip(QStringLiteral("%1  %2").arg(finishAction->text(),
-                                                          finishAction->shortcut().toString(QKeySequence::NativeText)));
+    showShortcutInToolTip(finishAction);
     connect(finishAction, &QAction::triggered, this, &PinnedImage::finish);
-    setToolbarItems(tools->toolbarItems() + QList<QList<QAction *>>{{}, {finishAction}});
+    setToolbarItems({{}, {finishAction}});
 
     const QSizeF natural = naturalSize();
     const QSize size = sizeAt(std::min({1.0, screen.width() / natural.width(), screen.height() / natural.height()}));

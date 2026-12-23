@@ -26,7 +26,7 @@ constexpr qreal kHandleRadius = 4.5;
 constexpr qreal kHandleGrabRadius = 9;
 
 // item 不是聚光灯时返回空指针。
-const SpotlightAnnotation *asSpotlight(const std::unique_ptr<Paintable> &item)
+const SpotlightAnnotation *asSpotlight(const std::shared_ptr<Paintable> &item)
 {
     return dynamic_cast<const SpotlightAnnotation *>(item.get());
 }
@@ -135,6 +135,12 @@ QRectF AnnotationLayer::press(const QPointF &pos, const QRectF &visibleArea)
     Annotation *item = itemAt(pos, visibleArea);
     const QRectF before = deselect();
     m_drag = Drag::Body;
+    // 接下来可能要修改它，和记下的步骤共用时换成单独的一份。
+    if (auto &owner = *std::ranges::find(m_items, item, &std::shared_ptr<Paintable>::get); owner.use_count() > 1) {
+        std::shared_ptr<Annotation> copy = item->clone();
+        item = copy.get();
+        owner = std::move(copy);
+    }
     m_selected = item;
     return before | paintedArea(*m_selected);
 }
@@ -219,17 +225,79 @@ void AnnotationLayer::clear()
 {
     deselect();
     m_items.clear();
+    m_history.resize(1);
+    m_current = 0;
+}
+
+bool AnnotationLayer::record(bool merged)
+{
+    if (TextAnnotation *text = selectedText()) {
+        if (text->isBlank())
+            return false;
+        // 输入的内容记进这一步，之后在输入框里只撤销这以后输入的。
+        text->document().clearUndoRedoStacks();
+    }
+    if (merged) {
+        m_history.pop_back();
+        --m_current;
+    }
+    if (!hasChanged())
+        return false;
+    State state{m_items, m_dimming};
+    if (m_selected)
+        *std::ranges::find(state.items, m_selected, &std::shared_ptr<Paintable>::get) = m_selected->clone();
+    m_history.resize(++m_current);
+    m_history.push_back(std::move(state));
+    return true;
+}
+
+bool AnnotationLayer::hasChanged() const
+{
+    const State &last = m_history[m_current];
+    if (hasMask() && m_dimming != last.dimming)
+        return true;
+    return !std::ranges::equal(m_items, last.items, [](const auto &a, const auto &b) {
+        if (a == b)
+            return true;
+        const auto *first = dynamic_cast<const Annotation *>(a.get());
+        const auto *second = dynamic_cast<const Annotation *>(b.get());
+        return first && second && first->equals(*second);
+    });
+}
+
+QRectF AnnotationLayer::restore(size_t index)
+{
+    deselect();
+    m_current = index;
+    m_items = m_history[index].items;
+    // 没有聚光灯时，深浅是之后画的设置，不跟着变。
+    if (hasMask())
+        m_dimming = m_history[index].dimming;
+    return kEverywhere;
+}
+
+QSet<Paintable *> AnnotationLayer::allItems() const
+{
+    QSet<Paintable *> all;
+    const auto add = [&all](const Items &items) {
+        for (const auto &item : items)
+            all.insert(item.get());
+    };
+    add(m_items);
+    for (const State &state : m_history)
+        add(state.items);
+    return all;
 }
 
 void AnnotationLayer::translate(const QPointF &offset)
 {
-    for (const auto &item : m_items)
+    for (Paintable *item : allItems())
         item->translate(offset);
 }
 
 void AnnotationLayer::transform(const QTransform &change)
 {
-    for (const auto &item : m_items)
+    for (Paintable *item : allItems())
         item->transform(change);
 }
 
@@ -249,7 +317,7 @@ QRegion AnnotationLayer::handleArea() const
     return area;
 }
 
-void AnnotationLayer::paintMask(QPainter &painter, const QRectF &area, int dimming) const
+void AnnotationLayer::paintMask(QPainter &painter, const QRectF &area) const
 {
     if (!hasMask())
         return;
@@ -257,7 +325,7 @@ void AnnotationLayer::paintMask(QPainter &painter, const QRectF &area, int dimmi
     const qreal scale = painter.deviceTransform().m11();
     QImage mask((area.size() * scale).toSize(), QImage::Format_ARGB32_Premultiplied);
     mask.setDevicePixelRatio(scale);
-    mask.fill(QColor(0, 0, 0, dimming * 255 / kMaxDimming));
+    mask.fill(QColor(0, 0, 0, m_dimming * 255 / kMaxDimming));
     QPainter maskPainter(&mask);
     maskPainter.setRenderHint(QPainter::Antialiasing);
     maskPainter.setCompositionMode(QPainter::CompositionMode_DestinationOut);

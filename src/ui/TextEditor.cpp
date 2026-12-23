@@ -130,7 +130,9 @@ bool TextEditor::event(QEvent *event)
             return true;
         }
         // 没有选中文字时没有东西可复制，⌘C 留给截图窗口，复制截图。
-        if (key->matches(QKeySequence::Copy) && !textCursor().hasSelection()) {
+        // 撤销和重做也由截图窗口处理，输入的内容撤销完了接着撤销标注。
+        if ((key->matches(QKeySequence::Copy) && !textCursor().hasSelection()) || key->matches(QKeySequence::Undo)
+            || key->matches(QKeySequence::Redo)) {
             event->ignore();
             return true;
         }

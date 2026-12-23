@@ -5,6 +5,8 @@
 #include <QGlyphRun>
 #include <QTextDocument>
 
+#include <memory>
+
 namespace stasis::annotation {
 
 // 文字，写在一个框里，到框的边缘自动换行。点一下放置的框，宽度跟着内容变；拖出来的框，宽度就是拖动的范围，
@@ -16,14 +18,18 @@ public:
     enum Variant { WithOutline = 0, Plain = 1 };
 
     TextAnnotation(const Style &style, const QPointF &start);
+    TextAnnotation(const TextAnnotation &other);
+
+    std::unique_ptr<Annotation> clone() const override { return std::make_unique<TextAnnotation>(*this); }
+    bool equals(const Annotation &other) const override;
 
     // 内容和换行的位置。输入框直接编辑它，改过以后要调用 layoutIn()。里面的文字是透明的，由 paint() 画。
-    QTextDocument &document() { return m_document; }
+    QTextDocument &document() { return *m_document; }
     // 文字在截图窗口里的位置，也就是输入框的位置。
     QRect textRect() const;
     // 是不是点一下放置的。
     bool hasAutoWidth() const { return m_autoWidth; }
-    bool isBlank() const { return m_document.toPlainText().trimmed().isEmpty(); }
+    bool isBlank() const { return m_document->toPlainText().trimmed().isEmpty(); }
     // pos 是否在框里，或者离它不超过 tolerance。
     bool frameContains(const QPointF &pos, qreal tolerance) const;
 
@@ -63,7 +69,7 @@ private:
     // 正在用输入法输入、还没上屏的文字也包括在内。
     QList<Run> runs() const;
 
-    QTextDocument m_document;
+    std::unique_ptr<QTextDocument> m_document;
     bool m_autoWidth = false;
     // 用户想要的位置和大小。实际的框会为了留在选区里挪动，内容删短后回到这里。
     // 高度是框的最小高度，m_autoWidth 时宽度没有意义。

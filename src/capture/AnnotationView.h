@@ -8,6 +8,7 @@
 #include <QCursor>
 #include <QImage>
 #include <QList>
+#include <QTimer>
 #include <QWidget>
 
 #include <memory>
@@ -40,7 +41,8 @@ protected:
     // image 的缩放比例就是所在显示器的。windowType 是窗口的类型，窗口总是没有边框，显示在其他窗口上面。
     AnnotationView(const QImage &image, ToolState *tools, Qt::WindowFlags windowType);
 
-    // items 见 CaptureToolbar，这些动作的快捷键在这个窗口里始终可用。只在构造时调用一次。
+    // 工具栏依次是标注工具、撤销和重做、items。items 的格式见 CaptureToolbar，这些动作的快捷键在这个窗口里始终可用。
+    // 只在构造时调用一次。
     void setToolbarItems(const QList<QList<QAction *>> &items);
 
     // 窗口里显示图片的范围，没有时为空。
@@ -91,7 +93,10 @@ protected:
     void paintSkeleton(QPainter &painter) const;
     // 结束编辑，取消选中，收起工具。
     void finishAnnotating();
-    // area 里的标注变了，坐标从图片的左上角算起。重绘这个范围，正在编辑的文字和手柄跟着更新。
+    // 删除全部标注，不能撤销。
+    void clearAnnotations();
+    // area 里的标注变了，坐标从图片的左上角算起。没有在拖动时，把改动记成可以撤销的一步。
+    // 重绘这个范围，正在编辑的文字、手柄和工具栏跟着更新。
     void updateAnnotations(const QRectF &area);
     // 结束编辑，文字仍然选中，没有内容的删掉。没有在编辑时什么也不做。取消选中或删除正在编辑的文字之前都要先调用。
     void finishEditing();
@@ -114,6 +119,15 @@ private:
     void showDrawingCursor();
     // 开始编辑选中的文字，已经在编辑时什么也不做。
     void startEditing();
+    // 正在编辑文字时，先撤销和重做输入的内容，没有了再撤销和重做标注的步骤。
+    void undo();
+    void redo();
+    // 标注回到了另一步，遮罩的深浅和鼠标指针跟着变。
+    void showRestored(const QRectF &area);
+    // 和 updateAnnotations() 一样，但是不记成一步。
+    void refreshAnnotations(const QRectF &area);
+    // 样式或遮罩的深浅变了。连续的调整记成一步。
+    void recordAdjustment();
     void onToolChanged();
     void onStyleChanged();
 
@@ -122,6 +136,10 @@ private:
     QColorTransform m_toDisplay;
     // 编辑文字的输入框。它用着标注里的文档，所以要先于 m_annotations 销毁。
     std::unique_ptr<ui::TextEditor> m_editor;
+    QAction *m_undoAction = nullptr;
+    QAction *m_redoAction = nullptr;
+    // 运行时，样式接着变算同一步。
+    QTimer m_adjusting;
     // 准星和它的图片。
     QCursor m_drawingCursor;
     QImage m_drawingCursorImage;

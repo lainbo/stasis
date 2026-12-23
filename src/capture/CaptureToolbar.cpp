@@ -55,4 +55,10 @@ CaptureToolbar::CaptureToolbar(const QList<QList<QAction *>> &items, QWidget *pa
     adjustSize();
 }
 
+void showShortcutInToolTip(QAction *action)
+{
+    action->setToolTip(
+        QStringLiteral("%1  %2").arg(action->text(), action->shortcut().toString(QKeySequence::NativeText)));
+}
+
 } // namespace stasis

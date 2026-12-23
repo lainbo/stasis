@@ -1,6 +1,7 @@
 #include "capture/CaptureSession.h"
 
 #include "capture/CaptureOverlay.h"
+#include "capture/CaptureToolbar.h"
 #include "capture/Magnifier.h"
 #include "capture/PinnedImage.h"
 #include "capture/ScrollCapture.h"
@@ -69,12 +70,11 @@ CaptureSession::CaptureSession(const QList<platform::ScreenFrame> &frames, const
     connect(m_horizontalAction, &QAction::toggled, this,
             [this](bool checked) { m_scroll->setDirection(checked ? Qt::Horizontal : Qt::Vertical); });
 
-    const QList<QList<QAction *>> toolbarItems = m_tools->toolbarItems()
-        + QList<QList<QAction *>>{
-            {}, {m_scrollAction}, {}, {m_cancelAction}, {m_pinAction}, {textAction}, {m_saveAction}, {m_copyAction},
-        };
-    m_scrollToolbarItems = toolbarItems;
-    const auto afterScroll = toolbarItems.indexOf({m_scrollAction}) + 1;
+    const QList<QList<QAction *>> toolbarItems{
+        {}, {m_scrollAction}, {}, {m_cancelAction}, {m_pinAction}, {textAction}, {m_saveAction}, {m_copyAction},
+    };
+    m_scrollToolbarItems = m_tools->toolbarItems() + toolbarItems;
+    const auto afterScroll = m_scrollToolbarItems.indexOf({m_scrollAction}) + 1;
     m_scrollToolbarItems.insert(afterScroll, {m_horizontalAction});
     m_scrollToolbarItems.insert(afterScroll, {verticalAction});
     if (Magnifier::isEnabled()) {
@@ -133,7 +133,7 @@ QAction *CaptureSession::createAction(const QString &iconPath, const QString &te
 {
     auto *action = new QAction(QIcon(iconPath), text, this);
     action->setShortcuts(shortcuts);
-    action->setToolTip(QStringLiteral("%1  %2").arg(text, shortcuts.first().toString(QKeySequence::NativeText)));
+    showShortcutInToolTip(action);
     return action;
 }
 

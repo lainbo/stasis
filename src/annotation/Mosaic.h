@@ -51,6 +51,7 @@ public:
     {
     }
 
+    std::unique_ptr<Annotation> clone() const override { return std::make_unique<MosaicRectangle>(*this); }
     void paint(QPainter &painter, const QColorTransform &toTarget) const override;
 
 protected:

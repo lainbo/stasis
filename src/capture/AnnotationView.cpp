@@ -14,6 +14,7 @@
 #include <QAction>
 #include <QApplication>
 #include <QColorSpace>
+#include <QIcon>
 #include <QKeyEvent>
 #include <QMouseEvent>
 #include <QPainter>
@@ -34,6 +35,8 @@ constexpr int kPropertyBarGap = 4;
 constexpr int kTouchpadPixelsPerWidth = 10;
 // 滚轮每滚一格，遮罩的深浅改变这么多。
 constexpr int kDimmingPerStep = 5;
+// 滚轮、按键和拖动滑杆时，两次变化相隔不到这么久算连续的调整，单位是毫秒。
+constexpr int kAdjustingPause = 500;
 // 绘图引擎一次最多画 32767 像素宽或高的图片，更大的长图分块画。
 constexpr int kPaintBlock = 8192;
 
@@ -56,10 +59,32 @@ AnnotationView::AnnotationView(const QImage &image, ToolState *tools, Qt::Window
     connect(deleteAction, &QAction::triggered, this, &AnnotationView::deleteSelectedAnnotation);
     addAction(deleteAction);
 
+    const auto createAction = [this](const QString &icon, const QString &text, QKeySequence::StandardKey shortcut) {
+        auto *action = new QAction(QIcon(icon), text, this);
+        action->setShortcuts(shortcut);
+        showShortcutInToolTip(action);
+        action->setEnabled(false);
+        return action;
+    };
+    m_undoAction = createAction(QStringLiteral(":/icons/undo.svg"), tr("撤销"), QKeySequence::Undo);
+    m_redoAction = createAction(QStringLiteral(":/icons/redo.svg"), tr("重做"), QKeySequence::Redo);
+    connect(m_undoAction, &QAction::triggered, this, &AnnotationView::undo);
+    connect(m_redoAction, &QAction::triggered, this, &AnnotationView::redo);
+
+    m_adjusting.setSingleShot(true);
+    m_adjusting.setInterval(kAdjustingPause);
+    connect(&m_adjusting, &QTimer::timeout, this, [this] {
+        // 按住滑杆停一会儿再拖，仍然是同一次调整。
+        if (QApplication::mouseButtons() != Qt::NoButton)
+            m_adjusting.start();
+    });
+
     // 先于工具栏和二级菜单创建，重叠时它们在上面。
     m_editor = std::make_unique<ui::TextEditor>(this);
-    connect(m_editor.get(), &ui::TextEditor::edited, this,
-            [this] { updateAnnotations(m_annotations.layoutSelectedText(visibleArea())); });
+    connect(m_editor.get(), &ui::TextEditor::edited, this, [this] {
+        m_adjusting.stop();
+        refreshAnnotations(m_annotations.layoutSelectedText(visibleArea()));
+    });
     connect(m_editor.get(), &ui::TextEditor::finishRequested, this, &AnnotationView::finishEditing);
 
     // 二级菜单先于本窗口连接工具切换的信号：换好按钮、算好尺寸后，本窗口再摆放它。
@@ -74,16 +99,24 @@ AnnotationView::AnnotationView(const QImage &image, ToolState *tools, Qt::Window
         updateCursor(mapFromGlobal(QCursor::pos()));
         updatePanels();
     });
-    connect(tools, &ToolState::dimmingChanged, this, qOverload<>(&QWidget::update));
+    m_annotations.setDimming(tools->dimming());
+    connect(tools, &ToolState::dimmingChanged, this, [this] {
+        m_annotations.setDimming(m_tools->dimming());
+        recordAdjustment();
+        refreshAnnotations({});
+        update();
+    });
 }
 
 AnnotationView::~AnnotationView() = default;
 
 void AnnotationView::setToolbarItems(const QList<QList<QAction *>> &items)
 {
-    for (const QList<QAction *> &item : items)
+    const QList<QList<QAction *>> all =
+        m_tools->toolbarItems() + QList<QList<QAction *>>{{}, {m_undoAction}, {m_redoAction}} + items;
+    for (const QList<QAction *> &item : all)
         addActions(item);
-    m_toolbar = new CaptureToolbar(items, this);
+    m_toolbar = new CaptureToolbar(all, this);
     m_toolbar->hide();
 }
 
@@ -149,6 +182,8 @@ void AnnotationView::mousePressEvent(QMouseEvent *event)
         control->clearFocus();
 
     if (target == Target::AnnotationHandle || target == Target::AnnotationBody) {
+        // 正在编辑时，之前输入的内容和接下来的拖动分成两步。
+        updateAnnotations({});
         updateAnnotations(m_annotations.press(pos, visibleArea()));
         // 工具换成选中标注的类型和样式，二级菜单显示的就是它，之后的调整也从它现在的样式开始。
         if (tool) {
@@ -386,6 +421,53 @@ void AnnotationView::finishEditing()
     m_editor->stop();
     if (m_annotations.selectedText()->isBlank())
         deleteSelectedAnnotation();
+    else
+        updateAnnotations({});
+}
+
+void AnnotationView::undo()
+{
+    if (m_annotations.isDragging())
+        return;
+    if (m_editor->isActive()) {
+        if (m_editor->document()->isUndoAvailable()) {
+            m_editor->undo();
+            return;
+        }
+        // 还没有写内容的框，收起来就是撤销了它。
+        const bool blank = m_annotations.selectedText()->isBlank();
+        finishEditing();
+        if (blank)
+            return;
+    }
+    showRestored(m_annotations.undo());
+}
+
+void AnnotationView::redo()
+{
+    if (m_annotations.isDragging())
+        return;
+    if (m_editor->isActive()) {
+        if (m_editor->document()->isRedoAvailable()) {
+            m_editor->redo();
+            return;
+        }
+        finishEditing();
+    }
+    showRestored(m_annotations.redo());
+}
+
+void AnnotationView::showRestored(const QRectF &area)
+{
+    updateAnnotations(area);
+    m_tools->setDimming(m_annotations.dimming());
+    updateCursor(mapFromGlobal(QCursor::pos()));
+}
+
+void AnnotationView::clearAnnotations()
+{
+    m_annotations.clear();
+    updateAnnotations({});
 }
 
 void AnnotationView::finishAnnotating()
@@ -396,6 +478,24 @@ void AnnotationView::finishAnnotating()
 }
 
 void AnnotationView::updateAnnotations(const QRectF &area)
+{
+    m_adjusting.stop();
+    if (!m_annotations.isDragging())
+        m_annotations.record();
+    refreshAnnotations(area);
+}
+
+void AnnotationView::recordAdjustment()
+{
+    if (m_annotations.isDragging())
+        return;
+    if (m_annotations.record(m_adjusting.isActive()))
+        m_adjusting.start();
+    else
+        m_adjusting.stop();
+}
+
+void AnnotationView::refreshAnnotations(const QRectF &area)
 {
     // 贴图的窗口可能因此改变位置，后面的坐标要在这之后算。
     if (!m_annotations.isDragging())
@@ -408,6 +508,8 @@ void AnnotationView::updateAnnotations(const QRectF &area)
         m_editor->place(text->textRect(), text->placement() * QTransform::fromTranslate(offset.x(), offset.y()));
         m_editor->setCaretColor(m_toDisplay.map(text->style().color));
     }
+    m_undoAction->setEnabled(m_annotations.canUndo());
+    m_redoAction->setEnabled(m_annotations.canRedo() || m_editor->document()->isRedoAvailable());
 }
 
 void AnnotationView::onToolChanged()
@@ -430,8 +532,13 @@ void AnnotationView::onToolChanged()
 
 void AnnotationView::onStyleChanged()
 {
+    // 正在编辑时，之前输入的内容和样式的改动分成两步。
+    if (!m_adjusting.isActive())
+        updateAnnotations({});
     // 工具的样式同时作用于选中的标注。刚画完的标注就是选中的。
-    updateAnnotations(m_annotations.setSelectedStyle(m_tools->style(), visibleArea()));
+    const QRectF area = m_annotations.setSelectedStyle(m_tools->style(), visibleArea());
+    recordAdjustment();
+    refreshAnnotations(area);
     if (m_tools->tool() == Tool::Mosaic)
         updatePanels();
     if (cursor() == m_drawingCursor)
@@ -440,7 +547,7 @@ void AnnotationView::onStyleChanged()
 
 void AnnotationView::paintAnnotations(QPainter &painter, const QRect &area) const
 {
-    m_annotations.paintMask(painter, area, m_tools->dimming());
+    m_annotations.paintMask(painter, area);
     m_annotations.paint(painter, m_toDisplay);
 }
 

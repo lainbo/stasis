@@ -42,6 +42,14 @@ QPointF scaled(const QPointF &point, qreal x, qreal y)
 
 } // namespace
 
+bool ShapeAnnotation::equals(const Annotation &other) const
+{
+    if (!Annotation::equals(other))
+        return false;
+    const auto &shape = static_cast<const ShapeAnnotation &>(other);
+    return m_center == shape.m_center && m_extent == shape.m_extent && m_rotation == shape.m_rotation;
+}
+
 void ShapeAnnotation::dragTo(const QPointF &pos, bool constrained)
 {
     resize(kDrawnCorner, pos, constrained);

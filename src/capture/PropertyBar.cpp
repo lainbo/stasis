@@ -206,7 +206,7 @@ PropertyBar::PropertyBar(ToolState *tools, const QColorTransform &toDisplay, QWi
     };
     addMode(0, QStringLiteral("rectangle"), QStringLiteral(":/icons/rectangle-filled.svg"), tr("矩形绘制"));
     addMode(1, QStringLiteral("brush"), QStringLiteral(":/icons/brush.svg"),
-            tr("画笔涂抹，滚轮调整笔宽，画完后不能编辑或删除"));
+            tr("画笔涂抹，滚轮调整笔宽，画完后不能编辑，只能撤销"));
 
     m_font->setToolTip(tr("字体"));
 

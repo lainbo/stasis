@@ -55,16 +55,32 @@ template <typename Paint> void paintUpright(QPainter &painter, const QRectF &are
 
 TextAnnotation::TextAnnotation(const Style &style, const QPointF &start)
     : ShapeAnnotation(style, start)
+    , m_document(std::make_unique<QTextDocument>())
 {
-    m_document.setDocumentMargin(0);
+    m_document->setDocumentMargin(0);
     QTextOption option;
     option.setWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);
-    m_document.setDefaultTextOption(option);
+    m_document->setDefaultTextOption(option);
     // 输入框只画光标和选中的范围，文字由 paint() 画，编辑时和结束后看起来才一样。
     QTextCharFormat transparent;
     transparent.setForeground(Qt::transparent);
-    QTextCursor(&m_document).setBlockCharFormat(transparent);
-    m_document.clearUndoRedoStacks();
+    QTextCursor(m_document.get()).setBlockCharFormat(transparent);
+    m_document->clearUndoRedoStacks();
+}
+
+TextAnnotation::TextAnnotation(const TextAnnotation &other)
+    : ShapeAnnotation(other)
+    , m_document(other.m_document->clone())
+    , m_autoWidth(other.m_autoWidth)
+    , m_wanted(other.m_wanted)
+    , m_glyphBounds(other.m_glyphBounds)
+{
+}
+
+bool TextAnnotation::equals(const Annotation &other) const
+{
+    return ShapeAnnotation::equals(other)
+        && m_document->toPlainText() == static_cast<const TextAnnotation &>(other).m_document->toPlainText();
 }
 
 QRect TextAnnotation::textRect() const
@@ -105,9 +121,9 @@ void TextAnnotation::layoutIn(const QRectF &selection)
     qreal width = m_wanted.width();
     if (m_autoWidth) {
         // 每行的宽度在排版以后才有，size() 会先完成排版。
-        m_document.size();
+        m_document->size();
         qreal longest = style().width * kMinAutoCharacters;
-        for (QTextBlock block = m_document.begin(); block.isValid(); block = block.next())
+        for (QTextBlock block = m_document->begin(); block.isValid(); block = block.next())
             longest = std::max(longest, block.layout()->maximumWidth());
         width = longest + kCaretWidth + kPadding * 2;
     }
@@ -194,8 +210,8 @@ QPainterPath TextAnnotation::area() const
     // 坐标和 box() 一样，原点在框的中心。
     const QPointF textOrigin = box().topLeft() + QPointF(kPadding, kPadding);
     QPainterPath path;
-    for (QTextBlock block = m_document.begin(); block.isValid(); block = block.next()) {
-        const QPointF origin = textOrigin + m_document.documentLayout()->blockBoundingRect(block).topLeft();
+    for (QTextBlock block = m_document->begin(); block.isValid(); block = block.next()) {
+        const QPointF origin = textOrigin + m_document->documentLayout()->blockBoundingRect(block).topLeft();
         for (int i = 0; i < block.layout()->lineCount(); ++i)
             path.addRect(block.layout()->lineAt(i).naturalTextRect().translated(origin));
     }
@@ -221,14 +237,14 @@ void TextAnnotation::updateFont()
     if (!style().fontFamily.isEmpty())
         font.setFamily(style().fontFamily);
     font.setPixelSize(style().width);
-    if (font != m_document.defaultFont())
-        m_document.setDefaultFont(font);
+    if (font != m_document->defaultFont())
+        m_document->setDefaultFont(font);
 }
 
 qreal TextAnnotation::wrap(qreal width)
 {
-    m_document.setTextWidth(width - kPadding * 2);
-    return std::ceil(m_document.size().height()) + kPadding * 2;
+    m_document->setTextWidth(width - kPadding * 2);
+    return std::ceil(m_document->size().height()) + kPadding * 2;
 }
 
 qreal TextAnnotation::minWidth() const
@@ -239,8 +255,8 @@ qreal TextAnnotation::minWidth() const
 QList<TextAnnotation::Run> TextAnnotation::runs() const
 {
     QList<Run> runs;
-    for (QTextBlock block = m_document.begin(); block.isValid(); block = block.next()) {
-        const QPointF origin = m_document.documentLayout()->blockBoundingRect(block).topLeft();
+    for (QTextBlock block = m_document->begin(); block.isValid(); block = block.next()) {
+        const QPointF origin = m_document->documentLayout()->blockBoundingRect(block).topLeft();
         const QTextLayout *layout = block.layout();
         const auto length = block.length() + layout->preeditAreaText().size();
         for (QGlyphRun &glyphs : layout->glyphRuns(0, int(length))) {

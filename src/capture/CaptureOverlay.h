@@ -28,7 +28,7 @@ class CaptureOverlay : public AnnotationView {
     Q_OBJECT
 
 public:
-    // toolbarItems 显示在选区旁的工具栏里（格式见 CaptureToolbar），这些动作的快捷键在这个窗口里始终可用。
+    // toolbarItems 见 setToolbarItems()。
     // tools 是所有截图窗口共用的标注工具状态，picker 是共用的智能窗口识别。
     CaptureOverlay(const platform::ScreenFrame &frame, const QList<QList<QAction *>> &toolbarItems, ToolState *tools,
                    TargetPicker *picker);

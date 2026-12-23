@@ -9,6 +9,7 @@
 #include <QTransform>
 
 #include <cmath>
+#include <memory>
 
 class QColorTransform;
 class QPainter;
@@ -69,6 +70,11 @@ public:
     {
     }
 
+    // 复制一份，之后各改各的。
+    virtual std::unique_ptr<Annotation> clone() const = 0;
+    // 种类、样式、位置和内容都一样。
+    virtual bool equals(const Annotation &other) const;
+
     const Style &style() const { return m_style; }
     void setStyle(const Style &style) { m_style = style; }
 
@@ -101,6 +107,8 @@ public:
         , m_end(start)
     {
     }
+
+    bool equals(const Annotation &other) const override;
 
     QPointF start() const { return m_start; }
     QPointF end() const { return m_end; }

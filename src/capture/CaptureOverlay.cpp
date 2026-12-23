@@ -81,7 +81,7 @@ void CaptureOverlay::clearSelection()
     finishEditing();
     m_pressedOutside = false;
     m_selector.clear();
-    m_annotations.clear();
+    clearAnnotations();
     if (m_long) {
         m_image = m_long->screen;
         m_textures->setSource(m_image);
@@ -286,7 +286,7 @@ void CaptureOverlay::pressSelection(const QPoint &pos)
     m_selector.press(pos);
     if (!hasSelection()) {
         // 选区在另一块屏幕上时，也能在这里画出看不见的标注，不能带进新的选区。
-        m_annotations.clear();
+        clearAnnotations();
         emit selectionStarted();
     }
     onSelectionUpdated();
