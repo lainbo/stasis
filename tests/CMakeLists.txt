@@ -9,6 +9,11 @@ find_package(Qt6 REQUIRED COMPONENTS GuiPrivate Test)
 # e2e 里每个文件是一个同名的测试类，新增的文件会自动加入。support 是它们共用的部分。
 file(GLOB test_sources CONFIGURE_DEPENDS e2e/*.cpp)
 file(GLOB support_sources CONFIGURE_DEPENDS support/*.cpp support/*.h)
+# moc 只在扫描过的文件或 CMake 文件变化时重新运行，只新增一个文件时两者都不变。
+# 把文件清单登记为 CMake 文件，清单变化时 moc 也会重新运行。
+set(source_list "${CMAKE_CURRENT_BINARY_DIR}/sources.txt")
+file(CONFIGURE OUTPUT "${source_list}" CONTENT "${test_sources};${support_sources}" @ONLY)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${source_list}")
 # 平台接口由 support/Fakes.cpp 实现，头文件里的信号仍然要由 moc 生成。
 qt_add_executable(StasisE2E ${test_sources} ${support_sources} "${CMAKE_SOURCE_DIR}/src/platform/GlobalHotkey.h")
 target_include_directories(StasisE2E PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
