@@ -1,10 +1,20 @@
 # Stasis
 
-Stasis 是一个常驻菜单栏的截图工具，用 C++ 和 Qt 6 编写。目前只有 macOS 版本，只支持 Apple 芯片的 Mac。
+Stasis 是一个截图工具，常驻在 macOS 的菜单栏或 Windows 的任务栏右边，用 C++ 和 Qt 6 编写。支持 Apple 芯片、macOS 26 及以后的 Mac，以及 64 位的 Windows 10（2004 及以后）和 Windows 11。
 
 当前版本（1.0.1）提供区域截图、窗口识别、取色、文字识别、二维码识别、长截图和录屏，可以在截图上写文字、标序号，画箭头、直线、矩形、圆形、聚光灯和荧光笔，截好的图片可以复制到剪贴板、保存为 PNG、WebP、JPG 或 AVIF 文件，或者固定在屏幕上，之后还能回到以前的截图接着改。整体需求和后续功能见 [需求与技术方案.md](需求与技术方案.md)。
 
+## 安装
+
+安装包在 [GitHub Releases](https://github.com/lainbo/stasis/releases/latest) 下载。以后的新版本可以直接在 Stasis 的设置里更新，见[更新](#更新)。
+
+**macOS**：下载 `.dmg`，打开后把 Stasis 拖进“应用程序”，再从“应用程序”里打开。程序没有经过 Apple 公证，第一次打开会被系统拦截，到“系统设置 → 隐私与安全性”里点“仍要打开”。
+
+**Windows**：下载 `-Setup.exe`，双击安装，只装给当前用户，不需要管理员权限。程序没有签名，第一次运行安装包时会被 SmartScreen 拦截，点“更多信息”，再点“仍要运行”。自己下载新的安装包升级，或者卸载之前，要先退出 Stasis。卸载在“设置 → 应用 → 已安装的应用”里，会保留 Stasis 的设置。
+
 ## 使用
+
+下面按 macOS 版写，Windows 版的按键和少数功能不一样，见 [Windows 版的不同](#windows-版的不同)。
 
 按 `⌃⌥A`（Control + Option + A），或点菜单栏里的 Stasis 图标再选“截图”，屏幕画面会定格，然后可以做下面这些事。表里的快捷键是默认的，大部分能改，见[快捷键](#快捷键)。
 
@@ -164,9 +174,20 @@ Stasis 启动后会检查有没有新版本，之后每天检查一次。有新�
 
 点“更新并重新启动”，Stasis 会下载新版本，替换现在的程序，再重新启动，不用打开浏览器，已经授予的权限和设置都保留。固定在屏幕上的图片不保留。正在截图或录屏时，会等到结束以后才替换和重新启动。
 
-- 新版本从这个项目的 [GitHub Releases](https://github.com/lainbo/stasis/releases) 下载，使用 macOS 的代理设置。签名和现在的 Stasis 不一样时不会安装。
+- 新版本从这个项目的 [GitHub Releases](https://github.com/lainbo/stasis/releases) 下载，使用系统的代理设置。macOS 版会核对签名，和现在的 Stasis 不一样时不会安装。
 - 直接从安装包里打开的 Stasis 不能更新，要先拖进“应用程序”。
 - 现在的账户没有权限修改“应用程序”文件夹时不能更新，要换成管理员账户。
+
+### Windows 版的不同
+
+- **按键**：`⌘` 换成 `Ctrl`，例如复制是 `Ctrl+C`，保存是 `Ctrl+S`。重做是 `Ctrl+Y` 或 `Ctrl+Shift+Z`。截图默认是 `Ctrl+Alt+A`，固定上次复制的截图默认是 `Ctrl+Alt+V`。
+- **图标在任务栏右边**：左键点一下直接截图，右键打开菜单。看不到图标时，点任务栏上的 `^` 展开。
+- **不用授权**：截图、录屏、识别窗口里的元素和显示按键都可以直接用。只有录麦克风时，要在系统设置里允许桌面应用访问麦克风。
+- **识别窗口里的元素**：以管理员身份运行的程序只能识别整个窗口。
+- **长截图**：滚动时按中键或右键，下面的程序不会收到。
+- **录屏**：默认保存到“视频”文件夹。显示按键时，在密码框里输入的内容也会显示出来；以管理员身份运行的程序在最前面时，收不到按键。
+- **AVIF**：宽和高最多 8704 像素，更长的长截图不能选它，默认是 AVIF 时改用 PNG。文件里不记录缩放比例。
+- **更新**：下载完以后 Stasis 会退出，显示安装进度，装好后自动打开。安装包没有签名，只核对 GitHub 提供的校验值。没有用安装包安装的 Stasis 不能更新。
 
 ### 已知限制
 
@@ -215,7 +236,7 @@ brew bundle
 cmake --workflow --preset debug
 ```
 
-第一次构建时，会从 Hugging Face 下载文字识别的模型（31 MB），从 GitHub 下载运行模型的 ONNX Runtime（33 MB），还会下载录制 WebM 用的 SVT-AV1 和 libwebm 的源代码并编译，都会校验内容。
+第一次构建时，会从 Hugging Face 下载文字识别的模型（31 MB），从 GitHub 下载运行模型的 ONNX Runtime（33 MB），还会下载录制 WebM 用的 SVT-AV1 和 libwebm、识别二维码用的 ZXing-C++ 的源代码并编译，都会校验内容。
 
 检查包括代码约定（`scripts/lint.py`）、截图界面的端到端测试（`tests/e2e.cpp`），以及测试有没有运行到全部界面代码（`tests/coverage.py`）。测试在后台运行，不占用屏幕，也不改动剪贴板和已保存的设置。
 
@@ -233,8 +254,6 @@ open build/debug/Stasis.app
 
 生成 `build/Stasis-<版本号>.dmg`，里面有运行需要的全部库，可以发给其他 Apple 芯片、macOS 26 及以后的 Mac 使用，不需要安装 Homebrew。第一次运行会下载官方的 Qt（32 MB）。脚本不运行 `cmake --workflow --preset debug` 里的检查，发布前要先运行一遍。
 
-第一次安装：打开 DMG，把 Stasis 拖进“应用程序”，再从“应用程序”里打开。程序没有经过 Apple 公证，第一次打开会被系统拦截，到“系统设置 → 隐私与安全性”里点“仍要打开”。
-
 Windows 的安装包要在 Windows 上生成。需要 Visual Studio 2022 生成工具（勾选“使用 C++ 的桌面开发”）、CMake、Ninja、PowerShell 7，以及官方的 Qt 6.12.1（MSVC 2022 64-bit，加上 Qt Image Formats）。打开“x64 Native Tools Command Prompt for VS 2022”，进入项目文件夹，把第一行改成自己的 Qt 文件夹：
 
 ```bat
@@ -242,7 +261,7 @@ set CMAKE_PREFIX_PATH=C:\Qt\6.12.1\msvc2022_64
 pwsh scripts\package.ps1
 ```
 
-生成 `build\Stasis-<版本号>-Setup.exe`，可以发给其他 64 位的 Windows 10（2004 及以后）和 Windows 11 使用。第一次运行会下载制作安装包的 Inno Setup（14 MB）。双击安装，只装给当前用户，不需要管理员权限。程序没有签名，第一次运行安装包时会被 SmartScreen 拦截，点“更多信息”，再点“仍要运行”。升级或卸载前要先退出 Stasis；卸载在“设置 → 应用 → 已安装的应用”里，会保留 Stasis 的设置。
+生成 `build\Stasis-<版本号>-Setup.exe`，可以发给其他 64 位的 Windows 10（2004 及以后）和 Windows 11 使用。第一次运行会下载制作安装包的 Inno Setup（14 MB）。
 
 每次发布 macOS 版都要用同一张签名证书。换了证书，已经安装的 Stasis 会拒绝更新，用户只能自己下载新的安装包，再重新授予录屏权限。证书和私钥只在创建它的 Mac 的登录钥匙串里，要自己备份。
 
@@ -305,4 +324,4 @@ tccutil reset ScreenCapture com.stasis.Stasis
 
 ## 许可证
 
-Stasis 以 [MIT 许可证](LICENSE) 发布。程序动态链接 Qt 6，Qt 按 LGPLv3 授权使用。文字识别用的是飞桨 [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR) 的 PP-OCRv6 模型（Apache-2.0）和 [ONNX Runtime](https://github.com/microsoft/onnxruntime)（MIT）。录制 WebM 用的是 [SVT-AV1](https://gitlab.com/AOMediaCodec/SVT-AV1)（BSD-3-Clause-Clear）和 [libwebm](https://github.com/webmproject/libwebm)（BSD-3-Clause）。
+Stasis 以 [MIT 许可证](LICENSE) 发布。程序动态链接 Qt 6，Qt 按 LGPLv3 授权使用。文字识别用的是飞桨 [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR) 的 PP-OCRv6 模型（Apache-2.0）和 [ONNX Runtime](https://github.com/microsoft/onnxruntime)（MIT）。录制 WebM 用的是 [SVT-AV1](https://gitlab.com/AOMediaCodec/SVT-AV1)（BSD-3-Clause-Clear）和 [libwebm](https://github.com/webmproject/libwebm)（BSD-3-Clause），Windows 版还用到 [Opus](https://opus-codec.org)（BSD-3-Clause）。识别二维码用的是 [ZXing-C++](https://github.com/zxing-cpp/zxing-cpp)（Apache-2.0）。
