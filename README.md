@@ -235,7 +235,16 @@ open build/debug/Stasis.app
 
 第一次安装：打开 DMG，把 Stasis 拖进“应用程序”，再从“应用程序”里打开。程序没有经过 Apple 公证，第一次打开会被系统拦截，到“系统设置 → 隐私与安全性”里点“仍要打开”。
 
-每次发布都要用同一张签名证书。换了证书，已经安装的 Stasis 会拒绝更新，用户只能自己下载新的安装包，再重新授予录屏权限。证书和私钥只在创建它的 Mac 的登录钥匙串里，要自己备份。
+Windows 的安装包要在 Windows 上生成。需要 Visual Studio 2022 生成工具（勾选“使用 C++ 的桌面开发”）、CMake、Ninja、PowerShell 7，以及官方的 Qt 6.12.1（MSVC 2022 64-bit，加上 Qt Image Formats）。打开“x64 Native Tools Command Prompt for VS 2022”，进入项目文件夹，把第一行改成自己的 Qt 文件夹：
+
+```bat
+set CMAKE_PREFIX_PATH=C:\Qt\6.12.1\msvc2022_64
+pwsh scripts\package.ps1
+```
+
+生成 `build\Stasis-<版本号>-Setup.exe`，可以发给其他 64 位的 Windows 10（2004 及以后）和 Windows 11 使用。第一次运行会下载制作安装包的 Inno Setup（14 MB）。双击安装，只装给当前用户，不需要管理员权限。程序没有签名，第一次运行安装包时会被 SmartScreen 拦截，点“更多信息”，再点“仍要运行”。升级或卸载前要先退出 Stasis；卸载在“设置 → 应用 → 已安装的应用”里，会保留 Stasis 的设置。
+
+每次发布 macOS 版都要用同一张签名证书。换了证书，已经安装的 Stasis 会拒绝更新，用户只能自己下载新的安装包，再重新授予录屏权限。证书和私钥只在创建它的 Mac 的登录钥匙串里，要自己备份。
 
 ### 发布新版本
 
