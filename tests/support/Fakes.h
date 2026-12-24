@@ -310,10 +310,9 @@ struct FakeInstaller : platform::UpdateInstaller {
     }
     ~FakeInstaller() override { current = nullptr; }
 
-    QString install(bool showsProgress) override
+    QString install() override
     {
         ++installs;
-        progressShown = showsProgress;
         return error;
     }
 
@@ -329,7 +328,6 @@ struct FakeInstaller : platform::UpdateInstaller {
     QString version;
     std::function<void(const QString &)> done;
     int installs = 0;
-    bool progressShown = false;
 };
 
 // 被其他程序占用、不能再注册的全局快捷键。

@@ -258,7 +258,7 @@ void Updater::install()
 {
     m_idleTimer->stop();
     enter(Stage::Installing);
-    if (const QString reason = m_installer->install(m_isRequested); !reason.isEmpty()) {
+    if (const QString reason = m_installer->install(); !reason.isEmpty()) {
         fail(tr("安装失败：%1").arg(reason));
         return;
     }

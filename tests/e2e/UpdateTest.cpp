@@ -288,8 +288,6 @@ void UpdateTest::updatesAreInstalledAutomatically()
     QCOMPARE(FakeInstaller::current->installs, 0);
     passIdleTime();
     QCOMPARE(FakeInstaller::current->installs, 1);
-    // 用户可能正在用别的程序，不弹出窗口。
-    QVERIFY(!FakeInstaller::current->progressShown);
     QCOMPARE(restart.count(), 1);
 }
 
@@ -341,7 +339,6 @@ void UpdateTest::downloadedUpdateCanWaitForUser()
     openUpdates();
     clickPushButton(m_settings.get(), "更新并重新启动");
     QCOMPARE(FakeInstaller::current->installs, 1);
-    QVERIFY(FakeInstaller::current->progressShown);
     QCOMPARE(restart.count(), 1);
 }
 

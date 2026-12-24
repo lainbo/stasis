@@ -19,8 +19,7 @@ public:
     // 用准备好的新版本替换现在的程序，返回失败的原因，成功时为空。失败时原来的程序保持不变。
     // 准备好以后只能调用一次。成功以后，重新启动才会运行新版本。
     // Windows 不能替换正在运行的程序，重新启动时先运行安装包，由它替换，失败时也由它告诉用户。
-    // 用户正在等着更新时 showsProgress 为 true，安装包显示进度。
-    virtual QString install(bool showsProgress) = 0;
+    virtual QString install() = 0;
 };
 
 // 从安装包 package 里取出版本号是 version 的新版本，确认它和现在的程序是用同一张证书签名的。
