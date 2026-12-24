@@ -4,6 +4,7 @@
 #include "capture/CopiedScreenshot.h"
 #include "capture/GlobalShortcuts.h"
 #include "capture/Shortcuts.h"
+#include "output/ImageOutput.h"
 #include "platform/GlobalHotkey.h"
 #include "platform/ScreenCapture.h"
 #include "platform/TrayIcon.h"
@@ -120,6 +121,7 @@ void Application::setCapturing(bool capturing)
 {
     m_capturing = capturing;
     m_updater->setCapturing(capturing);
+    output::setCapturing(capturing);
 }
 
 void Application::showRecording(bool recording)
@@ -133,7 +135,7 @@ void Application::showRecording(bool recording)
 
 void Application::startCapture()
 {
-    if (m_capturing)
+    if (m_capturing || output::isAskingAboutUnsaved())
         return;
     if (!platform::hasScreenCaptureAccess()) {
         showPermissionHelp();

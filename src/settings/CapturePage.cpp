@@ -5,6 +5,7 @@
 #include "settings/PageLayout.h"
 
 #include <QButtonGroup>
+#include <QCheckBox>
 #include <QGridLayout>
 #include <QLabel>
 #include <QRadioButton>
@@ -44,8 +45,34 @@ CapturePage::CapturePage(CaptureHistory &history)
     card->layout()->addWidget(row);
 
     content->contentLayout()->addSpacing(kGroupSpacing);
+    content->contentLayout()->addWidget(createHeading(tr("保存截图"), 1, content->widget()));
+    auto *saveCard = new Card(content->widget());
+    content->contentLayout()->addWidget(saveCard);
+    auto *directOption = new QCheckBox(tr("直接保存，不弹出对话框"));
+    directOption->setChecked(output::savesDirectly());
+    addOption(saveCard, directOption);
+    auto *copiesOption = new QCheckBox(tr("复制时也保存一份"));
+    copiesOption->setChecked(output::savesCopies());
+    addOption(saveCard, copiesOption);
+    QLabel *directory = addDirectory(saveCard, tr("截图保存到"), output::imageDirectory, output::setImageDirectory);
+    directory->setObjectName("imageDirectory");
+    // 两个都没有勾选时，用不到这个文件夹。
+    const auto refresh = [row = directory->parentWidget()] {
+        row->setEnabled(output::savesDirectly() || output::savesCopies());
+    };
+    refresh();
+    connect(directOption, &QCheckBox::clicked, this, [refresh](bool on) {
+        output::setSavesDirectly(on);
+        refresh();
+    });
+    connect(copiesOption, &QCheckBox::clicked, this, [refresh](bool on) {
+        output::setSavesCopies(on);
+        refresh();
+    });
+
+    content->contentLayout()->addSpacing(kGroupSpacing);
     content->contentLayout()->addWidget(createHeading(tr("默认保存格式"), 1, content->widget()));
-    content->contentLayout()->addWidget(createDetail(tr("保存时还可以在对话框里换。"), content->widget()));
+    content->contentLayout()->addWidget(createDetail(tr("弹出保存对话框时，还可以换成别的。"), content->widget()));
     auto *formatCard = new Card(content->widget());
     content->contentLayout()->addWidget(formatCard);
     content->contentLayout()->addStretch();

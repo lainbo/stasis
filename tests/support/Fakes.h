@@ -216,6 +216,8 @@ inline bool accessSettingsOpened = false;
 
 // 上一次写成 AVIF 的图片。
 inline QImage writtenAvif;
+// 写 AVIF 时磁盘满了，只写进去一部分。
+inline bool diskFull = false;
 
 // 开机时会不会自动启动。
 inline platform::LoginItem loginItemState = platform::LoginItem::Off;

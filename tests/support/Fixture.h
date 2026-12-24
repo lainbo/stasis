@@ -30,9 +30,11 @@
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QListWidget>
+#include <QSemaphore>
 #include <QSlider>
 #include <QTemporaryDir>
 #include <QTextEdit>
+#include <QThreadPool>
 #include <QToolButton>
 #include <QWindow>
 
@@ -68,6 +70,30 @@ public:
             unprepared.append(widget->metaObject()->className());
         return false;
     }
+};
+
+// 占住后台线程，销毁或 release() 之前后台的工作一直做不完。
+class BusyThreads {
+public:
+    BusyThreads() { occupy(); }
+    ~BusyThreads() { release(); }
+
+    void occupy()
+    {
+        m_count = QThreadPool::globalInstance()->maxThreadCount();
+        for (int i = 0; i < m_count; ++i)
+            QThreadPool::globalInstance()->start([this] { m_gate.acquire(); });
+    }
+
+    void release()
+    {
+        m_gate.release(std::exchange(m_count, 0));
+        QThreadPool::globalInstance()->waitForDone();
+    }
+
+private:
+    QSemaphore m_gate;
+    int m_count = 0;
 };
 
 void drag(QWidget *widget, const QPoint &from, const QPoint &to, Qt::KeyboardModifiers modifiers = {});
@@ -217,6 +243,10 @@ protected:
     bool repaintsEverythingChangedBy(const std::function<void()> &action);
     // 二级菜单里调聚光灯遮罩深浅的滑块。
     QSlider *dimmingSlider() const { return propertyBar()->findChildren<QSlider *>().last(); }
+    // 按 < 键，回到上一次截图。
+    void showEarlier() const { QTest::keyClick(m_overlay, Qt::Key_Comma); }
+    // 按 > 键，换成下一次截图，最后是现在的画面。
+    void showLater() const { QTest::keyClick(m_overlay, Qt::Key_Period); }
     // 收起打开的工具。
     void closeTool();
     // 现在打开的工具，没有打开时为空。
@@ -243,10 +273,6 @@ protected:
     // 点设置窗口里名字是 name 的标签。
     void openTab(const QString &name) const;
     // 现在看得到 name 这一行。
-    // 按 < 键，回到上一次截图。
-    void showEarlier() const { QTest::keyClick(m_overlay, Qt::Key_Comma); }
-    // 按 > 键，换成下一次截图，最后是现在的画面。
-    void showLater() const { QTest::keyClick(m_overlay, Qt::Key_Period); }
     bool showsShortcut(const QString &name) const { return shortcutRow(name)->isVisible(); }
     // 打开 name 所在的标签页，点一下它的框，等它开始接收按键。
     void startChanging(const QString &name) const;
@@ -338,6 +364,8 @@ protected:
     QTemporaryDir m_dataDir;
     // 设置里录屏保存到的文件夹，每个用例开始时是空的。
     const QString m_recordingDir = m_dataDir.filePath("录好的");
+    // 设置里直接保存图片的文件夹，每个用例开始时是空的。
+    const QString m_imageDir = m_dataDir.filePath("存好的");
     WindowMonitor m_monitor;
     std::unique_ptr<ui::ToolTip> m_toolTip;
     // 以前的截图，每个用例开始时是空的。

@@ -24,11 +24,33 @@ struct ImageFormat {
 
 const QList<ImageFormat> &imageFormats();
 
-// 打开保存对话框时先选中哪种格式，用扩展名表示。保存时还可以在对话框里换。
+// 默认保存成哪种格式，用扩展名表示。弹出保存对话框时先选中它，还可以换。
 QString defaultImageFormat();
 void setDefaultImageFormat(const QString &suffix);
 
-// 弹出保存对话框，按用户选的格式保存图片，返回有没有保存。保存失败时提示原因。
-bool saveImageWithDialog(const QImage &image);
+// 保存时要不要直接写进 imageDirectory()，不弹出对话框。
+bool savesDirectly();
+void setSavesDirectly(bool direct);
+
+// 在截图界面里复制时，要不要也写一份到 imageDirectory()。
+bool savesCopies();
+void setSavesCopies(bool saves);
+
+// 直接保存到哪个文件夹，默认是系统的“图片”文件夹。
+QString imageDirectory();
+void setImageDirectory(const QString &directory);
+
+// 保存图片，返回有没有保存。弹出对话框让用户选位置和格式，没能写入时提示原因。
+// savesDirectly() 时不弹出对话框，在后台写文件，马上返回。没能写入时提示原因，让用户另选位置。
+bool saveImage(const QImage &image);
+
+// 在截图界面里复制了 image。savesCopies() 时在后台保存，没能写入时和上面一样。
+void saveCopiedImage(const QImage &image);
+
+// 开始或结束截图。截图界面盖住整个屏幕，后台没能写入的图片等它结束以后再提示。
+void setCapturing(bool capturing);
+
+// 后台没能写入，正在提示或者等用户另选位置。这时不能开始截图，截图界面会盖住对话框。
+bool isAskingAboutUnsaved();
 
 } // namespace stasis::output

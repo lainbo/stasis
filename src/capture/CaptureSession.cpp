@@ -353,7 +353,9 @@ void CaptureSession::copySelection()
     if (m_scrollAction->isChecked())
         takeLongImage();
     const CaptureOverlay *overlay = selectedOverlay();
-    copyScreenshot(overlay->selectedImage(), overlay->selection().translated(overlay->geometry().topLeft()));
+    const QImage image = overlay->selectedImage();
+    copyScreenshot(image, overlay->selection().translated(overlay->geometry().topLeft()));
+    output::saveCopiedImage(image);
     m_history.add(keepMoment());
     finish();
 }
@@ -397,7 +399,7 @@ void CaptureSession::saveSelection()
     const QImage image = selectedOverlay()->selectedImage();
     // 先收起覆盖窗口，保存对话框才不会被挡住。
     hideWindows();
-    if (output::saveImageWithDialog(image))
+    if (output::saveImage(image))
         m_history.add(keepMoment());
     finish();
 }

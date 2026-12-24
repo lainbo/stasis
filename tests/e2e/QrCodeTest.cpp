@@ -4,9 +4,7 @@
 #include <QClipboard>
 #include <QDesktopServices>
 #include <QScrollBar>
-#include <QSemaphore>
 #include <QSignalSpy>
-#include <QThreadPool>
 
 namespace {
 
@@ -35,30 +33,6 @@ public slots:
         QVERIFY(previousAppRestored);
         opened.append(url);
     }
-};
-
-// 占住后台线程，销毁或 release() 之前二维码一直识别不完。
-class BusyThreads {
-public:
-    BusyThreads() { occupy(); }
-    ~BusyThreads() { release(); }
-
-    void occupy()
-    {
-        m_count = QThreadPool::globalInstance()->maxThreadCount();
-        for (int i = 0; i < m_count; ++i)
-            QThreadPool::globalInstance()->start([this] { m_gate.acquire(); });
-    }
-
-    void release()
-    {
-        m_gate.release(std::exchange(m_count, 0));
-        QThreadPool::globalInstance()->waitForDone();
-    }
-
-private:
-    QSemaphore m_gate;
-    int m_count = 0;
 };
 
 } // namespace

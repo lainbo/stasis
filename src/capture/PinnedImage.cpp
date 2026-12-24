@@ -104,13 +104,15 @@ PinnedImage::PinnedImage(const QImage &image, const QPoint &topLeft, const QRect
     QAction *leaveAction = m_menu.addAction(tr("完成标注"), this, &PinnedImage::finish);
     m_menu.addSeparator();
     m_menu.addAction(tr("复制图片"), this, [this] { copyScreenshot(result(), m_place, this); });
-    m_menu.addAction(tr("保存图片…"), this, &PinnedImage::save);
+    QAction *saveAction = m_menu.addAction({}, this, &PinnedImage::save);
     m_menu.addSeparator();
     m_menu.addAction(tr("水平翻转"), this, [this] { transform(QTransform::fromScale(-1, 1)); });
     m_menu.addAction(tr("垂直翻转"), this, [this] { transform(QTransform::fromScale(1, -1)); });
     m_menu.addAction(tr("向左旋转 90°"), this, [this] { transform(QTransform().rotate(-90)); });
     m_menu.addAction(tr("向右旋转 90°"), this, [this] { transform(QTransform().rotate(90)); });
-    connect(&m_menu, &QMenu::aboutToShow, this, [this, annotateAction, leaveAction] {
+    connect(&m_menu, &QMenu::aboutToShow, this, [this, annotateAction, leaveAction, saveAction] {
+        // 省略号表示会弹出对话框。
+        saveAction->setText(output::savesDirectly() ? tr("保存图片") : tr("保存图片…"));
         annotateAction->setVisible(!m_opacity);
         leaveAction->setVisible(m_opacity.has_value());
         platform::preparePopupWindow(&m_menu);
@@ -476,9 +478,13 @@ QImage PinnedImage::result() const
 
 void PinnedImage::save()
 {
-    platform::activateApp();
-    output::saveImageWithDialog(result());
-    platform::restorePreviousApp();
+    // 弹出对话框时才要到前台。
+    const bool asks = !output::savesDirectly();
+    if (asks)
+        platform::activateApp();
+    output::saveImage(result());
+    if (asks)
+        platform::restorePreviousApp();
 }
 
 } // namespace stasis

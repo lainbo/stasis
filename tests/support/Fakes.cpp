@@ -191,7 +191,7 @@ bool writeAvif(const QImage &image, const QString &path)
 {
     writtenAvif = image;
     QFile file(path);
-    return file.open(QFile::WriteOnly) && file.write("avif") > 0;
+    return file.open(QFile::WriteOnly) && file.write("avif") > 0 && !diskFull;
 }
 
 LoginItem loginItem()

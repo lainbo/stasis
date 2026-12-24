@@ -136,6 +136,9 @@ void Fixture::init()
     QDir(m_recordingDir).removeRecursively();
     QDir().mkpath(m_recordingDir);
     QSettings().setValue("recording/directory", m_recordingDir);
+    QDir(m_imageDir).removeRecursively();
+    QDir().mkpath(m_imageDir);
+    QSettings().setValue("output/imageDirectory", m_imageDir);
     ui::applySavedColorScheme();
     FakeAppearance::current->changeSystem(Qt::ColorScheme::Light);
     previousAppRestored = false;
@@ -146,6 +149,7 @@ void Fixture::init()
     keyPressesAllowed = false;
     accessSettingsOpened = false;
     writtenAvif = {};
+    diskFull = false;
     loginItemState = platform::LoginItem::Off;
     loginItemDenied = false;
     loginItemError.clear();

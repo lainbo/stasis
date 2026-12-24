@@ -3,6 +3,9 @@
 #include "ui/Colors.h"
 
 #include <QCheckBox>
+#include <QCoreApplication>
+#include <QDir>
+#include <QFileDialog>
 #include <QGraphicsOpacityEffect>
 #include <QGridLayout>
 #include <QLabel>
@@ -16,6 +19,12 @@ namespace {
 constexpr qreal kCardRadius = 10;
 // 给说明问题的那一行留的位置，显示它时不出现滚动条。
 constexpr int kProblemHeight = 28;
+constexpr int kDirectoryWidth = 230;
+
+QString tr(const char *text)
+{
+    return QCoreApplication::translate("stasis::settings", text);
+}
 
 } // namespace
 
@@ -110,6 +119,37 @@ QGridLayout *addOption(Card *card, QCheckBox *option)
     layout->addWidget(option);
     card->layout()->addWidget(row);
     return layout;
+}
+
+QLabel *addDirectory(Card *card, const QString &dialogTitle, QString (*directory)(),
+                     void (*setDirectory)(const QString &))
+{
+    auto *row = new QWidget(card);
+    QLabel *label = createDetail({}, row);
+    label->setFixedWidth(kDirectoryWidth);
+    label->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    // 放不下时省略中间，鼠标停在上面显示完整的位置。
+    const auto show = [label, directory] {
+        const QString path = QDir::toNativeSeparators(directory());
+        label->setText(label->fontMetrics().elidedText(path, Qt::ElideMiddle, kDirectoryWidth));
+        label->setToolTip(path);
+    };
+    show();
+    auto *button = new QPushButton(tr("更改…"), row);
+    QObject::connect(button, &QPushButton::clicked, row, [row, show, dialogTitle, directory, setDirectory] {
+        const QString path = QFileDialog::getExistingDirectory(row, dialogTitle, directory());
+        if (path.isEmpty())
+            return;
+        setDirectory(path);
+        show();
+    });
+    QGridLayout *layout = createRowLayout(row);
+    layout->setColumnStretch(0, 1);
+    layout->addWidget(new QLabel(tr("保存到"), row), 0, 0);
+    layout->addWidget(label, 0, 1);
+    layout->addWidget(button, 0, 2);
+    card->layout()->addWidget(row);
+    return label;
 }
 
 QVBoxLayout *createHeader(QWidget *page, const QString &title, QPushButton *button, const QString &detail)
