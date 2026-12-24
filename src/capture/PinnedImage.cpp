@@ -128,10 +128,10 @@ QRect PinnedImage::frame() const
     return (m_place & currentScreen()->geometry()).translated(-pos());
 }
 
-const QScreen *PinnedImage::currentScreen() const
+const QScreen *PinnedImage::screenFor(const QRect &place) const
 {
     // 标注时窗口包括工具栏，按图片的中心判断。中心移出屏幕时用窗口所在的。
-    const QScreen *screen = QGuiApplication::screenAt(m_place.center());
+    const QScreen *screen = QGuiApplication::screenAt(place.center());
     return screen ? screen : this->screen();
 }
 
@@ -140,7 +140,8 @@ void PinnedImage::updatePanels()
     if (!m_opacity) {
         hidePanels();
         clearMask();
-        setGeometry(m_place);
+        m_window = m_place;
+        setGeometry(m_window);
         m_opacityWindow.move(pos() + frame().topLeft() + QPoint(kOpacityGap, kOpacityGap));
         return;
     }
@@ -150,14 +151,14 @@ void PinnedImage::updatePanels()
         usable.topLeft() + panelPosition(panelsSize(), (m_place & usable).translated(-usable.topLeft()), usable.size());
 
     const QRegion handles = m_annotations.handleArea().translated(m_place.topLeft());
-    const QRect area = QRect(panels, panelsSize()) | m_place | handles.boundingRect();
-    if (area != geometry()) {
-        setGeometry(area);
+    m_window = QRect(panels, panelsSize()) | m_place | handles.boundingRect();
+    if (m_window != geometry()) {
+        setGeometry(m_window);
         update();
     }
-    placePanels(panels - area.topLeft());
+    placePanels(panels - m_window.topLeft());
     // 其余的地方是透明的，不接收鼠标。
-    QRegion solid = (handles + m_place).translated(-area.topLeft());
+    QRegion solid = (handles + m_place).translated(-m_window.topLeft());
     for (const QWidget *panel : std::initializer_list<const QWidget *>{m_toolbar, m_propertyBar}) {
         if (panel->isVisibleTo(this))
             solid += panel->geometry();
@@ -245,9 +246,38 @@ QRect PinnedImage::resized(const Drag &drag, const QPoint &offset) const
     return QRect(from.topLeft() + QPoint(x, y), size);
 }
 
+QRect PinnedImage::moved(const Drag &drag, const QPointF &mouse) const
+{
+    const auto placeOn = [&](const QScreen *screen) {
+        return drag.place.translated(platform::positionOn(mouse, screen).toPoint() - drag.pos);
+    };
+    const auto isInside = [](const QRect &place, const QScreen *screen) {
+        return screen->geometry().contains(place.center());
+    };
+    const QScreen *current = currentScreen();
+    QRect place = placeOn(current);
+    if (isInside(place, current))
+        return place;
+    // 换到另一块屏幕以后坐标和大小会变，中心可能又回到原来的屏幕。只换到能停住的屏幕上，否则会来回跳。
+    for (const QScreen *screen : QGuiApplication::screens()) {
+        if (isInside(placeOn(screen), screen))
+            return placeOn(screen);
+    }
+    // 放在哪块屏幕上，中心都会落到另一块。先停在缩放较大的屏幕边上，等鼠标再走远一点。那时图片更大，鼠标还在它里面。
+    if (const QScreen *next = QGuiApplication::screenAt(place.center())) {
+        const QScreen *larger = next->devicePixelRatio() > current->devicePixelRatio() ? next : current;
+        const QRect bounds = larger->geometry();
+        place = placeOn(larger);
+        const QPoint center = place.center();
+        place.moveCenter({std::clamp(center.x(), bounds.left(), bounds.right()),
+                          std::clamp(center.y(), bounds.top(), bounds.bottom())});
+    }
+    return place;
+}
+
 void PinnedImage::pressFrame(QMouseEvent *event)
 {
-    const QPoint pos = event->globalPosition().toPoint();
+    const QPoint pos = platform::positionOn(event->globalPosition(), currentScreen()).toPoint();
     m_drag = Drag{pos, m_place, edgesAt(pos - m_place.topLeft())};
     if (!m_opacity)
         setTakesKeyboard(true);
@@ -258,13 +288,13 @@ bool PinnedImage::dragFrame(QMouseEvent *event)
     if (!m_drag)
         return false;
     // 窗口跟着鼠标移动，所以按全局坐标计算拖了多远。
-    const QPoint offset = event->globalPosition().toPoint() - m_drag->pos;
     if (!m_drag->edges) {
-        setPlace(m_drag->place.translated(offset));
+        setPlace(moved(*m_drag, event->globalPosition()));
         return true;
     }
     m_drag->stretching = event->modifiers().testFlag(Qt::ShiftModifier);
-    setPlace(resized(*m_drag, offset));
+    const QPointF mouse = platform::positionOn(event->globalPosition(), screenFor(m_drag->place));
+    setPlace(resized(*m_drag, mouse.toPoint() - m_drag->pos));
     return true;
 }
 
@@ -294,6 +324,35 @@ void PinnedImage::setPlace(const QRect &place)
     // 窗口的位置、正在编辑的文字和手柄都跟着更新。
     updateAnnotations({});
     update();
+}
+
+bool PinnedImage::event(QEvent *event)
+{
+    // 改显示缩放时，Qt 只更新 windowHandle() 的位置和大小，不通知控件。
+    const auto type = event->type();
+    if (type == QEvent::Move || type == QEvent::Resize || type == QEvent::DevicePixelRatioChange)
+        followWindow();
+    return AnnotationView::event(event);
+}
+
+void PinnedImage::followWindow()
+{
+    if (windowHandle()->geometry() == m_window)
+        return;
+    // 位置和大小分两次通知，等两次都结束再处理。
+    QMetaObject::invokeMethod(
+        this,
+        [this] {
+            const QRect now = windowHandle()->geometry();
+            if (now == m_window)
+                return;
+            const auto change = QTransform::fromTranslate(-m_window.x(), -m_window.y())
+                * QTransform::fromScale(qreal(now.width()) / m_window.width(), qreal(now.height()) / m_window.height())
+                * QTransform::fromTranslate(now.x(), now.y());
+            setPlace(change.mapRect(QRectF(m_place)).toRect());
+            updateImage();
+        },
+        Qt::QueuedConnection);
 }
 
 void PinnedImage::updateImage()

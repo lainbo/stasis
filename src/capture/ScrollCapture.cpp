@@ -5,6 +5,7 @@
 #include "capture/MouseKeys.h"
 #include "capture/PanelLayout.h"
 #include "capture/ScrollPreview.h"
+#include "platform/Windowing.h"
 
 #include <QMouseEvent>
 #include <QPainter>
@@ -94,17 +95,22 @@ protected:
     {
         if (event->button() != Qt::LeftButton)
             return;
-        m_pressPos = event->globalPosition().toPoint();
+        m_pressPos = onScreen(event);
         m_onPress();
     }
 
     void mouseMoveEvent(QMouseEvent *event) override
     {
         if (event->buttons().testFlag(Qt::LeftButton))
-            m_onDrag(event->globalPosition().toPoint() - m_pressPos);
+            m_onDrag(onScreen(event) - m_pressPos);
     }
 
 private:
+    QPoint onScreen(const QMouseEvent *event) const
+    {
+        return platform::positionOn(event->globalPosition(), screen()).toPoint();
+    }
+
     std::function<void()> m_onPress;
     std::function<void(QPoint)> m_onDrag;
     // 窗口跟着鼠标移动，所以按全局坐标计算拖了多远。
@@ -151,14 +157,16 @@ void ScrollCapture::start()
     // 继续截取时已经有内容，第一次要等第一帧到了再显示。
     if (!m_stitcher->isEmpty())
         showFloating(m_previewWindow.get());
-    m_outsideClicks = platform::watchOutsideClicks([this](Qt::MouseButton button, const QPoint &pos) {
-        if (!m_screen.contains(pos))
-            return;
-        if (button == Qt::RightButton)
-            emit backRequested(pos);
-        else if (button == Qt::MiddleButton)
-            emit pinRequested();
-    });
+    m_outsideClicks = platform::watchOutsideClicks(
+        [this](Qt::MouseButton button, const QPoint &pos) {
+            if (!m_screen.contains(pos))
+                return;
+            if (button == Qt::RightButton)
+                emit backRequested(pos);
+            else if (button == Qt::MiddleButton)
+                emit pinRequested();
+        },
+        m_screen);
     startStream();
 }
 

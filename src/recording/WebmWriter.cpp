@@ -171,7 +171,7 @@ public:
         const uchar tier = level > 7 ? uchar(sequence[5]) >> 2 & 1 : 0;
         // 最后一个 0x0c 表示 8 位、4:2:0。
         return QByteArray()
-            .append(char(0x81))
+            .append('\x81')
             .append(char(profile << 5 | level))
             .append(char(tier << 7 | 0x0c))
             .append('\0')

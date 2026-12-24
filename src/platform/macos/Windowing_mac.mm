@@ -167,6 +167,11 @@ void moveCursor(const QPoint &pos)
     CGAssociateMouseAndMouseCursorPosition(true);
 }
 
+QPointF positionOn(const QPointF &pos, const QScreen *)
+{
+    return pos;
+}
+
 void activateApp()
 {
     NSRunningApplication *frontmost = NSWorkspace.sharedWorkspace.frontmostApplication;

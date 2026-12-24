@@ -8,35 +8,48 @@ endif()
 
 project(Stasis VERSION 1.0.1 LANGUAGES CXX)
 
-if(NOT APPLE)
-    message(FATAL_ERROR "Stasis 目前只实现了 macOS 版本")
+if(NOT APPLE AND NOT WIN32)
+    message(FATAL_ERROR "Stasis 只支持 macOS 和 Windows")
 endif()
-enable_language(OBJCXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
-set(CMAKE_OBJCXX_STANDARD 20)
-set(CMAKE_OBJCXX_STANDARD_REQUIRED ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
-
-set(STASIS_BUNDLE_ID "com.stasis.Stasis" CACHE STRING "macOS 应用的 Bundle Identifier")
-# 签名身份默认是 scripts/create-local-signing-identity.sh 创建的证书。
-# 录屏权限跟着签名走，找不到证书时要停下来：换成临时签名（-）也能构建，但已经授予的权限会失效。
-set(STASIS_CODESIGN_IDENTITY "Stasis Local Development" CACHE STRING "codesign 使用的签名身份")
-if(NOT STASIS_CODESIGN_IDENTITY STREQUAL "-")
-    execute_process(
-        COMMAND security find-certificate -c "${STASIS_CODESIGN_IDENTITY}"
-        RESULT_VARIABLE identity_missing OUTPUT_QUIET ERROR_QUIET
-    )
-    if(identity_missing)
-        message(FATAL_ERROR
-            "钥匙串里找不到签名证书“${STASIS_CODESIGN_IDENTITY}”。\n"
-            "还没创建过证书：运行 scripts/create-local-signing-identity.sh。\n"
-            "已经创建过：当前环境读不到登录钥匙串（例如在沙盒里），换到本机终端里构建。\n"
-            "只构建和运行测试，不使用 Stasis.app：加上 -DSTASIS_CODESIGN_IDENTITY=-")
-    endif()
+if(MSVC)
+    # 默认的 /Od 和 /RTC1 不能和下面单独优化的文件一起用。不写时也是不优化。
+    set(CMAKE_CXX_FLAGS_DEBUG "/Zi")
+    # 调试版的 Qt 和 C++ 标准库慢一倍多，所以 Debug 构建里也用正式版的，和 macOS 上一样。最后的空项给不分版本的库用。
+    set(CMAKE_MSVC_RUNTIME_LIBRARY MultiThreadedDLL)
+    set(CMAKE_MAP_IMPORTED_CONFIG_DEBUG "RelWithDebInfo;Release;")
+    # 源文件的完整路径会写进程序，里面可能有本机的用户名，只留下项目里的部分。SVT-AV1 会改掉 CMAKE_C_FLAGS，所以不加在那里。
+    cmake_path(NATIVE_PATH CMAKE_SOURCE_DIR source_dir)
+    add_compile_options("$<$<COMPILE_LANGUAGE:C,CXX>:/d1trimfile:${source_dir}>")
 endif()
-message(STATUS "代码签名身份：${STASIS_CODESIGN_IDENTITY}")
+
+if(APPLE)
+    enable_language(OBJCXX)
+    set(CMAKE_OBJCXX_STANDARD 20)
+    set(CMAKE_OBJCXX_STANDARD_REQUIRED ON)
+
+    set(STASIS_BUNDLE_ID "com.stasis.Stasis" CACHE STRING "macOS 应用的 Bundle Identifier")
+    # 签名身份默认是 scripts/create-local-signing-identity.sh 创建的证书。
+    # 录屏权限跟着签名走，找不到证书时要停下来：换成临时签名（-）也能构建，但已经授予的权限会失效。
+    set(STASIS_CODESIGN_IDENTITY "Stasis Local Development" CACHE STRING "codesign 使用的签名身份")
+    if(NOT STASIS_CODESIGN_IDENTITY STREQUAL "-")
+        execute_process(
+            COMMAND security find-certificate -c "${STASIS_CODESIGN_IDENTITY}"
+            RESULT_VARIABLE identity_missing OUTPUT_QUIET ERROR_QUIET
+        )
+        if(identity_missing)
+            message(FATAL_ERROR
+                "钥匙串里找不到签名证书“${STASIS_CODESIGN_IDENTITY}”。\n"
+                "还没创建过证书：运行 scripts/create-local-signing-identity.sh。\n"
+                "已经创建过：当前环境读不到登录钥匙串（例如在沙盒里），换到本机终端里构建。\n"
+                "只构建和运行测试，不使用 Stasis.app：加上 -DSTASIS_CODESIGN_IDENTITY=-")
+        endif()
+    endif()
+    message(STATUS "代码签名身份：${STASIS_CODESIGN_IDENTITY}")
+endif()
 
 find_package(Qt6 6.8 REQUIRED COMPONENTS Concurrent Widgets)
 qt_standard_project_setup()
@@ -46,24 +59,52 @@ if(NOT TARGET Qt6::QWebpPlugin)
 endif()
 
 # 运行文字识别模型的库，第一次配置时下载官方编译好的版本，开发和发布用同一份。
-# 升级前先看它的 Privacy.md：1.29 起的官方版本会把使用数据发给微软，不能用。
+# 升级前先看它的 Privacy.md：1.29 起的官方版本会把使用数据发给微软，不能用。Windows 的一直会发，由 TextRecognizer.cpp 关掉。
 include(FetchContent)
+if(WIN32)
+    set(onnxruntime_package onnxruntime-win-x64-1.28.3.zip)
+    set(onnxruntime_hash 1d6fab48e85f948436af7c8c971d2c145cf224e2c444755dec894f8b0de11a83)
+    set(onnxruntime_library onnxruntime.dll)
+else()
+    set(onnxruntime_package onnxruntime-osx-arm64-1.28.3.tgz)
+    set(onnxruntime_hash c436bd9f47dbce6f6311ccc21de97f829b3c862c09d24aa321958cb72f0a1d32)
+    set(onnxruntime_library libonnxruntime.1.dylib)
+endif()
 FetchContent_Declare(onnxruntime
-    URL https://github.com/microsoft/onnxruntime/releases/download/v1.28.3/onnxruntime-osx-arm64-1.28.3.tgz
-    URL_HASH SHA256=c436bd9f47dbce6f6311ccc21de97f829b3c862c09d24aa321958cb72f0a1d32
+    URL "https://github.com/microsoft/onnxruntime/releases/download/v1.28.3/${onnxruntime_package}"
+    URL_HASH "SHA256=${onnxruntime_hash}"
 )
 FetchContent_MakeAvailable(onnxruntime)
 add_library(onnxruntime SHARED IMPORTED)
 set_target_properties(onnxruntime PROPERTIES
-    IMPORTED_LOCATION "${onnxruntime_SOURCE_DIR}/lib/libonnxruntime.1.dylib"
+    IMPORTED_LOCATION "${onnxruntime_SOURCE_DIR}/lib/${onnxruntime_library}"
     INTERFACE_INCLUDE_DIRECTORIES "${onnxruntime_SOURCE_DIR}/include"
 )
+if(WIN32)
+    set_property(TARGET onnxruntime PROPERTY IMPORTED_IMPLIB "${onnxruntime_SOURCE_DIR}/lib/onnxruntime.lib")
+    # Windows 自带一个旧版的 onnxruntime.dll，要把用到的放在程序旁边才会先找到它。
+    function(copy_onnxruntime target)
+        add_custom_command(TARGET ${target} POST_BUILD
+            COMMAND "${CMAKE_COMMAND}" -E copy_if_different "$<TARGET_FILE:onnxruntime>" "$<TARGET_FILE_DIR:${target}>"
+            VERBATIM
+        )
+    endfunction()
+endif()
 
 # 录屏保存成 WebM 时用的 AV1 编码器和封装库，第一次配置时下载源码，编译进程序里。
 FetchContent_Declare(svtav1
     URL https://gitlab.com/AOMediaCodec/SVT-AV1/-/archive/v4.3.0/SVT-AV1-v4.3.0.tar.gz
     URL_HASH SHA256=95ce8fc2381ba707e65ac8b9b2e165915bfbe9cd4d2f7b0f58d64ce31bd98f6d
 )
+if(WIN32)
+    # x64 上的 SVT-AV1 有一部分是汇编，要用 NASM 编译。
+    FetchContent_Declare(nasm
+        URL https://www.nasm.us/pub/nasm/releasebuilds/2.16.03/win64/nasm-2.16.03-win64.zip
+        URL_HASH SHA256=3ee4782247bcb874378d02f7eab4e294a84d3d15f3f6ee2de2f47a46aa7226e6
+    )
+    FetchContent_MakeAvailable(nasm)
+    set(CMAKE_ASM_NASM_COMPILER "${nasm_SOURCE_DIR}/nasm.exe")
+endif()
 # 识别二维码的库，第一次配置时下载源码，编译进程序里。
 FetchContent_Declare(zxing
     URL https://github.com/zxing-cpp/zxing-cpp/releases/download/v3.2.2/zxing-cpp-3.2.2.tar.gz
@@ -80,6 +121,10 @@ block()
     set(BUILD_TESTING OFF)
     set(BUILD_APPS OFF)
     set(LOG_QUIET ON)
+    if(MSVC)
+        # 关掉日志的宏在旧的预处理器里展开出错。
+        string(APPEND CMAKE_C_FLAGS " /Zc:preprocessor")
+    endif()
     # 只识别二维码，不要其他条码。端到端测试还用它画二维码。
     foreach(format 1D AZTEC DATAMATRIX MAXICODE PDF417)
         set(ZXING_ENABLE_${format} OFF)
@@ -105,7 +150,30 @@ add_library(webm STATIC
 target_include_directories(webm SYSTEM PUBLIC "${libwebm_SOURCE_DIR}")
 set_target_properties(webm PROPERTIES AUTOMOC OFF COMPILE_WARNING_AS_ERROR OFF)
 
-add_compile_options(-Wall -Wextra)
+if(WIN32)
+    # Windows 没有自带 Opus 编码器，WebM 里的声音用官方的，编译进程序里。
+    FetchContent_Declare(opus
+        URL https://downloads.xiph.org/releases/opus/opus-1.6.1.tar.gz
+        URL_HASH SHA256=6ffcb593207be92584df15b32466ed64bbec99109f007c82205f0194572411a1
+    )
+    block()
+        set(CMAKE_BUILD_TYPE Release)
+        set(CMAKE_COMPILE_WARNING_AS_ERROR OFF)
+        set(CMAKE_AUTOMOC OFF)
+        set(CMAKE_AUTOUIC OFF)
+        set(BUILD_SHARED_LIBS OFF)
+        set(BUILD_TESTING OFF)
+        FetchContent_MakeAvailable(opus)
+    endblock()
+endif()
+
+if(MSVC)
+    add_compile_options(/W4)
+    set(optimize /O2)
+else()
+    add_compile_options(-Wall -Wextra)
+    set(optimize -O2)
+endif()
 include_directories(src)
 
 # 源文件和图标按目录收集，新增的文件会自动加入构建。
@@ -136,7 +204,7 @@ set_source_files_properties(
     src/recording/FrameEffects.cpp
     src/recording/GifWriter.cpp
     src/recording/WebmWriter.cpp
-    PROPERTIES COMPILE_OPTIONS -O2
+    PROPERTIES COMPILE_OPTIONS ${optimize}
 )
 
 file(GLOB icons CONFIGURE_DEPENDS RELATIVE "${CMAKE_SOURCE_DIR}" resources/icons/*.svg)
@@ -158,68 +226,100 @@ add_ocr_model(recognition.onnx PP-OCRv6_small_rec_onnx b8f84f0b80c529de40b4fbb35
 add_ocr_model(recognition.yml PP-OCRv6_small_rec_onnx b8f84f0b80c529de40b4fbb3544b84fa7233a513 inference.yml
     ab078671bb49f06228eadccd34f1bb501e157f7a047095ffb943ba81512c77d1)
 
-file(GLOB app_sources CONFIGURE_DEPENDS
-    src/main.cpp
-    src/app/*.cpp src/app/*.h
-    src/platform/*.h
-    src/platform/macos/*.mm
-)
-# 由 resources/logo.svg 生成。Qt 画不全它的投影和裁切，改图后用浏览器渲染成 1024×1024 的透明图片，再用 iconutil 合成。
-# 不放 16 和 32 像素的版本，macOS 会给它们套上灰底；没有时系统从大图缩小，显示正常。
-set(app_icon "${CMAKE_SOURCE_DIR}/resources/Stasis.icns")
-set_source_files_properties("${app_icon}" PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
-qt_add_executable(Stasis MACOSX_BUNDLE ${app_sources} "${app_icon}")
-target_compile_options(Stasis PRIVATE $<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>)
-target_link_libraries(Stasis PRIVATE
-    StasisCore
-    "-framework AppKit"
-    "-framework ApplicationServices"
-    "-framework AVFoundation"
-    "-framework Carbon"
-    "-framework CoreGraphics"
-    "-framework CoreMedia"
-    "-framework CoreText"
-    "-framework CoreVideo"
-    "-framework ImageIO"
-    "-framework ScreenCaptureKit"
-    "-framework Security"
-    "-framework ServiceManagement"
-    "-framework VideoToolbox"
-)
+if(APPLE)
+    file(GLOB app_sources CONFIGURE_DEPENDS
+        src/main.cpp
+        src/app/*.cpp src/app/*.h
+        src/platform/*.h
+        src/platform/macos/*.mm
+    )
+    # 由 resources/logo.svg 生成。Qt 画不全它的投影和裁切，改图后用浏览器渲染成 1024×1024 的透明图片，再用 iconutil 合成。
+    # 不放 16 和 32 像素的版本，macOS 会给它们套上灰底；没有时系统从大图缩小，显示正常。
+    set(app_icon "${CMAKE_SOURCE_DIR}/resources/Stasis.icns")
+    set_source_files_properties("${app_icon}" PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
+    qt_add_executable(Stasis MACOSX_BUNDLE ${app_sources} "${app_icon}")
+    target_compile_options(Stasis PRIVATE $<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>)
+    target_link_libraries(Stasis PRIVATE
+        StasisCore
+        "-framework AppKit"
+        "-framework ApplicationServices"
+        "-framework AVFoundation"
+        "-framework Carbon"
+        "-framework CoreGraphics"
+        "-framework CoreMedia"
+        "-framework CoreText"
+        "-framework CoreVideo"
+        "-framework ImageIO"
+        "-framework ScreenCaptureKit"
+        "-framework Security"
+        "-framework ServiceManagement"
+        "-framework VideoToolbox"
+    )
 
-set_target_properties(Stasis PROPERTIES
-    OUTPUT_NAME Stasis
-    # 只换图标时也要重新链接，这样才会重新签名。
-    LINK_DEPENDS "${app_icon}"
-    MACOSX_BUNDLE_ICON_FILE Stasis.icns
-    MACOSX_BUNDLE_INFO_PLIST "${CMAKE_SOURCE_DIR}/cmake/macos/Info.plist.in"
-    MACOSX_BUNDLE_GUI_IDENTIFIER "${STASIS_BUNDLE_ID}"
-    MACOSX_BUNDLE_BUNDLE_NAME Stasis
-    MACOSX_BUNDLE_BUNDLE_VERSION "${PROJECT_VERSION}"
-    MACOSX_BUNDLE_SHORT_VERSION_STRING "${PROJECT_VERSION}"
-)
+    set_target_properties(Stasis PROPERTIES
+        OUTPUT_NAME Stasis
+        # 只换图标时也要重新链接，这样才会重新签名。
+        LINK_DEPENDS "${app_icon}"
+        MACOSX_BUNDLE_ICON_FILE Stasis.icns
+        MACOSX_BUNDLE_INFO_PLIST "${CMAKE_SOURCE_DIR}/cmake/macos/Info.plist.in"
+        MACOSX_BUNDLE_GUI_IDENTIFIER "${STASIS_BUNDLE_ID}"
+        MACOSX_BUNDLE_BUNDLE_NAME Stasis
+        MACOSX_BUNDLE_BUNDLE_VERSION "${PROJECT_VERSION}"
+        MACOSX_BUNDLE_SHORT_VERSION_STRING "${PROJECT_VERSION}"
+    )
 
-# 链接会覆盖原来的程序。先试签一个文件，不能签名时在这里停下，保留原来能用的 Stasis.app。
-set(signing_probe "${CMAKE_CURRENT_BINARY_DIR}/signing-probe")
-add_custom_command(TARGET Stasis PRE_LINK
-    COMMAND "${CMAKE_COMMAND}" -E copy /usr/bin/true "${signing_probe}"
-    COMMAND codesign --force --sign "${STASIS_CODESIGN_IDENTITY}" "${signing_probe}"
-    VERBATIM
-)
-# 屏幕录制权限按代码签名识别应用，签名身份不变，重新构建后权限才会保留。
-add_custom_command(TARGET Stasis POST_BUILD
-    COMMAND codesign --force --sign "${STASIS_CODESIGN_IDENTITY}"
-            --identifier "${STASIS_BUNDLE_ID}" "$<TARGET_BUNDLE_DIR:Stasis>"
-    VERBATIM
-)
+    # 链接会覆盖原来的程序。先试签一个文件，不能签名时在这里停下，保留原来能用的 Stasis.app。
+    set(signing_probe "${CMAKE_CURRENT_BINARY_DIR}/signing-probe")
+    add_custom_command(TARGET Stasis PRE_LINK
+        COMMAND "${CMAKE_COMMAND}" -E copy /usr/bin/true "${signing_probe}"
+        COMMAND codesign --force --sign "${STASIS_CODESIGN_IDENTITY}" "${signing_probe}"
+        VERBATIM
+    )
+    # 屏幕录制权限按代码签名识别应用，签名身份不变，重新构建后权限才会保留。
+    add_custom_command(TARGET Stasis POST_BUILD
+        COMMAND codesign --force --sign "${STASIS_CODESIGN_IDENTITY}"
+                --identifier "${STASIS_BUNDLE_ID}" "$<TARGET_BUNDLE_DIR:Stasis>"
+        VERBATIM
+    )
+else()
+    file(GLOB app_sources CONFIGURE_DEPENDS
+        src/main.cpp
+        src/app/*.cpp src/app/*.h
+        src/platform/*.h
+        src/platform/windows/*.cpp src/platform/windows/*.h
+    )
+    # 由 resources/Stasis.icns 里最大的一张裁掉四周的空白再缩小，Windows 的图标要占满画布。
+    set(app_icon "${CMAKE_SOURCE_DIR}/resources/Stasis.ico")
+    configure_file(cmake/windows/Stasis.rc.in Stasis.rc @ONLY)
+    set_property(SOURCE "${CMAKE_CURRENT_BINARY_DIR}/Stasis.rc" APPEND PROPERTY OBJECT_DEPENDS "${app_icon}")
+
+    qt_add_executable(Stasis WIN32 ${app_sources} "${CMAKE_CURRENT_BINARY_DIR}/Stasis.rc")
+    # windows.h 默认把 min 和 max 定义成宏，和标准库的冲突。
+    target_compile_definitions(Stasis PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN STASIS_VERSION="${PROJECT_VERSION}")
+    target_link_libraries(Stasis PRIVATE
+        StasisCore Qt6::Concurrent opus
+        d2d1 d3d11 dwmapi dwrite mfplat mfreadwrite mfuuid mmdevapi shcore uiautomationcore windowsapp
+    )
+    # 程序和它用到的库单独放一个文件夹，整个复制走也能运行。
+    set_target_properties(Stasis PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/Stasis")
+    copy_onnxruntime(Stasis)
+    add_custom_command(TARGET Stasis POST_BUILD
+        COMMAND "$<TARGET_FILE:Qt6::windeployqt>" --release --verbose 0 --no-translations --no-opengl-sw
+                --no-system-d3d-compiler --no-system-dxc-compiler --no-compiler-runtime
+                --skip-plugin-types generic,networkinformation,tls "$<TARGET_FILE:Stasis>"
+        VERBATIM
+    )
+endif()
 
 # debug 预设打开。用 cmake --workflow --preset debug 一次完成构建和全部检查。
 if(BUILD_TESTING)
     enable_testing()
-    # 记录界面代码运行到了哪里，由 tests/coverage.py 检查。只有测试需要记录，Stasis.app 的记录丢弃。
-    set(coverage_options -fprofile-instr-generate=/dev/null -fcoverage-mapping)
-    target_compile_options(StasisAnnotation PRIVATE ${coverage_options})
-    target_compile_options(StasisCore PRIVATE ${coverage_options})
-    target_link_options(StasisCore INTERFACE -fprofile-instr-generate)
+    if(APPLE)
+        # 记录界面代码运行到了哪里，由 tests/coverage.py 检查。只有测试需要记录，Stasis.app 的记录丢弃。
+        set(coverage_options -fprofile-instr-generate=/dev/null -fcoverage-mapping)
+        target_compile_options(StasisAnnotation PRIVATE ${coverage_options})
+        target_compile_options(StasisCore PRIVATE ${coverage_options})
+        target_link_options(StasisCore INTERFACE -fprofile-instr-generate)
+    endif()
     add_subdirectory(tests)
 endif()

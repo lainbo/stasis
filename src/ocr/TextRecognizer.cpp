@@ -220,6 +220,8 @@ QList<Segment> recognizeSegments(const QImage &image)
     QImage source = image.convertToFormat(QImage::Format_RGB32);
     // 后面都按图片自己的像素计算。
     source.setDevicePixelRatio(1);
+    // Windows 的官方版本默认把使用数据发给微软。创建 Env 时就会发送，要在那之前关掉。这个函数不使用参数。
+    Ort::ThrowOnError(Ort::GetApi().DisableTelemetryEvents(nullptr));
     const Ort::Env env;
     Ort::Session detection = openModel(env, QStringLiteral("/models/detection.onnx"), Ort::SessionOptions());
     QList<Segment> segments = detectSegments(detection, source);

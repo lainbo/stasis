@@ -18,6 +18,13 @@ namespace {
 
 constexpr auto kGroup = "shortcuts";
 
+// 默认的全局快捷键都要按住 Control 和 Option，Windows 上是 Ctrl 和 Alt。macOS 上 Qt 的 MetaModifier 对应 Control 键。
+#ifdef Q_OS_MACOS
+constexpr auto kGlobalModifiers = Qt::MetaModifier | Qt::AltModifier;
+#else
+constexpr auto kGlobalModifiers = Qt::ControlModifier | Qt::AltModifier;
+#endif
+
 QString settingsKeyOf(const Command &command)
 {
     return QStringLiteral("%1/%2").arg(QLatin1StringView(kGroup), command.settingsKey);
@@ -36,8 +43,7 @@ const Command &captureCommand()
         .settingsKey = QStringLiteral("capture"),
         .name = tr("截图"),
         .icon = QStringLiteral(":/icons/tray.svg"),
-        // macOS 上 Qt 的 MetaModifier 对应 Control 键，这里是 ⌃⌥A。
-        .defaultShortcut = Qt::MetaModifier | Qt::AltModifier | Qt::Key_A,
+        .defaultShortcut = kGlobalModifiers | Qt::Key_A,
         .detail = {},
         .isGlobal = true,
     };
@@ -50,7 +56,7 @@ const Command &pinCopiedCommand()
         .settingsKey = QStringLiteral("pinCopied"),
         .name = tr("固定上次复制的截图"),
         .icon = QStringLiteral(":/icons/pin.svg"),
-        .defaultShortcut = Qt::MetaModifier | Qt::AltModifier | Qt::Key_V,
+        .defaultShortcut = kGlobalModifiers | Qt::Key_V,
         .detail = {},
         .isGlobal = true,
     };

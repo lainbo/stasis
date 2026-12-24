@@ -16,10 +16,16 @@ constexpr qreal kRadius = 6;
 
 } // namespace
 
+QString nativeShortcutText(const QKeySequence &shortcut)
+{
+    // Qt 把 Windows 徽标键叫作 Meta。macOS 上的写法里没有这个词。
+    return shortcut.toString(QKeySequence::NativeText).replace(QStringLiteral("Meta+"), QStringLiteral("Win+"));
+}
+
 QString shortcutText(const QKeySequence &shortcut)
 {
     static const QRegularExpression modifier(QStringLiteral("([⌃⌥⇧⌘])(?=.)"));
-    return shortcut.toString(QKeySequence::NativeText).replace(modifier, QStringLiteral("\\1 "));
+    return nativeShortcutText(shortcut).replace(modifier, QStringLiteral("\\1 "));
 }
 
 ShortcutField::ShortcutField(QWidget *parent)

@@ -47,6 +47,17 @@ QString timeText(qint64 time)
     return seconds < 3600 ? text : QStringLiteral("%1:%2").arg(seconds / 3600).arg(text);
 }
 
+// 怎样在系统设置里允许使用麦克风。
+QString microphoneHelp()
+{
+#ifdef Q_OS_WIN
+    return ScreenRecorder::tr(
+        "打开“麦克风访问权限”“让应用访问麦克风”和“让桌面应用访问麦克风”这三个开关，再回来点一次。");
+#else
+    return ScreenRecorder::tr("在“麦克风”的列表里打开 Stasis 的开关，再回来点一次。");
+#endif
+}
+
 } // namespace
 
 // 同时用作保存的设置和文件的扩展名。
@@ -114,6 +125,12 @@ public:
     }
 
 protected:
+    void paintEvent(QPaintEvent *) override
+    {
+        // Windows 上鼠标会穿过全透明的地方，所以涂上一层看不出来的颜色。
+        QPainter(this).fillRect(rect(), QColor(0, 0, 0, 1));
+    }
+
     void mousePressEvent(QMouseEvent *event) override
     {
         if (event->button() == Qt::LeftButton)
@@ -138,7 +155,10 @@ protected:
 
 private:
     // 窗口跟着鼠标移动，所以从屏幕的左上角算起。
-    QPoint onScreen(const QMouseEvent *event) const { return event->globalPosition().toPoint() - m_screen.topLeft(); }
+    QPoint onScreen(const QMouseEvent *event) const
+    {
+        return platform::positionOn(event->globalPosition(), screen()).toPoint() - m_screen.topLeft();
+    }
 
     QRect m_screen;
     RegionSelector &m_selector;
@@ -284,8 +304,9 @@ void ScreenRecorder::createOptions()
     connect(m_clickEffects, &QActionGroup::triggered, this,
             [this] { QSettings().setValue(kClickEffectKey, int(clickEffect())); });
 
-    m_keysAction =
-        createOption(tr("按键"), QStringLiteral(":/icons/keyboard.svg"), tr("在录屏的左下角显示按下的键，比如 ⌘C"));
+    m_keysAction = createOption(tr("按键"), QStringLiteral(":/icons/keyboard.svg"),
+                                tr("在录屏的左下角显示按下的键，比如 %1")
+                                    .arg(QKeySequence(QKeySequence::Copy).toString(QKeySequence::NativeText)));
     m_keysAction->setChecked(settings.value(kKeysKey).toBool() && platform::hasKeyPressAccess());
     connect(m_keysAction, &QAction::triggered, this, &ScreenRecorder::setKeysOn);
 }
@@ -312,8 +333,7 @@ void ScreenRecorder::setMicrophoneOn(bool on)
             if (granted) {
                 recorder->m_microphoneAction->setChecked(true);
                 recorder->setMicrophoneOn(true);
-            } else if (recorder->askToOpenSettings(tr("没有使用麦克风的权限"),
-                                                   tr("在“麦克风”的列表里打开 Stasis 的开关，再回来点一次。"))) {
+            } else if (recorder->askToOpenSettings(tr("没有使用麦克风的权限"), microphoneHelp())) {
                 platform::openMicrophoneSettings();
             }
         });
@@ -435,7 +455,8 @@ void ScreenRecorder::finishRecording(const QString &error)
     } else {
         const QString path = output::saveRecording(m_path);
         if (!path.isEmpty() && !m_stopReason.isEmpty())
-            ui::showWarning(tr("录制中断"), tr("%1\n\n已经录到的部分保存在 %2").arg(m_stopReason, path));
+            ui::showWarning(tr("录制中断"),
+                            tr("%1\n\n已经录到的部分保存在 %2").arg(m_stopReason, QDir::toNativeSeparators(path)));
     }
     emit finished();
 }

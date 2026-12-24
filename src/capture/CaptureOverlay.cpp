@@ -32,6 +32,12 @@ constexpr int kTouchpadPixelsPerLevel = 30;
 constexpr int kPreviewBorder = 2;
 // 鼠标滚轮每滚一格，长图翻过这么多逻辑像素。
 constexpr int kScrollPerStep = 60;
+// 显示比例是 100% 时，系统把多少像素算作一英寸。
+#ifdef Q_OS_WIN
+constexpr int kUnscaledDpi = 96;
+#else
+constexpr int kUnscaledDpi = 72;
+#endif
 
 // 选区外面看到的画面。
 QImage dimmed(const QImage &screen)
@@ -216,7 +222,7 @@ QImage CaptureOverlay::selectedImage() const
 {
     QImage image = annotatedImage(toPixels(exportedArea()) & m_image.rect());
     // 和系统截图一样按缩放比例写入 DPI，Retina 截图在预览等应用里按屏幕上的大小显示。
-    const int dotsPerMeter = qRound(m_image.devicePixelRatio() * 72 / 0.0254);
+    const int dotsPerMeter = qRound(m_image.devicePixelRatio() * kUnscaledDpi / 0.0254);
     image.setDotsPerMeterX(dotsPerMeter);
     image.setDotsPerMeterY(dotsPerMeter);
     return image;

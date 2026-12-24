@@ -134,8 +134,13 @@ QString ShortcutsPage::problemWith(const Command &command, const QKeySequence &s
     if (shortcut.isEmpty())
         return {};
     if (command.isGlobal && !(shortcut[0].keyboardModifiers() & ~Qt::ShiftModifier)
-        && !isFunctionKey(shortcut[0].key()))
+        && !isFunctionKey(shortcut[0].key())) {
+#ifdef Q_OS_MACOS
         return tr("要加上 ⌘、⌃ 或 ⌥，否则会影响打字");
+#else
+        return tr("要加上 Ctrl 或 Alt，否则会影响打字");
+#endif
+    }
     if (const QString use = Shortcuts::shared()->useOf(shortcut, command); !use.isEmpty())
         return tr("%1 已用于“%2”，请换一个").arg(ui::shortcutText(shortcut), use);
     if (command.isGlobal && !m_globalShortcuts->hotkey(command)->setShortcut(shortcut))

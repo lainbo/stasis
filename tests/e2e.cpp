@@ -69,10 +69,12 @@
 #include <QMimeData>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QProcess>
 #include <QProgressBar>
 #include <QPushButton>
 #include <QRadioButton>
 #include <QRandomGenerator>
+#include <QRawFont>
 #include <QRegularExpression>
 #include <QScopeGuard>
 #include <QScreen>
@@ -92,6 +94,7 @@
 #include <QTest>
 #include <QTextCharFormat>
 #include <QTextEdit>
+#include <QTextLayout>
 #include <QThreadPool>
 #include <QTimer>
 #include <QToolButton>
@@ -106,7 +109,10 @@
 #include <qrcode/QRWriter.h>
 
 #include <private/qguiapplication_p.h>
+#include <private/qhighdpiscaling_p.h>
+#include <qpa/qplatformnativeinterface.h>
 #include <qpa/qplatformtheme.h>
+#include <qpa/qplatformwindow.h>
 #include <qpa/qwindowsysteminterface.h>
 
 #include <algorithm>
@@ -117,6 +123,12 @@
 #include <numeric>
 #include <utility>
 
+#ifdef Q_OS_WIN
+#define NOMINMAX
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#endif
+
 using namespace stasis;
 
 namespace {
@@ -124,6 +136,63 @@ namespace {
 constexpr int kScale = 2;
 constexpr QSize kScreenSize(800, 600);
 constexpr QRect kSelection(100, 80, 500, 300);
+
+// 2 倍屏上截的图每英寸有多少像素，写在图片里。Word 这类程序按它决定图片显示多大。
+#ifdef Q_OS_WIN
+constexpr int kImageDpi = 192;
+#else
+constexpr int kImageDpi = 144;
+#endif
+
+// 系统自带的字体。界面字体用来写屏幕上的文字，另外两种宋体用来检查中文名。
+#ifdef Q_OS_WIN
+const QString kInterfaceFont("Microsoft YaHei UI");
+const QString kSongFont("SimSun");
+const QString kSongName("宋体");
+const QString kOtherSongFont("NSimSun");
+const QString kOtherSongName("新宋体");
+const QString kLatinFont("Georgia");
+const QString kTwoWordFont("Lucida Console");
+#else
+const QString kInterfaceFont("PingFang SC");
+const QString kSongFont("Songti SC");
+const QString kSongName("宋体-简");
+const QString kOtherSongFont("Songti TC");
+const QString kOtherSongName("宋体-繁");
+const QString kLatinFont("Helvetica");
+const QString kTwoWordFont("Helvetica Neue");
+#endif
+
+// 快捷键在运行测试的系统上的写法，text 是 macOS 上的写法。
+QString nativeKeys(QString text)
+{
+#ifdef Q_OS_WIN
+    for (const auto &[symbols, names] :
+         {std::pair("⌘、⌃ 或 ⌥", "Ctrl 或 Alt"), std::pair("⌃ ⌥ ", "Ctrl+Alt+"), std::pair("⌥ ⌘ ", "Ctrl+Alt+"),
+          std::pair("⌃ ⌘ ", "Win+Ctrl+"), std::pair("⇧ ⌘ ", "Ctrl+Shift+"), std::pair("⌘ ", "Ctrl+"),
+          std::pair("⇧ ", "Shift+"), std::pair("↵", "Return"), std::pair("⌫", "Backspace"), std::pair("↑", "Up"),
+          std::pair("⎋", "Esc")})
+        text.replace(symbols, names);
+#endif
+    return text;
+}
+
+// 让程序不能在文件夹里新建文件，或者恢复。
+void setWritable(const QString &directory, bool writable)
+{
+#ifdef Q_OS_WIN
+    // Windows 的只读属性对文件夹不起作用，要在权限里禁止所有人（S-1-1-0）新建文件和文件夹。
+    QProcess process;
+    process.start("icacls",
+                  QStringList{QDir::toNativeSeparators(directory)}
+                      + (writable ? QStringList{"/remove:d", "*S-1-1-0"} : QStringList{"/deny", "*S-1-1-0:(WD,AD)"}));
+    QVERIFY(process.waitForFinished());
+    QCOMPARE(process.exitCode(), 0);
+#else
+    const QFile::Permissions readable = QFile::ReadOwner | QFile::ExeOwner;
+    QVERIFY(QFile::setPermissions(directory, writable ? readable | QFile::WriteOwner : readable));
+#endif
+}
 
 // 准备好、还没显示的窗口。
 QSet<const QWidget *> preparedWindows;
@@ -205,8 +274,9 @@ struct FakeStream : platform::ScreenStream {
 struct FakeOutsideClicks : platform::OutsideClickWatcher {
     static inline FakeOutsideClicks *current = nullptr;
 
-    explicit FakeOutsideClicks(std::function<void(Qt::MouseButton, const QPoint &)> onPress)
+    FakeOutsideClicks(std::function<void(Qt::MouseButton, const QPoint &)> onPress, const QRect &taken)
         : onPress(std::move(onPress))
+        , taken(taken)
     {
         current = this;
     }
@@ -220,11 +290,16 @@ struct FakeOutsideClicks : platform::OutsideClickWatcher {
     static void press(Qt::MouseButton button, const QPoint &pos)
     {
         QVERIFY(current);
+        reachedPage = button == Qt::LeftButton || !current->taken.contains(pos);
         const auto call = current->onPress;
         call(button, pos);
     }
 
+    // 下面的程序有没有收到上一次点击。
+    static inline bool reachedPage = false;
+
     std::function<void(Qt::MouseButton, const QPoint &)> onPress;
+    QRect taken;
 };
 
 // 正在进行的录屏。画面和声音由测试送出，时间也由测试决定。
@@ -361,8 +436,10 @@ struct FakeFinder : platform::ElementFinder {
     std::function<void(QList<QRect>)> done;
 };
 
-// 系统能认出的电话和地址。
+#ifndef Q_OS_WIN
+// 系统能认出的电话和地址。Windows 上用的是真正的实现。
 const QStringList kKnownContacts{"021-61234567", "上海市浦东新区世纪大道100号"};
+#endif
 
 // 正在进行的网络请求。收到的内容由测试决定。
 struct FakeHttpRequest : platform::HttpRequest {
@@ -541,15 +618,22 @@ void moveCursor(const QPoint &pos)
     QCursor::setPos(pos);
 }
 
+QPointF positionOn(const QPointF &pos, const QScreen *screen)
+{
+    const QScreen *from = QGuiApplication::screenAt({qFloor(pos.x()), qFloor(pos.y())});
+    return from ? QHighDpi::fromNativePixels(QHighDpi::toNativePixels(pos, from), screen) : pos;
+}
+
 std::unique_ptr<ScreenStream> startScreenStream(const QRect &area, std::function<void(const QImage &)> onFrame,
                                                 std::function<void(const QString &)> onError)
 {
     return std::make_unique<FakeStream>(area, std::move(onFrame), std::move(onError));
 }
 
-std::unique_ptr<OutsideClickWatcher> watchOutsideClicks(std::function<void(Qt::MouseButton, const QPoint &)> onPress)
+std::unique_ptr<OutsideClickWatcher> watchOutsideClicks(std::function<void(Qt::MouseButton, const QPoint &)> onPress,
+                                                        const QRect &taken)
 {
-    return std::make_unique<FakeOutsideClicks>(std::move(onPress));
+    return std::make_unique<FakeOutsideClicks>(std::move(onPress), taken);
 }
 
 std::unique_ptr<ScreenRecording> startScreenRecording(const RecordingOptions &options, RecordingHandlers handlers)
@@ -647,6 +731,7 @@ std::unique_ptr<UpdateInstaller> prepareUpdate(const QByteArray &package, const 
     return std::make_unique<FakeInstaller>(package, version, std::move(done));
 }
 
+#ifndef Q_OS_WIN
 QList<TextRange> findContacts(const QString &text)
 {
     QList<TextRange> found;
@@ -656,14 +741,15 @@ QList<TextRange> findContacts(const QString &text)
     }
     return found;
 }
+#endif
 
 // 系统语言是简体中文时的几个名字，测试的结果和运行它的机器的语言无关。
 QString localizedFontFamily(const QString &family)
 {
     static const QHash<QString, QString> names{
         {"PingFang SC", "苹方-简"},
-        {"Songti SC", "宋体-简"},
-        {"Songti TC", "宋体-繁"},
+        {kSongFont, kSongName},
+        {kOtherSongFont, kOtherSongName},
         // 有的字体在系统语言下的名字也是英文，只是写法不同。
         {"Courier New", "Courier N"},
     };
@@ -917,6 +1003,52 @@ struct ScrollingPage {
 
 } // namespace
 
+// 在主屏幕右边接上第二块屏幕，缩放是 200%，主屏幕是 100%。和 Windows 一样，每块屏幕的坐标从自己的左上角开始，
+// 单位跟着缩放变。
+class SecondScreen {
+public:
+    SecondScreen()
+    {
+        const QJsonObject second{{"name", "second"}, {"x", kLeft},        {"y", 0},   {"width", 1600},
+                                 {"height", 1600},   {"logicalDpi", 192}, {"dpr", 1}, {"logicalBaseDpi", 96}};
+        QJsonObject config = m_before;
+        config["screens"] = QJsonArray{m_before["screens"].toArray().first(), second};
+        // 和 Windows 一样，窗口换到另一块屏幕时马上通知程序。
+        config["synchronousWindowSystemEvents"] = true;
+        apply(config);
+    }
+    ~SecondScreen() { apply(m_before); }
+
+    // 像系统那样把鼠标移到 pos，按着左键。pos 的单位是物理像素。
+    static void moveMouse(QWidget *widget, const QPoint &pos, QEvent::Type type = QEvent::MouseMove)
+    {
+        QWindow *window = widget->windowHandle();
+        const auto buttons = type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton;
+        const auto button = type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton;
+        QWindowSystemInterface::handleMouseEvent<QWindowSystemInterface::SynchronousDelivery>(
+            window, pos - place(widget).topLeft(), pos, buttons, button, type);
+    }
+    // 窗口占着哪些物理像素。
+    static QRect place(const QWidget *widget) { return widget->windowHandle()->handle()->geometry(); }
+
+    static constexpr int kLeft = 800;
+
+private:
+    using Interface = QPlatformNativeInterface;
+
+    static Interface *interface() { return QGuiApplication::platformNativeInterface(); }
+    template <typename Function> static Function function(const char *name)
+    {
+        return reinterpret_cast<Function>(interface()->nativeResourceForIntegration(name));
+    }
+    static void apply(const QJsonObject &config)
+    {
+        function<void (*)(const QJsonObject &, Interface *)>("setConfiguration")(config, interface());
+    }
+
+    const QJsonObject m_before = function<QJsonObject (*)(Interface *)>("configuration")(interface());
+};
+
 class CaptureTest : public QObject {
     Q_OBJECT
 
@@ -1007,6 +1139,11 @@ private slots:
     void mosaicSamplesSurroundings();
     void smartMosaicCoversPrivateContent();
     void smartMosaicLeavesOtherTextAlone();
+#ifdef Q_OS_WIN
+    void smartMosaicCoversContacts_data();
+    void smartMosaicCoversContacts();
+    void smartMosaicLeavesTextLikeContactsAlone();
+#endif
     void smartMosaicCanBeCorrected();
     void clickingTextCoversItsLine();
     void smartMosaicReportsNothingFound_data();
@@ -1040,6 +1177,9 @@ private slots:
     void toolTipsFollowAppearance();
     void ownRulesCoverText();
     void ownRulesCanBeDeleted();
+#ifdef Q_OS_WIN
+    void ownRulesAreEasyToRead();
+#endif
     void wrongRuleIsExplained_data();
     void wrongRuleIsExplained();
     void ownRulesScrollIntoView();
@@ -1136,6 +1276,7 @@ private slots:
     void longCaptureEdgesCanBeDragged_data();
     void longCaptureEdgesCanBeDragged();
     void longCaptureEdgesStayInRange();
+    void longCaptureEdgesFollowMouseOffScreen();
     void longCaptureCanSwitchDirection();
     void longCapturePanelsHaveBackground();
     void longCapturePreviewKeepsClear_data();
@@ -1156,6 +1297,7 @@ private slots:
     void recordingAreaCanBeAdjusted_data();
     void recordingAreaCanBeAdjusted();
     void recordingAreaStaysOnScreen();
+    void recordingAreaFollowsMouseOffScreen();
     void keysAdjustRecordingArea();
     void recordingAreaIsFixedOnceStarted();
     void fullScreenRecordingIsNotAdjusted();
@@ -1203,8 +1345,15 @@ private slots:
     void longCaptureCanBePinned();
     void pinCanBeResized_data();
     void pinCanBeResized();
+    void pinIsSharpAtFractionalScale_data();
+    void pinIsSharpAtFractionalScale();
+    void pinFollowsWindowMovedBySystem_data();
+    void pinFollowsWindowMovedBySystem();
     void pinSizeIsLimited();
     void pinCanBeMoved();
+    void pinFollowsMouseAcrossScreens_data();
+    void pinFollowsMouseAcrossScreens();
+    void pinEdgeFollowsMouseAcrossScreens();
     void wheelChangesPinOpacity();
     void opacityIsShownWhileScrolling();
     void annotatingCanBeLeftFromMenu();
@@ -1233,6 +1382,7 @@ private slots:
     void blankTextCopyIsReported();
     void copyAndSave();
     void saveCanBeCanceledOrFail();
+    void onlyWritableFormatsAreOffered();
     void imageCanBeSavedInEachFormat_data();
     void imageCanBeSavedInEachFormat();
     void savedJpgHasUsualSuffix();
@@ -1283,6 +1433,7 @@ private slots:
     void appearanceCanBeChosen();
     void openingAtLoginCanBeChosen();
     void openingAtLoginMayFail();
+    void wordingSuitsTheSystem();
     void settingsAreReadable_data();
     void settingsAreReadable();
     void closingSettingsLeavesFront();
@@ -1567,10 +1718,20 @@ void CaptureTest::initTestCase()
 {
     QSettings::setDefaultFormat(QSettings::IniFormat);
     QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, m_dataDir.path());
-    qputenv("TMPDIR", m_dataDir.path().toLocal8Bit());
+    // 前一个是 macOS 用的，后一个是 Windows 用的。
+    for (const char *name : {"TMPDIR", "TMP"})
+        qputenv(name, m_dataDir.path().toLocal8Bit());
     qApp->installEventFilter(&m_monitor);
     // 和真实的程序用同一个字体。在后台运行时 Qt 默认用另一个。
+#ifdef Q_OS_WIN
+    // 离屏模式在 Windows 上不会自己找系统的字体。只载入测试用到的，结果和电脑上另外装了哪些字体无关。
+    for (const char *file :
+         {"msyh.ttc", "msyhbd.ttc", "simsun.ttc", "georgia.ttf", "cour.ttf", "times.ttf", "lucon.ttf", "consola.ttf"})
+        QVERIFY2(QFontDatabase::addApplicationFont(qEnvironmentVariable("WINDIR") + "/Fonts/" + file) >= 0, file);
+    QApplication::setFont(QFont(kInterfaceFont, 9));
+#else
     QApplication::setFont(QFont(".AppleSystemUIFont"));
+#endif
     m_toolTip = std::make_unique<ui::ToolTip>();
 }
 
@@ -1765,8 +1926,7 @@ void CaptureTest::exportKeepsScreenPixels()
     QCOMPARE(image.size(), QSize(233, 177) * kScale);
     QCOMPARE(image.devicePixelRatio(), kScale);
     QCOMPARE(image.colorSpace(), QColorSpace(QColorSpace::DisplayP3));
-    // 2 倍屏是 144 DPI。
-    QCOMPARE(qRound(image.dotsPerMeterX() * 0.0254), 144);
+    QCOMPARE(qRound(image.dotsPerMeterX() * 0.0254), kImageDpi);
     const QImage source = frame.image.copy(QRect(QPoint(101, 83) * kScale, image.size()));
     QVERIFY(changedPixels(source, image).isEmpty());
 }
@@ -2141,12 +2301,13 @@ void CaptureTest::rightClickLeavesScrolling()
     outsideMenusClosed = false;
     // 滚动时点击落在下面的程序上。在别的屏幕上点右键和截图无关。
     FakeOutsideClicks::press(Qt::RightButton, {kScreenSize.width() + 10, 200});
-    QVERIFY(scrollToolbar());
+    QVERIFY(scrollToolbar() && FakeOutsideClicks::reachedPage);
     if (stopped) {
         clickButton(scrollToolbar(), "长截图");
         QTest::mouseClick(m_overlay, Qt::RightButton, {}, {400, 300});
     } else {
         FakeOutsideClicks::press(Qt::RightButton, {400, 300});
+        QVERIFY(!FakeOutsideClicks::reachedPage);
         // 截图窗口出现时右键还按着，松开不能再算一次后退。
         QTest::mouseRelease(m_overlay, Qt::RightButton, {}, {400, 300});
     }
@@ -5367,7 +5528,8 @@ void CaptureTest::fontCanBeChosen()
     QTest::mouseClick(fontBox(), Qt::LeftButton);
     QVERIFY(fontList());
     const int all = fontList()->count();
-    QVERIFY(all > 50);
+    // 第一行是系统默认。私有字体是系统界面自己用的，不列出来。
+    QCOMPARE(all, 1 + std::ranges::count_if(QFontDatabase::families(), std::not_fn(&QFontDatabase::isPrivateFamily)));
     QCOMPARE(fontList()->currentRow(), 0);
     const QString family("Courier New");
     typeKeys("courier n");
@@ -5441,13 +5603,14 @@ void CaptureTest::fontSearchIsFuzzy_data()
 {
     QTest::addColumn<QString>("query");
     QTest::addColumn<QString>("best");
-    // 用的都是 macOS 自带的字体。
-    QTest::newRow("开头，不分大小写") << "HELV" << "Helvetica";
+    const qsizetype space = kTwoWordFont.indexOf(' ');
+    QTest::newRow("开头，不分大小写") << kLatinFont.first(4).toUpper() << kLatinFont;
     QTest::newRow("开头的排在前面") << "times" << "Times New Roman";
     QTest::newRow("单词的开头") << "roman" << "Times New Roman";
-    QTest::newRow("单词的中间") << "elvetica n" << "Helvetica Neue";
+    QTest::newRow("单词的中间") << kTwoWordFont.sliced(1, space + 1).toLower() << kTwoWordFont;
     QTest::newRow("漏掉空格") << "timesnewroman" << "Times New Roman";
-    QTest::newRow("只打几个字母") << "helneu" << "Helvetica Neue";
+    QTest::newRow("只打几个字母") << (kTwoWordFont.first(3) + kTwoWordFont.sliced(space + 1, 3)).toLower()
+                                  << kTwoWordFont;
     QTest::newRow("多打空格") << "cour  new" << "Courier New";
 }
 
@@ -5482,37 +5645,37 @@ void CaptureTest::fontsHaveChineseNames()
         }
         return false;
     };
-    QCOMPARE(rows("宋体-简").size(), 1);
-    QVERIFY(rows("Songti SC").isEmpty());
-    QVERIFY(hasTextOnRight("宋体-简"));
-    for (const QString name : {"Courier New", "Helvetica"}) {
+    QCOMPARE(rows(kSongName).size(), 1);
+    QVERIFY(rows(kSongFont).isEmpty());
+    QVERIFY(hasTextOnRight(kSongName));
+    for (const QString &name : {QString("Courier New"), kLatinFont}) {
         QCOMPARE(rows(name).size(), 1);
         QVERIFY(!hasTextOnRight(name));
     }
 
     // 中文名和英文名都能搜到同一行，中文用输入法输入。
-    typeKeys("songti");
-    QCOMPARE(fontList()->item(0)->text(), "宋体-简");
-    QCOMPARE(fontList()->item(1)->text(), "宋体-繁");
+    typeKeys(kSongFont.section(' ', 0, 0).toLower());
+    QCOMPARE(fontList()->item(0)->text(), kSongName);
+    QCOMPARE(fontList()->item(1)->text(), kOtherSongName);
     fontBox()->selectAll();
-    typeText("宋简");
+    typeText(kOtherSongName.first(1) + kOtherSongName.last(1));
     QCOMPARE(fontList()->count(), 1);
     fontBox()->selectAll();
     typeText("宋体");
     QCOMPARE(fontList()->count(), 2);
-    QCOMPARE(fontList()->currentItem()->text(), "宋体-简");
+    QCOMPARE(fontList()->currentItem()->text(), kSongName);
     QTest::keyClick(m_overlay->windowHandle(), Qt::Key_Return);
-    QCOMPARE(fontBox()->text(), "宋体-简");
+    QCOMPARE(fontBox()->text(), kSongName);
     const QImage songti = exported();
     QVERIFY(songti != standard && songti != blank);
 
     // 下次截图沿用，再点开时标出的是它。
     openWithSelection();
     clickAndType({200, 200}, "字体");
-    QCOMPARE(fontBox()->text(), "宋体-简");
+    QCOMPARE(fontBox()->text(), kSongName);
     QCOMPARE(changedArea(blank, exported()).size(), changedArea(blank, songti).size());
     QTest::mouseClick(fontBox(), Qt::LeftButton);
-    QCOMPARE(fontList()->currentItem()->text(), "宋体-简");
+    QCOMPARE(fontList()->currentItem()->text(), kSongName);
 }
 
 void CaptureTest::fontListClosesWithoutChange()
@@ -6226,6 +6389,8 @@ void CaptureTest::previewShowsPositionAndSize()
 
 void CaptureTest::elementUnderMouseIsPreviewed()
 {
+    // 一打开就会问鼠标下面的元素，那时已经在这里。
+    QCursor::setPos(kInPost);
     open({plainFrame()}, kWindows);
     hover(m_overlay, kInPost);
     // 程序回答之前先显示整个窗口。
@@ -6833,9 +6998,15 @@ void CaptureTest::coordinatesCanBeRelative()
         open({plainFrame({kScreenSize.width(), 0}), plainFrame()});
         hover(m_overlay, {30, 20});
     };
+    // Windows 上第二块屏幕左上角的位置就是像素，macOS 上要按缩放换算。
+#ifdef Q_OS_WIN
+    const QString global = "(860, 40)";
+#else
+    const QString global = "(1660, 40)";
+#endif
     openOnSecond();
     // 默认从主屏幕的左上角算起，按 P 后从鼠标所在屏幕的左上角算起。
-    QCOMPARE(magnifierText("coordinates"), "(1660, 40)");
+    QCOMPARE(magnifierText("coordinates"), global);
     QCOMPARE(magnifierText("originHint"), "P: 坐标改从当前屏幕算起");
     // 接收按键的可能是另一块屏幕的窗口。
     QTest::keyClick(secondOverlay(), Qt::Key_P);
@@ -6845,7 +7016,7 @@ void CaptureTest::coordinatesCanBeRelative()
     openOnSecond();
     QCOMPARE(magnifierText("coordinates"), "(60, 40)");
     QTest::keyClick(m_overlay, Qt::Key_P);
-    QCOMPARE(magnifierText("coordinates"), "(1660, 40)");
+    QCOMPARE(magnifierText("coordinates"), global);
 }
 
 void CaptureTest::magnifierCanBeTurnedOff()
@@ -7205,7 +7376,7 @@ void CaptureTest::longCaptureJoinsPage()
     QCOMPARE(difference(page.page.copy(expected), image), "");
     QCOMPARE(image.devicePixelRatio(), kScale);
     QCOMPARE(image.colorSpace(), QColorSpace(QColorSpace::DisplayP3));
-    QCOMPARE(qRound(image.dotsPerMeterY() * 0.0254), 144);
+    QCOMPARE(qRound(image.dotsPerMeterY() * 0.0254), kImageDpi);
 }
 
 // 网页上固定的导航栏、底栏和悬浮按钮只留一份，中间的内容不被它们盖住。
@@ -7360,6 +7531,21 @@ void CaptureTest::longCaptureEdgesCanBeDragged()
     const QImage image = stoppedLongCapture();
     QCOMPARE(image.size(), expected.size());
     QCOMPARE(difference(page.page.copy(expected), image), "");
+}
+
+// 两块屏幕的缩放不同时，鼠标拖到旁边的屏幕上，把手仍然和它一样高。
+void CaptureTest::longCaptureEdgesFollowMouseOffScreen()
+{
+    ScrollingPage page;
+    startLongCapture(page);
+    const SecondScreen second;
+    QWidget *handle = scrollWindow("scrollEnd");
+    const QPoint before = handle->pos();
+    const QPoint grab = SecondScreen::place(handle).center();
+    SecondScreen::moveMouse(handle, grab, QEvent::MouseButtonPress);
+    SecondScreen::moveMouse(handle, {SecondScreen::kLeft + 50, grab.y() + 60});
+    SecondScreen::moveMouse(handle, {SecondScreen::kLeft + 50, grab.y() + 60}, QEvent::MouseButtonRelease);
+    QCOMPARE(handle->pos(), before + QPoint(0, 60));
 }
 
 void CaptureTest::longCaptureEdgesStayInRange()
@@ -8057,6 +8243,8 @@ void CaptureTest::recordingAreaCanBeAdjusted()
     if (!edge)
         return;
 
+    // Windows 上鼠标会穿过全透明的地方。
+    QVERIFY(edge->grab().toImage().pixelColor(edge->rect().center()).alpha() > 0);
     hover(edge, edge->mapFromGlobal(origin + from));
     QCOMPARE(edge->cursor().shape(), cursor);
     const QWidget *bar = recordingBar()->window();
@@ -8096,6 +8284,20 @@ void CaptureTest::recordingAreaStaysOnScreen()
     clickButton(recordingBar(), "开始录制");
     QVERIFY(FakeRecording::current->options.area.width() > 0);
     QCOMPARE(FakeRecording::current->options.area.height(), kSelection.height());
+}
+
+// 两块屏幕的缩放不同时，鼠标拖到旁边的屏幕上，边仍然和它一样高。
+void CaptureTest::recordingAreaFollowsMouseOffScreen()
+{
+    openRecorder();
+    const SecondScreen second;
+    const QPoint corner = kSelection.topLeft() + QPoint(kSelection.width(), kSelection.height());
+    QWidget *edge = recordingEdge(corner);
+    SecondScreen::moveMouse(edge, corner, QEvent::MouseButtonPress);
+    SecondScreen::moveMouse(edge, {SecondScreen::kLeft + 50, 500});
+    SecondScreen::moveMouse(edge, {SecondScreen::kLeft + 50, 500}, QEvent::MouseButtonRelease);
+    clickButton(recordingBar(), "开始录制");
+    QCOMPARE(FakeRecording::current->options.area, QRectF(kSelection.topLeft(), QPointF(kScreenSize.width(), 500)));
 }
 
 void CaptureTest::keysAdjustRecordingArea()
@@ -8362,6 +8564,7 @@ void CaptureTest::clicksAreShownInRecording()
     // 两次点击各自显示，互不影响。
     const QList<QPoint> clicks{{150, 100}, {400, 200}};
     FakeOutsideClicks::press(button, kSelection.topLeft() + clicks[0]);
+    QVERIFY(FakeOutsideClicks::reachedPage);
     QList<QRect> changed;
     for (int time = 30; time <= 330; time += 30) {
         if (time == 180)
@@ -8741,7 +8944,7 @@ void CaptureTest::recordingIsSaved()
     const auto buttons = recordingBar()->findChildren<QToolButton *>();
     const auto *button =
         *std::ranges::find_if(buttons, [](const auto *item) { return item->defaultAction()->text() == "完成"; });
-    QVERIFY2(button->toolTip().contains(m_recordingDir), qPrintable(button->toolTip()));
+    QVERIFY2(button->toolTip().contains(QDir::toNativeSeparators(m_recordingDir)), qPrintable(button->toolTip()));
     FakeRecording::send(FakeRecording::blank(), 0);
     const QString recorded = FakeRecording::current->options.mp4Path;
     finishRecording();
@@ -8785,13 +8988,14 @@ void CaptureTest::recordingIsSavedElsewhereWhenFolderFails()
     };
     startRecording();
     FakeRecording::send(FakeRecording::blank(), 0);
-    QFile::setPermissions(locked.path(), QFile::ReadOwner | QFile::ExeOwner);
+    setWritable(locked.path(), false);
     answerDialogs({closeWarning, choose(locked.filePath("录屏.mp4")), closeWarning, choose(existing.fileName())});
     finishRecording();
-    QFile::setPermissions(locked.path(), QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+    setWritable(locked.path(), true);
     QCOMPARE(warnings.size(), 2);
-    QVERIFY2(warnings[0].startsWith("无法保存录屏") && warnings[0].contains(m_recordingDir), qPrintable(warnings[0]));
-    QVERIFY2(warnings[1].contains(locked.path()), qPrintable(warnings[1]));
+    QVERIFY2(warnings[0].startsWith("无法保存录屏") && warnings[0].contains(QDir::toNativeSeparators(m_recordingDir)),
+             qPrintable(warnings[0]));
+    QVERIFY2(warnings[1].contains(QDir::toNativeSeparators(locked.path())), qPrintable(warnings[1]));
     QVERIFY(existing.open(QFile::ReadOnly));
     QCOMPARE(existing.readAll(), "mp4");
 
@@ -8809,7 +9013,7 @@ void CaptureTest::recordingFolderCanBeChanged()
     // 没有选过时是系统的“影片”文件夹。
     QSettings().remove("recording/directory");
     openSettingsPage("录屏");
-    QCOMPARE(shownFolder(), QStandardPaths::writableLocation(QStandardPaths::MoviesLocation));
+    QCOMPARE(shownFolder(), QDir::toNativeSeparators(QStandardPaths::writableLocation(QStandardPaths::MoviesLocation)));
 
     const auto change = [this](const std::function<void(QFileDialog *)> &answer) {
         answerDialogs({[&](QDialog *dialog) { answer(qobject_cast<QFileDialog *>(dialog)); }});
@@ -8823,12 +9027,12 @@ void CaptureTest::recordingFolderCanBeChanged()
         dialog->setDirectory(directory.path());
         QMetaObject::invokeMethod(dialog, "accept");
     });
-    QCOMPARE(shownFolder(), directory.path());
+    QCOMPARE(shownFolder(), QDir::toNativeSeparators(directory.path()));
     // 名字再长也不会把按钮挤出去，看得到开头和结尾。
     const auto *label = m_settings->findChild<QLabel *>("recordingDirectory");
     QVERIFY(label->fontMetrics().horizontalAdvance(label->text()) <= label->width());
     openSettingsPage("录屏");
-    QCOMPARE(shownFolder(), directory.path());
+    QCOMPARE(shownFolder(), QDir::toNativeSeparators(directory.path()));
 
     startRecording();
     FakeRecording::send(FakeRecording::blank(), 0);
@@ -8877,7 +9081,7 @@ void CaptureTest::interruptedRecordingIsKept()
     // 说明为什么停了，录好的部分存在哪里。
     QCOMPARE(savedRecordings().size(), 1);
     QVERIFY2(detail.startsWith("录制中断") && detail.contains("用户停止了录制")
-                 && detail.contains(QDir(m_recordingDir).filePath(savedRecordings().first())),
+                 && detail.contains(QDir::toNativeSeparators(QDir(m_recordingDir).filePath(savedRecordings().first()))),
              qPrintable(detail));
 }
 
@@ -8900,9 +9104,9 @@ void CaptureTest::failedRecordingIsReported()
     const QString directory = QDir::temp().filePath("Stasis");
     QDir().mkpath(directory);
     if (format != "MP4")
-        QFile::setPermissions(directory, QFile::ReadOwner | QFile::ExeOwner);
+        setWritable(directory, false);
     startRecording({format});
-    QFile::setPermissions(directory, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+    setWritable(directory, true);
     FakeRecording::send(FakeRecording::blank(), 0);
     QSignalSpy finished(m_session.get(), &CaptureSession::finished);
     if (format == "MP4")
@@ -9065,6 +9269,7 @@ void CaptureTest::longCaptureCanBePinned()
         clickButton(scrollToolbar(), "固定在屏幕");
     } else if (way == 1) {
         FakeOutsideClicks::press(Qt::MiddleButton, {300, 200});
+        QVERIFY(!FakeOutsideClicks::reachedPage);
     } else {
         clickButton(scrollToolbar(), "长截图");
         QVERIFY(!FakeOutsideClicks::current);
@@ -9120,6 +9325,74 @@ void CaptureTest::pinCanBeResized()
     QCOMPARE(difference(shownPin(pin), image), "");
 }
 
+void CaptureTest::pinIsSharpAtFractionalScale_data()
+{
+    QTest::addColumn<qreal>("scale");
+    for (const int percent : {125, 150, 175})
+        QTest::addRow("%d%%", percent) << percent / 100.0;
+}
+
+// 显示比例带小数时，窗口的大小取整后可能比图片多或少一个像素。图片仍然一个像素对一个像素地显示，不会发虚。
+void CaptureTest::pinIsSharpAtFractionalScale()
+{
+    QFETCH(qreal, scale);
+    platform::ScreenFrame frame = gradientFrame();
+    frame.image = frame.image.copy({QPoint(), (QSizeF(kScreenSize) * scale).toSize()});
+    frame.image.setDevicePixelRatio(scale);
+    PinnedImage *pin = pinSelection(frame, QRect(101, 83, 233, 177));
+    const QImage image = copiedPin(pin);
+
+    QImage shown((QSizeF(pin->size()) * scale).toSize(), QImage::Format_ARGB32_Premultiplied);
+    shown.setDevicePixelRatio(scale);
+    pin->render(&shown);
+    const QRect common = shown.rect() & image.rect();
+    QCOMPARE(difference(shown.copy(common), image.copy(common)), "");
+}
+
+void CaptureTest::pinFollowsWindowMovedBySystem_data()
+{
+    QTest::addColumn<bool>("annotating");
+    QTest::newRow("平时") << false;
+    QTest::newRow("标注时") << true;
+}
+
+// 改显示缩放或拔掉显示器时，系统会移动贴图的窗口，改变它的大小。
+void CaptureTest::pinFollowsWindowMovedBySystem()
+{
+    QFETCH(bool, annotating);
+    const QRect before(300, 200, 200, 100);
+    PinnedImage *pin = pinSelection(gradientFrame(), before);
+    const QImage image = copiedPin(pin);
+    if (annotating)
+        annotatePin(pin);
+    const QRect window = pin->geometry();
+    const QPoint moved(10, 50);
+    pin->windowHandle()->setGeometry({moved, window.size() * 2});
+    // 图片跟着窗口放大，仍然全部看得见。
+    const QRect place(moved + (before.topLeft() - window.topLeft()) * 2, before.size() * 2);
+    const QImage larger = image.scaled(place.size() * kScale, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+    const auto shown = [&] {
+        return shownPin(pin).copy({(place.topLeft() - pin->pos()) * kScale, place.size() * kScale});
+    };
+    QTRY_COMPARE_WITH_TIMEOUT(difference(shown(), larger), "", 500);
+    if (annotating) {
+        // 工具栏重新放好，标注画在鼠标的位置。
+        QVERIFY(toolbar()->isVisible());
+        QVERIFY(pin->rect().contains(toolbar()->geometry()));
+        clickButton(toolbar(), "矩形");
+        const QPoint start = place.topLeft() - pin->pos();
+        drag(pin, start + QPoint(100, 50), start + QPoint(300, 150));
+        QRect drawn;
+        for (const QPoint &pixel : changedPixels(image, copiedPin(pin)))
+            drawn |= QRect(pixel, QSize(1, 1));
+        QCOMPARE(drawn, QRect(100, 50, 200, 100));
+        return;
+    }
+    QCOMPARE(pin->geometry(), place);
+    dragPin(pin, {200, 100}, {30, 20});
+    QCOMPARE(pin->geometry(), place.translated(30, 20));
+}
+
 void CaptureTest::pinSizeIsLimited()
 {
     PinnedImage *pin = pinSelection(plainFrame(), QRect(300, 200, 200, 100));
@@ -9156,6 +9429,70 @@ void CaptureTest::pinCanBeMoved()
     QTest::mouseEvent(QTest::MouseMove, pin, Qt::MiddleButton, {}, {280, 180});
     QTest::mouseRelease(pin, Qt::MiddleButton, {}, {280, 180});
     QCOMPARE(pin->geometry(), kSelection.translated(-200, 90));
+}
+
+void CaptureTest::pinFollowsMouseAcrossScreens_data()
+{
+    QTest::addColumn<bool>("toSecond");
+    QTest::addColumn<int>("grab");
+    // grab 是抓在宽度的百分之几。靠边时，鼠标和贴图的中心在不同的时候越过边界。
+    for (const int grab : {10, 50, 90}) {
+        QTest::addRow("往 200%% 的屏幕拖，抓在 %d%%", grab) << true << grab;
+        QTest::addRow("往 100%% 的屏幕拖，抓在 %d%%", grab) << false << grab;
+    }
+}
+
+// 两块屏幕的缩放不同时，贴图换到另一块屏幕会变大或变小，但是一直在鼠标下面。
+void CaptureTest::pinFollowsMouseAcrossScreens()
+{
+    QFETCH(bool, toSecond);
+    QFETCH(int, grab);
+    const SecondScreen second;
+    const QRect selection(200, 100, 300, 150);
+    PinnedImage *pin = pinSelection(plainFrame(toSecond ? QPoint() : QPoint(SecondScreen::kLeft, 0)), selection);
+    QCOMPARE(SecondScreen::place(pin).size(), selection.size() * (toSecond ? 1 : 2));
+    // 鼠标在贴图里的位置，单位是贴图宽和高的百分之一。
+    const auto grabbed = [&](const QPoint &mouse) {
+        const QRect place = SecondScreen::place(pin);
+        return QPoint(qRound(100.0 * (mouse.x() - place.x()) / place.width()),
+                      qRound(100.0 * (mouse.y() - place.y()) / place.height()));
+    };
+    const QRect before = SecondScreen::place(pin);
+    const QPoint from = before.topLeft() + QPoint(before.width() * grab / 100, before.height() * 40 / 100);
+    const QPoint to(toSecond ? 1600 : 300, 260);
+    SecondScreen::moveMouse(pin, from, QEvent::MouseButtonPress);
+    int switches = 0;
+    constexpr int kSteps = 200;
+    for (int step = 1; step <= kSteps; ++step) {
+        const QScreen *screen = pin->screen();
+        const QPoint mouse = from + (to - from) * step / kSteps;
+        // 真正的鼠标每秒移动几百次，换屏幕后马上会有下一次移动。
+        for (int i = 0; i < 2; ++i)
+            SecondScreen::moveMouse(pin, mouse);
+        switches += pin->screen() != screen;
+        QVERIFY2(QRect(0, 0, 101, 101).contains(grabbed(mouse)), qPrintable(QString::number(step)));
+        QVERIFY(std::abs(grabbed(mouse).y() - 40) <= 1);
+        // 抓在右边时，有一段路贴图放在哪块屏幕上，中心都会落到另一块，要等鼠标再走远一点才换过去。
+        if (grab <= 50)
+            QVERIFY(std::abs(grabbed(mouse).x() - grab) <= 1);
+    }
+    SecondScreen::moveMouse(pin, to, QEvent::MouseButtonRelease);
+    // 只换一次，不来回跳。
+    QCOMPARE(switches, 1);
+    QCOMPARE(SecondScreen::place(pin).size(), selection.size() * (toSecond ? 2 : 1));
+    QVERIFY(std::abs(grabbed(to).x() - grab) <= 1);
+}
+
+// 贴图还在原来的屏幕，拖着的边已经到了另一块缩放不同的屏幕上。
+void CaptureTest::pinEdgeFollowsMouseAcrossScreens()
+{
+    const SecondScreen second;
+    PinnedImage *pin = pinSelection(plainFrame(), QRect(400, 100, 300, 150));
+    const QPoint mouse(SecondScreen::kLeft + 100, 180);
+    SecondScreen::moveMouse(pin, {699, 180}, QEvent::MouseButtonPress);
+    SecondScreen::moveMouse(pin, mouse);
+    SecondScreen::moveMouse(pin, mouse, QEvent::MouseButtonRelease);
+    QCOMPARE(SecondScreen::place(pin).right(), mouse.x());
 }
 
 void CaptureTest::wheelChangesPinOpacity()
@@ -9852,7 +10189,7 @@ platform::ScreenFrame textFrame(const QList<std::pair<QPoint, QString>> &lines, 
 {
     platform::ScreenFrame frame = plainFrame();
     QPainter painter(&frame.image);
-    QFont font("PingFang SC");
+    QFont font(kInterfaceFont);
     font.setPixelSize(pixelSize);
     painter.setFont(font);
     for (const auto &[pos, text] : lines)
@@ -9863,7 +10200,7 @@ platform::ScreenFrame textFrame(const QList<std::pair<QPoint, QString>> &lines, 
 // textFrame() 里从 pos 开始写的文字，prefix 后面的 text 在屏幕上的范围。
 QRect textArea(const QPoint &pos, const QString &prefix, const QString &text)
 {
-    QFont font("PingFang SC");
+    QFont font(kInterfaceFont);
     font.setPixelSize(14);
     const QFontMetrics metrics(font);
     const int left = metrics.horizontalAdvance(prefix);
@@ -10043,6 +10380,55 @@ void CaptureTest::smartMosaicLeavesOtherTextAlone()
 }
 
 // 盖住的地方和自己画的矩形一样，可以选中、调整和删除。
+#ifdef Q_OS_WIN
+// 系统没有识别电话和地址的接口，规则是自己写的。
+void CaptureTest::smartMosaicCoversContacts_data()
+{
+    QTest::addColumn<QList<SecretLine>>("lines");
+    QTest::newRow("电话") << QList<SecretLine>{
+        {"公司总机 ", "010-12345678转8001", " 周一到周五"}, {"西湖分店 ", "(0571) 8888 8888", " 全年都有人接听"},
+        {"传真号：", "02161234567", "，发送之前先联系"},    {"客服 ", "400-820-8820", " 不收长途费用"},
+        {"台北店 ", "02-2345-6789", " 需要提前预约"},       {"美国分部 ", "+1 (415) 555-2671", " 时差十六小时"},
+        {"纽约 ", "212-555-0187", " 接听的人只说英文"},     {"联系电话：", "61234567", " 没有写明区号"},
+    };
+    QTest::newRow("地址") << QList<SecretLine>{
+        {"我们公司在", "杭州市西湖区文三路478号华星时代广场A座1203", "，欢迎来参观"},
+        {"现在我住", "幸福小区3号楼2单元401", "，来之前先联系"},
+        {"寄到 ", "北京市海淀区中关村大街27号院3号楼", " 前台会代收"},
+        {"老家在", "湖南省长沙县星沙街道开元东路", "，好多年没回去"},
+        {"分店开在", "台北市信义区信义路五段7号", "，附近有一家书店"},
+        {"办公室 ", "350 Fifth Avenue, New York, NY 10118", " 进门要先登记"},
+    };
+}
+
+void CaptureTest::smartMosaicCoversContacts()
+{
+    QFETCH(const QList<SecretLine>, lines);
+    openWithSelection(secretFrame(lines));
+    const QImage blank = exported();
+    QVERIFY(openTool(toolSpec(Tool::Mosaic)));
+    variantButtons()[1]->click();
+    runSmartMosaic();
+    verifyOnlySecretsCovered(lines, blank, exported());
+}
+
+void CaptureTest::smartMosaicLeavesTextLikeContactsAlone()
+{
+    openWithSelection(textFrame({
+        {{120, 110}, "上海市今天天气很好，全省各市县的道路畅通"},
+        {{120, 140}, "地铁10号线国贸站，从安全通道3号门出去"},
+        {{120, 170}, "按照市政府100号文件办理，请到3号窗口"},
+        {{120, 200}, "端口 8080-9090，价格 3000-4000 元"},
+        {{120, 230}, "流水号 6222 0212 3456 7890 已经入账"},
+        {{120, 260}, "型号 0001-23456789，会议号 412 345 678"},
+        {{120, 290}, "10 Best Way to learn C++, 3 Google Drive files"},
+    }));
+    const QImage blank = exported();
+    runSmartMosaic();
+    QCOMPARE(difference(exported(), blank), "");
+}
+#endif
+
 void CaptureTest::smartMosaicCanBeCorrected()
 {
     const QString phone = "13812345678";
@@ -10211,7 +10597,7 @@ void CaptureTest::smartMosaicCoversWholeLongCapture()
     ScrollingPage page({1360, 6000});
     page.page.fill(Qt::white);
     QPainter painter(&page.page);
-    QFont font("PingFang SC");
+    QFont font(kInterfaceFont);
     font.setPixelSize(28);
     painter.setFont(font);
     // 滚动时靠这些文字对上相邻的两帧。
@@ -10916,7 +11302,7 @@ void CaptureTest::toolTipsExplainButtons()
     QVERIFY(isBelow(longCapture));
     const QToolButton *leave = buttonIn(toolbar(), "退出截图");
     pointAt(leave);
-    QTRY_COMPARE_WITH_TIMEOUT(toolTipTexts(), QStringList({"退出截图", "⎋"}), 300);
+    QTRY_COMPARE_WITH_TIMEOUT(toolTipTexts(), QStringList({"退出截图", nativeKeys("⎋")}), 300);
     QVERIFY(isBelow(leave));
 
     // 移到没有提示的地方就收起。
@@ -10997,7 +11383,7 @@ void CaptureTest::toolTipsShowWholeText()
     QVERIFY(toolTip()->width() <= 320);
 
     // 名字中间没有可以换行的地方，也不当作网页的标签。
-    const QString folder = "/录屏/<b>" + QString("a").repeated(60);
+    const QString folder = QDir::toNativeSeparators("/录屏/<b>") + QString("a").repeated(60);
     QSettings().setValue("recording/directory", folder);
     openSettingsPage("录屏");
     pointAt(m_settings->findChild<QLabel *>("recordingDirectory"));
@@ -11059,7 +11445,7 @@ void CaptureTest::textAtEdgesCanBeCopied()
     QFETCH(QColor, color);
     platform::ScreenFrame frame = plainFrame();
     frame.image.fill(background);
-    QFont font("PingFang SC");
+    QFont font(kInterfaceFont);
     font.setPixelSize(14);
     const QPoint baseline(300, 200);
     QPainter painter(&frame.image);
@@ -11088,7 +11474,7 @@ void CaptureTest::longCaptureTextCanBeCopied()
     ScrollingPage page({1360, 4000});
     page.page.fill(Qt::white);
     QPainter painter(&page.page);
-    QFont font("PingFang SC");
+    QFont font(kInterfaceFont);
     font.setPixelSize(28);
     painter.setFont(font);
     QStringList expected;
@@ -11170,7 +11556,7 @@ void CaptureTest::saveCanBeCanceledOrFail()
 
     openWithSelection();
     QSignalSpy failed(m_session.get(), &CaptureSession::finished);
-    QFile::setPermissions(directory.path(), QFile::ReadOwner | QFile::ExeOwner);
+    setWritable(directory.path(), false);
     QString warning;
     saveWith([&](QFileDialog *dialog) {
         dialog->selectFile(directory.filePath("截图.png"));
@@ -11182,7 +11568,7 @@ void CaptureTest::saveCanBeCanceledOrFail()
         });
         QMetaObject::invokeMethod(dialog, "accept");
     });
-    QFile::setPermissions(directory.path(), QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+    setWritable(directory.path(), true);
     QCOMPARE(warning, "无法保存截图");
     QCOMPARE(failed.count(), 1);
 }
@@ -11200,7 +11586,35 @@ QString fileName(const QFileDialog *dialog)
     return dialog->findChild<QLineEdit *>("fileNameEdit")->text();
 }
 
+// Windows 自带的组件写不了 AVIF，不能让用户选到。
+QStringList writableFormats()
+{
+#ifdef Q_OS_WIN
+    return {"PNG", "WebP", "JPG"};
+#else
+    return {"PNG", "WebP", "JPG", "AVIF"};
+#endif
+}
+
 } // namespace
+
+void CaptureTest::onlyWritableFormatsAreOffered()
+{
+    openWithSelection();
+    QStringList offered;
+    saveWith([&](QFileDialog *dialog) {
+        for (const QString &filter : dialog->nameFilters())
+            offered.append(filter.section(' ', 0, 0));
+        dialog->reject();
+    });
+    QCOMPARE(offered, writableFormats());
+    openSettingsPage("截图");
+    QStringList choices;
+    for (const auto *button : m_settings->findChildren<QRadioButton *>())
+        choices.append(button->text());
+    for (const QString &format : {"PNG", "WebP", "JPG", "AVIF"})
+        QCOMPARE(choices.contains(format), writableFormats().contains(format));
+}
 
 void CaptureTest::imageCanBeSavedInEachFormat_data()
 {
@@ -11211,7 +11625,8 @@ void CaptureTest::imageCanBeSavedInEachFormat_data()
     QTest::newRow("PNG") << "png" << QByteArray("png") << 0;
     QTest::newRow("WebP") << "webp" << QByteArray("webp") << 0;
     QTest::newRow("JPG") << "jpg" << QByteArray("jpeg") << 40;
-    QTest::newRow("AVIF") << "avif" << QByteArray() << 0;
+    if (writableFormats().contains("AVIF"))
+        QTest::newRow("AVIF") << "avif" << QByteArray() << 0;
 }
 
 void CaptureTest::imageCanBeSavedInEachFormat()
@@ -11330,7 +11745,7 @@ void CaptureTest::longImageIsNotSavedAsWebP()
     });
     QCOMPARE(QImage(path).size(), QSize(1000, 16400));
     QVERIFY2(chosen.startsWith("PNG"), qPrintable(chosen));
-    QCOMPARE(types.size(), 3);
+    QCOMPARE(types.size(), writableFormats().size() - 1);
     QVERIFY(types.filter("WebP").isEmpty());
 }
 
@@ -12212,12 +12627,12 @@ void CaptureTest::shortcutCanBeChanged()
     for (const ToolSpec &spec : toolSpecs())
         QCOMPARE(shownShortcut(spec.name), spec.defaultShortcut.toString(QKeySequence::NativeText));
     QCOMPARE(shownShortcut("长截图"), "L");
-    QCOMPARE(shownShortcut("保存"), "⌘ S");
+    QCOMPARE(shownShortcut("保存"), nativeKeys("⌘ S"));
 
     changeShortcut("箭头", Qt::Key_J);
     QCOMPARE(shownShortcut("箭头"), "J");
     changeShortcut("长截图", Qt::Key_L, Qt::ControlModifier | Qt::ShiftModifier);
-    QCOMPARE(shownShortcut("长截图"), "⇧ ⌘ L");
+    QCOMPARE(shownShortcut("长截图"), nativeKeys("⇧ ⌘ L"));
     changeShortcut("复制", Qt::Key_Y);
     QCOMPARE(shortcutProblem("复制"), "");
 
@@ -12252,9 +12667,10 @@ void CaptureTest::unusableShortcutsAreExplained_data()
     QTest::addColumn<Qt::KeyboardModifiers>("modifiers");
     QTest::addColumn<QString>("problem");
     const auto add = [](const char *row, const char *name, Qt::Key key, Qt::KeyboardModifiers modifiers,
-                        const char *problem) { QTest::newRow(row) << name << key << modifiers << problem; };
+                        const char *problem) { QTest::newRow(row) << name << key << modifiers << nativeKeys(problem); };
+    const Qt::KeyboardModifiers global = captureCommand().defaultShortcut[0].keyboardModifiers();
     add("别的功能", "箭头", Qt::Key_L, {}, "L 已用于“长截图”，请换一个");
-    add("开始截图", "箭头", Qt::Key_A, Qt::MetaModifier | Qt::AltModifier, "⌃ ⌥ A 已用于“截图”，请换一个");
+    add("开始截图", "箭头", Qt::Key_A, global, "⌃ ⌥ A 已用于“截图”，请换一个");
     add("移动鼠标", "箭头", Qt::Key_W, {}, "W 已用于“移动鼠标”，请换一个");
     add("移动鼠标，方向键", "箭头", Qt::Key_Up, Qt::KeypadModifier, "↑ 已用于“移动鼠标”，请换一个");
     add("移动鼠标，按住 Shift", "箭头", Qt::Key_D, Qt::ShiftModifier, "⇧ D 已用于“移动鼠标”，请换一个");
@@ -12269,8 +12685,7 @@ void CaptureTest::unusableShortcutsAreExplained_data()
     add("截图只有字母", "截图", Qt::Key_X, {}, "要加上 ⌘、⌃ 或 ⌥，否则会影响打字");
     add("截图只加 Shift", "截图", Qt::Key_X, Qt::ShiftModifier, "要加上 ⌘、⌃ 或 ⌥，否则会影响打字");
     add("固定上次复制的截图只有字母", "固定上次复制的截图", Qt::Key_X, {}, "要加上 ⌘、⌃ 或 ⌥，否则会影响打字");
-    add("两个全局快捷键相同", "固定上次复制的截图", Qt::Key_A, Qt::MetaModifier | Qt::AltModifier,
-        "⌃ ⌥ A 已用于“截图”，请换一个");
+    add("两个全局快捷键相同", "固定上次复制的截图", Qt::Key_A, global, "⌃ ⌥ A 已用于“截图”，请换一个");
     add("截图被占用", "截图", Qt::Key_X, Qt::ControlModifier, "⌘ X 不能用，可能被其他程序占用了，请换一个");
 }
 
@@ -12289,8 +12704,8 @@ void CaptureTest::unusableShortcutsAreExplained()
     QCOMPARE(shownShortcut(name), "按下新的快捷键");
     QTest::keyClick(m_settings->windowHandle(), Qt::Key_J, Qt::ControlModifier);
     QCOMPARE(shortcutProblem(name), "");
-    QCOMPARE(shownShortcut(name), "⌘ J");
-    QVERIFY(before != "⌘ J");
+    QCOMPARE(shownShortcut(name), nativeKeys("⌘ J"));
+    QVERIFY(before != nativeKeys("⌘ J"));
 }
 
 void CaptureTest::shortcutCanBeCleared()
@@ -12349,7 +12764,7 @@ void CaptureTest::changingShortcutCanBeCanceled()
     startChanging("保存");
     QCOMPARE(shownShortcut("长截图"), "L");
     QTest::keyClick(m_settings->windowHandle(), Qt::Key_Escape);
-    QCOMPARE(shownShortcut("保存"), "⌘ S");
+    QCOMPARE(shownShortcut("保存"), nativeKeys("⌘ S"));
 
     // 只按住修饰键时继续等。
     startChanging("长截图");
@@ -12362,7 +12777,7 @@ void CaptureTest::changingShortcutCanBeCanceled()
     QCOMPARE(shownShortcut("长截图"), "按下新的快捷键");
     QTest::keyClick(m_settings->windowHandle(), Qt::Key_W, Qt::ControlModifier);
     QVERIFY(m_settings->isVisible());
-    QCOMPARE(shownShortcut("长截图"), "⌘ W");
+    QCOMPARE(shownShortcut("长截图"), nativeKeys("⌘ W"));
     startChanging("长截图");
     QTest::keyClick(m_settings->windowHandle(), Qt::Key_L);
     // 按原来的键等于没有改。
@@ -12378,16 +12793,19 @@ void CaptureTest::changingShortcutCanBeCanceled()
 void CaptureTest::captureShortcutCanBeChanged()
 {
     openSettings();
-    QCOMPARE(shownShortcut("截图"), "⌃ ⌥ A");
-    QCOMPARE(shownShortcut("固定上次复制的截图"), "⌃ ⌥ V");
+    QCOMPARE(shownShortcut("截图"), nativeKeys("⌃ ⌥ A"));
+    QCOMPARE(shownShortcut("固定上次复制的截图"), nativeKeys("⌃ ⌥ V"));
     startChanging("截图");
     // 等用户按键时全部停用，否则按下现在的快捷键会开始截图，也录不到。
     QCOMPARE(registeredShortcut(captureCommand()), QKeySequence());
     QCOMPARE(registeredShortcut(pinCopiedCommand()), QKeySequence());
     QTest::keyClick(m_settings->windowHandle(), Qt::Key_4, Qt::ControlModifier | Qt::AltModifier);
-    QCOMPARE(shownShortcut("截图"), "⌥ ⌘ 4");
+    QCOMPARE(shownShortcut("截图"), nativeKeys("⌥ ⌘ 4"));
     QCOMPARE(registeredShortcut(captureCommand()), QKeySequence(Qt::ControlModifier | Qt::AltModifier | Qt::Key_4));
     QCOMPARE(registeredShortcut(pinCopiedCommand()), pinCopiedCommand().defaultShortcut);
+    // Qt 把 Windows 徽标键叫作 Meta，用户看到的是 Win。
+    changeShortcut("截图", Qt::Key_A, Qt::MetaModifier | Qt::ControlModifier);
+    QCOMPARE(shownShortcut("截图"), nativeKeys("⌃ ⌘ A"));
     // F1 这样的键不会打出文字，可以单独用。
     changeShortcut("截图", Qt::Key_F1);
     QCOMPARE(shownShortcut("截图"), "F1");
@@ -12405,7 +12823,7 @@ void CaptureTest::shiftedDigitIsShownAsDigit()
     openSettings();
     // 按住 Shift 再按 1，系统报告的是“!”。
     changeShortcut("箭头", Qt::Key_Exclam, Qt::ShiftModifier);
-    QCOMPARE(shownShortcut("箭头"), "⇧ 1");
+    QCOMPARE(shownShortcut("箭头"), nativeKeys("⇧ 1"));
 }
 
 void CaptureTest::restoreDefaultShortcuts(const QString &choice)
@@ -12438,7 +12856,7 @@ void CaptureTest::defaultShortcutsCanBeRestored()
     QCOMPARE(shownShortcut("箭头"), "J");
     restoreDefaultShortcuts("恢复默认");
     QCOMPARE(shownShortcut("箭头"), "1");
-    QCOMPARE(shownShortcut("截图"), "⌃ ⌥ A");
+    QCOMPARE(shownShortcut("截图"), nativeKeys("⌃ ⌥ A"));
     QCOMPARE(registeredShortcut(captureCommand()), captureCommand().defaultShortcut);
     QVERIFY(!button->isEnabled());
 }
@@ -12469,8 +12887,8 @@ void CaptureTest::takenDefaultGlobalShortcutIsReported()
     restoreDefaultShortcuts("恢复默认");
     QCOMPARE(shownShortcut("箭头"), "1");
     // 刚才在“标注”里，切回来才看得到原因。
-    QCOMPARE(shownShortcut("截图"), "⌃ ⌥ A");
-    QCOMPARE(shortcutProblem("截图"), "⌃ ⌥ A 不能用，可能被其他程序占用了，请换一个");
+    QCOMPARE(shownShortcut("截图"), nativeKeys("⌃ ⌥ A"));
+    QCOMPARE(shortcutProblem("截图"), nativeKeys("⌃ ⌥ A 不能用，可能被其他程序占用了，请换一个"));
     QCOMPARE(shortcutProblem("固定上次复制的截图"), "");
     QCOMPARE(registeredShortcut(captureCommand()), QKeySequence());
     changeShortcut("截图", Qt::Key_F1);
@@ -12644,6 +13062,24 @@ void CaptureTest::ownRulesCanBeDeleted()
     openMosaicSettings();
     QVERIFY(isEmpty());
 }
+
+#ifdef Q_OS_WIN
+// 规则里的英文用 Consolas，中文和界面上的其他文字用同一种字体。
+void CaptureTest::ownRulesAreEasyToRead()
+{
+    const auto familyOf = [](const QString &text, const QFont &font) {
+        QTextLayout layout(text, font);
+        layout.beginLayout();
+        layout.createLine();
+        layout.endLayout();
+        return layout.glyphRuns().first().rawFont().familyName();
+    };
+    openMosaicSettings();
+    const QFont font = ruleFields().first()->font();
+    QCOMPARE(familyOf("EMP", font), "Consolas");
+    QCOMPARE(familyOf("工号", font), familyOf("工号", QApplication::font()));
+}
+#endif
 
 void CaptureTest::wrongRuleIsExplained_data()
 {
@@ -12885,6 +13321,44 @@ void CaptureTest::openingAtLoginMayFail()
     loginItemError = "签名无效";
     QVERIFY(clickAndAnswer("好").contains("签名无效"));
     QVERIFY(!button->isChecked());
+}
+
+// 界面上不出现只有另一个系统才有的键和说法。
+void CaptureTest::wordingSuitsTheSystem()
+{
+#ifdef Q_OS_WIN
+    const QRegularExpression foreign("[⌘⌃⌥⇧]|菜单栏|程序坞|访达|登录项");
+#else
+    const QRegularExpression foreign("Ctrl|Alt|Shift|任务栏");
+#endif
+    const auto check = [&] {
+        for (const QWidget *widget : QApplication::allWidgets()) {
+            QStringList texts{widget->toolTip()};
+            if (const auto *label = qobject_cast<const QLabel *>(widget))
+                texts.append(label->text());
+            if (const auto *button = qobject_cast<const QAbstractButton *>(widget))
+                texts.append(button->text());
+            for (const QString &text : std::as_const(texts))
+                QVERIFY2(!text.contains(foreign), qPrintable(text));
+        }
+    };
+    open({plainFrame()});
+    hover(m_overlay, {30, 20});
+    QVERIFY(magnifierText("originHint").startsWith("P"));
+    check();
+    openRecorder();
+    check();
+    openSettings();
+    check();
+
+    // 自动启动被系统关掉时，提示里说的位置也要对得上。
+    loginItemDenied = true;
+    QCheckBox *button = openLoginOption();
+    answerDialogs({[&](QDialog *dialog) {
+        check();
+        clickPushButton(dialog, "取消");
+    }});
+    QTest::mouseClick(button, Qt::LeftButton, {}, QPoint(10, button->height() / 2));
 }
 
 void CaptureTest::settingsAreReadable_data()
@@ -13256,6 +13730,15 @@ QStringList testArguments()
 int main(int argc, char **argv)
 {
     qputenv("QT_QPA_PLATFORM", "offscreen");
+#ifdef Q_OS_WIN
+    // 没有窗口的程序会被 Windows 11 当成后台程序降速，这里要求按正常速度运行。
+    PROCESS_POWER_THROTTLING_STATE throttling{
+        .Version = PROCESS_POWER_THROTTLING_CURRENT_VERSION,
+        .ControlMask = PROCESS_POWER_THROTTLING_EXECUTION_SPEED | PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION,
+        .StateMask = 0,
+    };
+    SetProcessInformation(GetCurrentProcess(), ProcessPowerThrottling, &throttling, sizeof(throttling));
+#endif
     QApplication app(argc, argv);
     const FakeAppearance appearance;
     QCoreApplication::setOrganizationName("StasisE2E");

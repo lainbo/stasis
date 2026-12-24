@@ -1,5 +1,6 @@
 #include "platform/ScreenRecording.h"
 
+#include "platform/SoundMixer.h"
 #include "platform/macos/ScreenContent.h"
 
 #include <QByteArray>
@@ -13,7 +14,6 @@
 #import <AVFoundation/AVFoundation.h>
 #import <VideoToolbox/VideoToolbox.h>
 
-#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <utility>
@@ -25,7 +25,7 @@ namespace {
 constexpr double kVideoQuality = 0.6;
 // 画面不变时关键帧占大部分体积，间隔越长文件越小，拖动进度条时也仍然够快。
 constexpr int kKeyFrameSeconds = 10;
-constexpr int kSampleRate = 48000;
+constexpr int kSampleRate = stasis::platform::SoundMixer::kSampleRate;
 constexpr int kAacBitRate = 128000;
 // Opus 用一半的码率就有差不多的音质。
 constexpr int kOpusBitRate = 64000;
@@ -33,8 +33,6 @@ constexpr int kOpusBitRate = 64000;
 constexpr AVAudioFrameCount kOpusPacketFrames = 960;
 // 声音送来得比画面晚，等这么久再混合，单位是秒。
 constexpr double kSoundDelay = 0.5;
-// 声音的位置和它的时间差这么多秒时，重新对齐。
-constexpr double kMaxSoundDrift = 0.05;
 
 QString tr(const char *text)
 {
@@ -56,8 +54,7 @@ AVAudioFormat *mixFormat()
 struct SoundSource {
     // 把声音统一成 mixFormat()。
     AVAudioConverter *converter = nil;
-    // 收到的声音到哪里为止，从第一帧画面算起，单位是样本。
-    qint64 end = 0;
+    stasis::platform::SoundMixer::Source mixed;
 };
 
 // 把 input 交给 converter，返回得到的声音，还不够时返回 nil。input 用完以后设成 nil。
@@ -120,10 +117,7 @@ qint64 toMilliseconds(CMTime time)
 
     SoundSource _systemAudio;
     SoundSource _microphone;
-    // 已经混合、还没有写进文件的声音，左右声道交错。
-    std::vector<float> _mix;
-    // _mix 从哪里开始，从第一帧画面算起，单位是样本。
-    qint64 _mixStart;
+    stasis::platform::SoundMixer _mixer;
     // 不写 MP4 时，把声音编码成 Opus。
     AVAudioConverter *_opus;
     qint64 _packetCount;
@@ -324,27 +318,14 @@ qint64 toMilliseconds(CMTime time)
     CVPixelBufferRelease(frame);
 }
 
-// 按时间混进 _mix。
 - (void)addSound:(CMSampleBufferRef)sample isMicrophone:(BOOL)isMicrophone
 {
     if (_isStopped || !CMTIME_IS_VALID(_start))
         return;
     SoundSource &source = isMicrophone ? _microphone : _systemAudio;
     AVAudioPCMBuffer *sound = [self convertSound:sample from:source isMicrophone:isMicrophone];
-    const qint64 position = [self soundPositionAt:CMSampleBufferGetPresentationTimeStamp(sample)];
-    // 接着上一段，时间的一点误差不会造成断点。
-    if (std::abs(position - source.end) > qint64(kMaxSoundDrift * kSampleRate))
-        source.end = position;
-
-    // 画面开始之前的，和已经写进文件的那部分不要。
-    const qint64 offset = source.end - _mixStart;
-    const qint64 frames = sound.frameLength;
-    _mix.resize(std::max(_mix.size(), size_t(std::max(offset + frames, qint64(0))) * 2));
-    for (qint64 i = std::max(-offset, qint64(0)); i < frames; ++i) {
-        for (int channel = 0; channel < 2; ++channel)
-            _mix[size_t(offset + i) * 2 + size_t(channel)] += sound.floatChannelData[channel][i];
-    }
-    source.end += frames;
+    _mixer.add(source.mixed, [self soundPositionAt:CMSampleBufferGetPresentationTimeStamp(sample)], sound.frameLength,
+               sound.floatChannelData[0], sound.floatChannelData[1], 1);
 }
 
 // 从第一帧画面算起，单位是样本。
@@ -387,18 +368,16 @@ qint64 toMilliseconds(CMTime time)
     const bool hasSound = _options.systemAudio || _options.microphone;
     if (!hasSound || !CMTIME_IS_VALID(_start) || (_writer && !_audioInput.readyForMoreMediaData))
         return;
-    const qint64 frames = [self soundPositionAt:time] - _mixStart;
+    const CMTime start = CMTimeAdd(_start, CMTimeMake(_mixer.start(), kSampleRate));
+    const qint64 frames = [self soundPositionAt:time] - _mixer.start();
     if (frames <= 0)
         return;
-    _mix.resize(std::max(_mix.size(), size_t(frames) * 2));
+    const std::vector<float> samples = _mixer.take(frames);
     AVAudioPCMBuffer *sound = [[AVAudioPCMBuffer alloc] initWithPCMFormat:mixFormat()
                                                             frameCapacity:AVAudioFrameCount(frames)];
     sound.frameLength = AVAudioFrameCount(frames);
-    for (size_t i = 0; i < size_t(frames) * 2; ++i)
-        sound.floatChannelData[i % 2][i / 2] = std::clamp(_mix[i], -1.0F, 1.0F);
-    _mix.erase(_mix.begin(), _mix.begin() + frames * 2);
-    const CMTime start = CMTimeAdd(_start, CMTimeMake(_mixStart, kSampleRate));
-    _mixStart += frames;
+    for (size_t i = 0; i < samples.size(); ++i)
+        sound.floatChannelData[i % 2][i / 2] = samples[i];
 
     if (!_writer) {
         [self encodeSound:sound];

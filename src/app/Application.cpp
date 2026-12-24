@@ -6,6 +6,7 @@
 #include "capture/Shortcuts.h"
 #include "platform/GlobalHotkey.h"
 #include "platform/ScreenCapture.h"
+#include "platform/TrayIcon.h"
 #include "platform/WindowDetection.h"
 #include "platform/Windowing.h"
 #include "settings/SettingsWindow.h"
@@ -17,7 +18,6 @@
 #include <QAction>
 #include <QApplication>
 #include <QGuiApplication>
-#include <QIcon>
 
 namespace stasis {
 
@@ -34,10 +34,16 @@ Application::Application(QObject *parent)
     connect(m_updater, &update::Updater::restartRequested, qApp, [] { QApplication::exit(kRestartExitCode); });
 
     QAction *captureAction = m_menu.addAction(captureCommand().name, this, &Application::startCapture);
-    // 只用来在菜单里显示全局快捷键，按键由 GlobalHotkey 处理。
-    captureAction->setShortcutContext(Qt::WidgetShortcut);
-    connect(&m_menu, &QMenu::aboutToShow, captureAction,
-            [captureAction, captureHotkey] { captureAction->setShortcut(captureHotkey->shortcut()); });
+    connect(&m_menu, &QMenu::aboutToShow, captureAction, [captureAction, captureHotkey] {
+#ifdef Q_OS_WIN
+        // 菜单按快捷键自己写的文字里，Windows 徽标键是 Meta。制表符后面的文字显示在快捷键的位置。
+        captureAction->setText(captureCommand().name + u'\t' + ui::nativeShortcutText(captureHotkey->shortcut()));
+#else
+        // 只用来在菜单里显示全局快捷键，按键由 GlobalHotkey 处理。
+        captureAction->setShortcutContext(Qt::WidgetShortcut);
+        captureAction->setShortcut(captureHotkey->shortcut());
+#endif
+    });
     m_menu.addSeparator();
     // 有新版本时才显示。
     QAction *updateAction = m_menu.addAction({}, this, [this] {
@@ -60,6 +66,13 @@ Application::Application(QObject *parent)
 
     showRecording(false);
     m_trayIcon.setContextMenu(&m_menu);
+#ifdef Q_OS_WIN
+    // Windows 上只有右键打开菜单。
+    connect(&m_trayIcon, &QSystemTrayIcon::activated, this, [this](QSystemTrayIcon::ActivationReason reason) {
+        if (reason == QSystemTrayIcon::Trigger)
+            startCapture();
+    });
+#endif
     m_trayIcon.show();
 
     QStringList problems;
@@ -69,11 +82,13 @@ Application::Application(QObject *parent)
     }
     if (problems.isEmpty())
         return;
+#ifdef Q_OS_MACOS
+    const QString hint = tr("%1 可能被其他程序占用了，请到设置里换一个。截图也可以从菜单栏里的 Stasis 图标开始。");
+#else
+    const QString hint = tr("%1 可能被其他程序占用了，请到设置里换一个。截图也可以点任务栏右边的 Stasis 图标。");
+#endif
     platform::activateApp();
-    if (ui::confirm(tr("快捷键没有生效"),
-                    tr("%1 可能被其他程序占用了，请到设置里换一个。截图也可以从菜单栏里的 Stasis 图标开始。")
-                        .arg(problems.join(tr("、"))),
-                    tr("打开设置")))
+    if (ui::confirm(tr("快捷键没有生效"), hint.arg(problems.join(tr("、"))), tr("打开设置")))
         openSettings();
     else
         platform::restorePreviousApp();
@@ -109,10 +124,10 @@ void Application::setCapturing(bool capturing)
 
 void Application::showRecording(bool recording)
 {
-    QIcon icon(recording ? QStringLiteral(":/icons/tray-recording.svg") : QStringLiteral(":/icons/tray.svg"));
-    // 平时由系统按菜单栏的深浅上色，录制时保留图标自己的红色。
-    icon.setIsMask(!recording);
-    m_trayIcon.setIcon(icon);
+    // 录制时保留图标自己的红色。
+    platform::setTrayIcon(&m_trayIcon,
+                          recording ? QStringLiteral(":/icons/tray-recording.svg") : QStringLiteral(":/icons/tray.svg"),
+                          !recording);
     m_trayIcon.setToolTip(recording ? tr("Stasis 正在录屏") : QStringLiteral("Stasis"));
 }
 

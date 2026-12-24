@@ -325,7 +325,7 @@ private:
         data.append(char(0x80 | (bits - 1)));
         for (const QRgb used : palette.colors)
             data.append(char(qRed(used))).append(char(qGreen(used))).append(char(qBlue(used)));
-        data.append(((1 << bits) - palette.colors.size()) * 3, '\0');
+        data.append(((qsizetype(1) << bits) - palette.colors.size()) * 3, '\0');
         return data.append(char(bits)).append(compress(indexes, bits));
     }
 

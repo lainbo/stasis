@@ -14,7 +14,7 @@ public:
 };
 
 // 用户在任何程序里按下按键时调用 onPress，在主线程调用。只是旁观，那个程序仍然会收到按键。
-// 一直按着时只调用一次，单独按 ⌘ 这样的修饰键不调用。输入密码时系统不提供按键。
+// 一直按着时只调用一次，单独按 ⌘ 这样的修饰键不调用。输入密码时 macOS 不提供按键，Windows 仍然提供。
 std::unique_ptr<KeyPressWatcher> watchKeyPresses(std::function<void(QKeyCombination)> onPress);
 
 // 有没有监听按键的权限。

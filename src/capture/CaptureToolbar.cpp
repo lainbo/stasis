@@ -2,6 +2,7 @@
 
 #include "platform/Windowing.h"
 #include "ui/Panel.h"
+#include "ui/ShortcutField.h"
 
 #include <QAction>
 #include <QHBoxLayout>
@@ -67,7 +68,7 @@ void showShortcutInToolTip(QAction *action, const QString &detail)
 {
     QString toolTip = action->text();
     if (const QKeySequence shortcut = action->shortcut(); !shortcut.isEmpty())
-        toolTip += u'\t' + shortcut.toString(QKeySequence::NativeText);
+        toolTip += u'\t' + ui::nativeShortcutText(shortcut);
     if (!detail.isEmpty())
         toolTip += u'\n' + detail;
     action->setToolTip(toolTip);

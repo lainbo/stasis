@@ -42,7 +42,8 @@ private:
 
 } // namespace
 
-std::unique_ptr<OutsideClickWatcher> watchOutsideClicks(std::function<void(Qt::MouseButton, const QPoint &)> onPress)
+std::unique_ptr<OutsideClickWatcher> watchOutsideClicks(std::function<void(Qt::MouseButton, const QPoint &)> onPress,
+                                                        const QRect &)
 {
     // 监听鼠标不需要额外的权限，只有监听按键才要。拦下点击要让用户允许本程序控制整台 Mac，所以只旁观。
     id monitor = [NSEvent

@@ -1,6 +1,8 @@
 #pragma once
 
 class QPoint;
+class QPointF;
+class QScreen;
 class QWidget;
 
 namespace stasis::platform {
@@ -32,6 +34,10 @@ void refreshCursor();
 
 // 把鼠标指针移到 pos，单位是全局逻辑像素。系统不会为此发送鼠标事件。
 void moveCursor(const QPoint &pos);
+
+// 全局坐标 pos 在 screen 的坐标系里的位置。macOS 上全部屏幕共用一个坐标系。Windows 上每块屏幕的坐标从自己的左上角
+// 开始，单位跟着显示缩放变，互相接不上，而窗口的位置按窗口中心所在的屏幕计算。
+QPointF positionOn(const QPointF &pos, const QScreen *screen);
 
 // 把本程序切到前台，让覆盖窗口接收键盘输入，并记下之前在前台的程序。
 void activateApp();

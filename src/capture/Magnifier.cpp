@@ -85,7 +85,8 @@ Magnifier::Magnifier()
     layout->setAlignment(colorRow, Qt::AlignHCenter);
     m_originHint = new QLabel;
     m_originHint->setObjectName(QStringLiteral("originHint"));
-    for (QLabel *hint : {new QLabel(tr("⇧: 切换 HEX/RGB")), new QLabel(tr("C: 复制颜色")), m_originHint})
+    const QString shift = QKeySequence(Qt::Key_Shift).toString(QKeySequence::NativeText);
+    for (QLabel *hint : {new QLabel(tr("%1: 切换 HEX/RGB").arg(shift)), new QLabel(tr("C: 复制颜色")), m_originHint})
         layout->addWidget(hint, 0, Qt::AlignHCenter);
     setFixedSize(kLens.width() + kBorder * 2, layout->sizeHint().height());
 }
@@ -162,9 +163,14 @@ bool Magnifier::pressKey(const QKeyEvent *event)
 
 void Magnifier::updateText()
 {
+#ifdef Q_OS_WIN
+    // 屏幕左上角的位置本来就是像素。
+    const QPoint screen = m_frame.geometry.topLeft();
+#else
     // 各块屏幕的缩放比例可能不同，全局坐标按鼠标所在屏幕的比例换算成像素。
-    const QPoint origin = m_relative ? QPoint() : m_frame.geometry.topLeft() * m_frame.image.devicePixelRatio();
-    const QPoint position = origin + m_pixel;
+    const QPoint screen = m_frame.geometry.topLeft() * m_frame.image.devicePixelRatio();
+#endif
+    const QPoint position = m_relative ? m_pixel : screen + m_pixel;
     m_coordinates->setText(QStringLiteral("(%1, %2)").arg(position.x()).arg(position.y()));
     m_originHint->setText(m_relative ? tr("P: 坐标改从主屏幕算起") : tr("P: 坐标改从当前屏幕算起"));
     const QColor color = m_toSRgb.map(m_frame.image.pixelColor(m_pixel));

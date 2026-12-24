@@ -47,6 +47,7 @@ protected:
     // 图片放在 m_place。标注时窗口还要放得下工具栏，以及露在图片外面的手柄。
     void updatePanels() override;
 
+    bool event(QEvent *event) override;
     void paintEvent(QPaintEvent *event) override;
     void mouseMoveEvent(QMouseEvent *event) override;
     void mouseDoubleClickEvent(QMouseEvent *event) override;
@@ -56,7 +57,7 @@ protected:
 private:
     // 正在进行的拖动。
     struct Drag {
-        // 按下鼠标时的位置，全局坐标。
+        // 按下鼠标时的位置，全局坐标，和 place 按同一块屏幕计算。
         QPoint pos;
         QRect place;
         // 拖动的边，角是相邻的两条边。为空时移动整张图片。
@@ -76,9 +77,15 @@ private:
     // 鼠标移动 offset 后图片的位置和大小。
     QRect resized(const Drag &drag, const QPoint &offset) const;
     // 图片所在的屏幕。
-    const QScreen *currentScreen() const;
+    const QScreen *currentScreen() const { return screenFor(m_place); }
+    // place 按哪块屏幕的坐标系计算。
+    const QScreen *screenFor(const QRect &place) const;
+    // 拖着图片移动，鼠标在全局坐标 mouse 时图片的位置。
+    QRect moved(const Drag &drag, const QPointF &mouse) const;
     // 移动或缩放，标注跟着变。
     void setPlace(const QRect &place);
+    // 改显示缩放或拔掉显示器时，系统会移动窗口，改变它的大小。图片跟着变。
+    void followWindow();
     // 图片的内容、形状或显示的大小变了，更新标注用的图片。
     void updateImage();
     // 翻转或旋转整张图片。
@@ -102,6 +109,8 @@ private:
     ScaledImage m_shown;
     // 图片在屏幕上的位置，全局坐标。
     QRect m_place;
+    // 按 m_place 放好的窗口。实际的窗口和它不同，说明系统动过。
+    QRect m_window;
     std::optional<Drag> m_drag;
     QAction *m_finishAction = nullptr;
     QMenu m_menu;

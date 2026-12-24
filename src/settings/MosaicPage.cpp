@@ -3,7 +3,7 @@
 #include "capture/MosaicRules.h"
 #include "settings/PageLayout.h"
 
-#include <QCoreApplication>
+#include <QApplication>
 #include <QEvent>
 #include <QFontDatabase>
 #include <QGridLayout>
@@ -25,7 +25,14 @@ constexpr int kFieldPadding = 4;
 
 QFont ruleFont()
 {
+#ifdef Q_OS_WIN
+    // 系统默认的等宽字体是 Courier New，笔画很细。Consolas 里没有中文，中文用界面的字体。
+    QFont font = QApplication::font();
+    font.setFamilies({QStringLiteral("Consolas"), font.family()});
+    return font;
+#else
     return QFontDatabase::systemFont(QFontDatabase::FixedFont);
+#endif
 }
 
 } // namespace
