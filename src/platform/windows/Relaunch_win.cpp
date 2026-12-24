@@ -1,6 +1,9 @@
 #include "platform/Relaunch.h"
 
+#include "platform/windows/PendingUpdate.h"
+
 #include <QCoreApplication>
+#include <QDir>
 #include <QProcess>
 
 #include <windows.h>
@@ -23,9 +26,16 @@ bool claimSingleInstance()
 
 void launchNewInstance()
 {
-    // 不放开标记，新的进程会马上退出。
+    // 不放开标记，新的进程会马上退出，安装包会让用户先退出 Stasis。
     CloseHandle(runningMark);
-    QProcess::startDetached(QCoreApplication::applicationFilePath(), {});
+    const QString app = QDir::toNativeSeparators(QCoreApplication::applicationFilePath());
+    // 只显示进度，出错时由安装包说明。装到一半取消会留下新旧混在一起的文件，所以不能取消。
+    // 安装包结束时会打开 app，见 Stasis.iss。
+    const QStringList options{QStringLiteral("/SILENT"), QStringLiteral("/NOCANCEL"), QStringLiteral("/NORESTART"),
+                              QStringLiteral("/RELAUNCH=") + app};
+    // 安装包可能被安全软件拦住，这时回到现在的版本。
+    if (pendingUpdate.isEmpty() || !QProcess::startDetached(pendingUpdate, options))
+        QProcess::startDetached(app, {});
 }
 
 } // namespace stasis::platform

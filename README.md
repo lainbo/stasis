@@ -251,18 +251,19 @@ pwsh scripts\package.ps1
 发布到 GitHub Releases 以后，用户的 Stasis 就能发现并安装新版本。以 0.2.0 为例：
 
 1. 把 `CMakeLists.txt` 里 `project(Stasis VERSION 0.1.0 …)` 的版本号改成 `0.2.0`，本文件开头的“当前版本”也一起改。
-2. 运行 `cmake --workflow --preset debug`，全部通过后运行 `./scripts/package.sh`，生成 `build/Stasis-0.2.0.dmg`。
+2. 运行 `cmake --workflow --preset debug`，全部通过后运行 `./scripts/package.sh`，生成 `build/Stasis-0.2.0.dmg`。在 Windows 上也运行一遍检查和 `scripts\package.ps1`，把生成的 `Stasis-0.2.0-Setup.exe` 复制到 Mac 的 `build` 里。
 3. 提交并推送到 GitHub。标签 `v0.2.0` 会在下一步自动创建，指向 `main` 分支最新的提交。
 4. 创建 Release，上传安装包：
 
 ```bash
-gh release create v0.2.0 build/Stasis-0.2.0.dmg --title "Stasis 0.2.0" --notes "- 这个版本改了什么"
+gh release create v0.2.0 build/Stasis-0.2.0.dmg build/Stasis-0.2.0-Setup.exe --title "Stasis 0.2.0" --notes "- 这个版本改了什么"
 ```
 
 更新说明会显示在用户的设置里，用 Markdown 写，内容多时换成 `--notes-file <文件>`。
 
 - 标签是 `v` 加上版本号，和 `CMakeLists.txt` 里的一样。安装包用脚本生成的文件名，不要改名。
 - 新的版本号要比上一个大，用户才会收到更新。
+- 两个系统的安装包放在同一个 Release 里。少了一个时，那个系统的用户收不到这次更新，用 `gh release upload v0.2.0 <安装包>` 补上以后就能收到。
 - 草稿和标为 Pre-release 的不会推送给用户，可以先用来试安装包。
 
 ### 签名证书和录屏权限

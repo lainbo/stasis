@@ -13420,10 +13420,19 @@ void CaptureTest::closingSettingsLeavesFront()
 namespace {
 
 const QByteArray kPackage = "新版本的安装包";
+// 安装包的文件名在版本号后面的部分，这个系统的和另一个系统的。
+#ifdef Q_OS_WIN
+const QString kPackageEnding = "-Setup.exe";
+const QString kForeignPackageEnding = ".dmg";
+#else
+const QString kPackageEnding = ".dmg";
+const QString kForeignPackageEnding = "-Setup.exe";
+#endif
 
 // GitHub 对“最新的 Release”的回答，只留下用到的内容。
 platform::HttpResponse latestRelease(const QString &tag, const QString &notes = {},
-                                     const QString &packageState = "uploaded")
+                                     const QString &packageState = "uploaded",
+                                     const QStringList &endings = {kForeignPackageEnding, kPackageEnding})
 {
     const QString version = tag.mid(1);
     const QByteArray hash = QCryptographicHash::hash(kPackage, QCryptographicHash::Sha256).toHex();
@@ -13436,11 +13445,10 @@ platform::HttpResponse latestRelease(const QString &tag, const QString &notes = 
             {"browser_download_url", "https://github.com/lainbo/stasis/releases/download/" + tag + "/" + name},
         };
     };
-    const QJsonObject release{
-        {"tag_name", tag},
-        {"body", notes},
-        {"assets", QJsonArray{asset("Source.zip"), asset("Stasis-" + version + ".dmg")}},
-    };
+    QJsonArray assets{asset("Source.zip")};
+    for (const QString &ending : endings)
+        assets.append(asset("Stasis-" + version + ending));
+    const QJsonObject release{{"tag_name", tag}, {"body", notes}, {"assets", assets}};
     return {.status = 200, .body = QJsonDocument(release).toJson()};
 }
 
@@ -13539,6 +13547,8 @@ void CaptureTest::failedCheckIsExplained_data()
                               << "检查失败：GitHub 返回错误 403，过一会儿再试";
     QTest::newRow("安装包还没传完") << latestRelease("v0.2.0", {}, "open")
                                     << "检查失败：0.2.0 的安装包还没有准备好，过一会儿再试";
+    QTest::newRow("只有另一个系统的安装包") << latestRelease("v0.2.0", {}, "uploaded", {kForeignPackageEnding})
+                                            << "检查失败：0.2.0 的安装包还没有准备好，过一会儿再试";
 }
 
 void CaptureTest::failedCheckIsExplained()
@@ -13591,7 +13601,7 @@ void CaptureTest::updateCanBeInstalled()
     QSignalSpy restart(m_updater.get(), &update::Updater::restartRequested);
     clickPushButton(m_settings.get(), "更新并重新启动");
     QCOMPARE(FakeHttpRequest::current->url,
-             QUrl("https://github.com/lainbo/stasis/releases/download/v0.2.0/Stasis-0.2.0.dmg"));
+             QUrl("https://github.com/lainbo/stasis/releases/download/v0.2.0/Stasis-0.2.0" + kPackageEnding));
     QCOMPARE(updateStatus(), "正在下载 0.2.0…");
     QVERIFY(!updateControl<QPushButton>("update"));
     QVERIFY(!updateControl<QPushButton>("check")->isEnabled());

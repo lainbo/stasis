@@ -1,5 +1,6 @@
 #include "app/Application.h"
 #include "platform/Relaunch.h"
+#include "platform/UpdateInstaller.h"
 
 #include <QApplication>
 #include <QRawFont>
@@ -16,6 +17,7 @@ int main(int argc, char *argv[])
     QApplication::setApplicationVersion(QStringLiteral(STASIS_VERSION));
     if (!stasis::platform::claimSingleInstance())
         return 0;
+    stasis::platform::removeUsedUpdate();
     // Qt 在高分屏上靠字体里的微调程序（fpgm）对齐小字的横笔，本身不做上下方向的平滑。
     // 小米、鸿蒙这类字体没有微调程序，横笔会粗细不一，改用两个方向都平滑的画法。
     if (QFont font = QApplication::font(); QRawFont::fromFont(font).fontTable("fpgm").isEmpty()) {

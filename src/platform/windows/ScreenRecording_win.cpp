@@ -4,6 +4,7 @@
 #include "platform/windows/Mp4Writer.h"
 #include "platform/windows/ScreenContent.h"
 #include "platform/windows/SoundCapture.h"
+#include "platform/windows/WinRtError.h"
 #include "platform/windows/WorkerCom.h"
 
 #include <QByteArray>

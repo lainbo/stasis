@@ -48,3 +48,15 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupA
 
 [Run]
 Filename: "{app}\Stasis.exe"; Description: "{cm:LaunchProgram,Stasis}"; Flags: nowait postinstall skipifsilent
+
+[Code]
+// 从 Stasis 里更新时，Relaunch_win.cpp 用这个参数传来 Stasis.exe 的位置。没有装好也要重新打开它。
+procedure DeinitializeSetup;
+var
+  App: String;
+  ErrorCode: Integer;
+begin
+  App := ExpandConstant('{param:relaunch}');
+  if App <> '' then
+    Exec(App, '', '', SW_SHOWNORMAL, ewNoWait, ErrorCode);
+end;

@@ -2,6 +2,7 @@
 
 #include "platform/windows/Displays.h"
 #include "platform/windows/ScreenContent.h"
+#include "platform/windows/WinRtError.h"
 #include "platform/windows/WorkerCom.h"
 
 #include <QColorSpace>

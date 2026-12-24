@@ -22,6 +22,12 @@ namespace {
 using namespace std::chrono_literals;
 
 constexpr auto kLatestRelease = "https://api.github.com/repos/lainbo/stasis/releases/latest";
+// 安装包的文件名在版本号后面的部分，和 scripts/package.sh、scripts/package.ps1 生成的一样。
+#ifdef Q_OS_WIN
+constexpr auto kPackageEnding = "-Setup.exe";
+#else
+constexpr auto kPackageEnding = ".dmg";
+#endif
 constexpr auto kCheckInterval = 24h;
 // 每隔这么久看一次有没有到时间。检查失败时不用等一天，电脑睡眠以后也不会错过。
 constexpr auto kTimerInterval = 1h;
@@ -95,9 +101,8 @@ void Updater::requestLatest(std::function<void(const QString &)> onProblem)
                 return;
             }
             const QJsonArray assets = json["assets"].toArray();
-            // 和 scripts/package.sh 生成的文件名一样。
             const auto found = std::ranges::find_if(assets, [&](const QJsonValue &asset) {
-                return asset["name"] == "Stasis-" + version + ".dmg" && asset["state"] == "uploaded";
+                return asset["name"] == "Stasis-" + version + kPackageEnding && asset["state"] == "uploaded";
             });
             if (found == assets.end()) {
                 onProblem(tr("%1 的安装包还没有准备好，过一会儿再试").arg(version));

@@ -54,9 +54,6 @@ winrt::com_ptr<ID3D11Texture2D> textureOf(const CapturedFrame &frame);
 // 从显存里读出 texture 的 area 这一块，单位是物理像素。
 QImage readPixels(const winrt::com_ptr<ID3D11Texture2D> &texture, const QRect &area);
 
-// 系统给出的原因。
-QString reasonOf(const winrt::hresult_error &error);
-
 // 让截到的画面里没有本程序的窗口，返回处理过的窗口。贴图可以留着。
 std::vector<HWND> hideOwnWindows(bool includesPinned);
 void showInCapture(const std::vector<HWND> &windows);

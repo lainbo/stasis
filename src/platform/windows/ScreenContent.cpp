@@ -149,11 +149,6 @@ QImage readPixels(const winrt::com_ptr<ID3D11Texture2D> &texture, const QRect &a
     return image;
 }
 
-QString reasonOf(const winrt::hresult_error &error)
-{
-    return QString::fromWCharArray(error.message().c_str());
-}
-
 std::vector<HWND> hideOwnWindows(bool includesPinned)
 {
     std::vector<HWND> windows;
