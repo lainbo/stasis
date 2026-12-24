@@ -6,7 +6,7 @@ if(APPLE)
     set(CMAKE_OSX_DEPLOYMENT_TARGET 26.0 CACHE STRING "")
 endif()
 
-project(Stasis VERSION 1.0.1 LANGUAGES CXX)
+project(Stasis VERSION 1.1.0 LANGUAGES CXX)
 
 if(NOT APPLE AND NOT WIN32)
     message(FATAL_ERROR "Stasis 只支持 macOS 和 Windows")
