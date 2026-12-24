@@ -1014,6 +1014,7 @@ private slots:
     void maskComesAndGoesWithSpotlights();
     void insideOfSpotlightCanBeDrawnOn();
     void maskDepthIsSaved();
+    void sliderIsFilledWithAccentColor();
     void arrowKeysFineTuneSlider_data();
     void arrowKeysFineTuneSlider();
     void mosaicRectangle();
@@ -3662,6 +3663,27 @@ void CaptureTest::maskDepthIsSaved()
         settings.setValue("annotation/spotlight/dimming", saved);
         settings.sync();
         QCOMPARE(openedDepth(), expected);
+    }
+}
+
+// 滑杆左边填充的部分是系统的强调色，不能调时是灰色。
+void CaptureTest::sliderIsFilledWithAccentColor()
+{
+    for (const ToolSpec &spec : toolSpecs()) {
+        QVERIFY(openTool(spec));
+        for (qsizetype i = 0; i < spec.variants.size(); ++i) {
+            if (spec.variants.size() > 1)
+                QTest::mouseClick(variantButtons()[i], Qt::LeftButton);
+            for (QSlider *slider : propertyBar()->findChildren<QSlider *>()) {
+                if (!slider->isVisible())
+                    continue;
+                slider->setValue(slider->maximum());
+                const QColor filled = slider->grab().toImage().pixelColor(10, slider->height() / 2);
+                const bool isAccent = sameColor(filled, slider->palette().color(QPalette::Accent));
+                QVERIFY2(isAccent == slider->isEnabled(),
+                         qPrintable(spec.name + spec.variants[i].name + "：" + filled.name()));
+            }
+        }
     }
 }
 

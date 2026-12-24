@@ -103,7 +103,7 @@ QSlider::sub-page:horizontal {
     border-radius: 3px;
     background: palette(accent);
 }
-QSlider::sub-page:horizontal:disabled, QSlider::sub-page:horizontal:!active {
+QSlider::sub-page:horizontal:disabled {
     background: rgba(%4, 0.16);
 }
 QSlider::handle:horizontal {
