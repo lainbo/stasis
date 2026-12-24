@@ -246,7 +246,7 @@ cmake --workflow --preset debug
 
 第一次构建时，会从 Hugging Face 下载文字识别的模型（31 MB），从 GitHub 下载运行模型的 ONNX Runtime（33 MB），还会下载录制 WebM 用的 SVT-AV1 和 libwebm、识别二维码用的 ZXing-C++ 的源代码并编译，都会校验内容。
 
-检查包括代码约定（`scripts/lint.py`）、截图界面的端到端测试（`tests/e2e.cpp`），以及测试有没有运行到全部界面代码（`tests/coverage.py`）。测试在后台运行，不占用屏幕，也不改动剪贴板和已保存的设置。
+检查包括代码约定（`scripts/lint.py`）、截图界面的端到端测试（`tests/e2e`），以及测试有没有运行到全部界面代码（`tests/coverage.py`）。测试在后台运行，不占用屏幕，也不改动剪贴板和已保存的设置。
 
 运行：
 

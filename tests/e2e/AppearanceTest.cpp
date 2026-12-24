@@ -1,0 +1,195 @@
+#include "support/Fixture.h"
+
+#include <QAction>
+#include <QCursor>
+#include <QLabel>
+#include <QLineEdit>
+#include <QMenu>
+
+// 浅色和深色外观。
+class AppearanceTest : public Fixture {
+    Q_OBJECT
+
+private slots:
+    void panelsFollowAppearance();
+    void openPanelsFollowAppearance();
+};
+
+// 截图时的面板和菜单在深色外观下是深色的，上面的图标、文字和控件仍然看得清。选了浅色时，系统是深色外观也不变。
+void AppearanceTest::panelsFollowAppearance()
+{
+    struct Panel {
+        QString name;
+        QImage image;
+        // 上面的图标、文字和控件各占的范围。
+        QList<QRect> parts;
+        // 其中的按钮和菜单里的图标。
+        QList<QRect> icons;
+    };
+    std::vector<Panel> panels;
+    const auto add = [&](const QString &name, QWidget *panel) {
+        QVERIFY2(panel, qPrintable(name));
+        QList<QRect> parts;
+        QList<QRect> icons;
+        for (const QWidget *widget : panel->findChildren<QWidget *>()) {
+            const bool isPart = qobject_cast<const QToolButton *>(widget) || qobject_cast<const QLabel *>(widget)
+                || qobject_cast<const QLineEdit *>(widget) || qobject_cast<const QTextEdit *>(widget)
+                || qobject_cast<const QSlider *>(widget);
+            if (!isPart || !widget->isVisible())
+                continue;
+            parts.append({widget->mapTo(panel, QPoint()), widget->size()});
+            if (qobject_cast<const QToolButton *>(widget))
+                icons.append(parts.last());
+        }
+        if (const auto *menu = qobject_cast<const QMenu *>(panel)) {
+            for (QAction *action : menu->actions()) {
+                const QRect item = menu->actionGeometry(action);
+                // 左边是图标，右边是名称。
+                icons.append(item.adjusted(0, 0, 30 - item.width(), 0));
+                parts << icons.last() << item.adjusted(30, 0, 0, 0);
+            }
+        } else if (const auto *list = qobject_cast<const QListWidget *>(panel)) {
+            for (int i = 0; i < std::min(list->count(), 5); ++i)
+                parts.append(list->visualItemRect(list->item(i)).translated(list->viewport()->pos()));
+        }
+        panels.push_back({name, panel->grab().toImage(), parts, icons});
+    };
+    // 选色面板里要有最近用过的颜色。
+    QVERIFY(openTool(toolSpec(Tool::Arrow)));
+    typeColor("#8a2be2");
+    const auto openAll = [&] {
+        panels.clear();
+        openWithSelection(qrFrame({{{300, 200}, "https://example.com"}}));
+        QVERIFY(openQrCard({300, 200}));
+        add("二维码", qrCard());
+        add("工具栏", toolbar());
+        for (QToolButton *button : toolbar()->findChildren<QToolButton *>()) {
+            if (!button->menu())
+                continue;
+            QTest::mouseClick(button, Qt::LeftButton, {}, QPoint(button->width() - 5, button->height() / 2));
+            QVERIFY(QTest::qWaitFor([&] { return button->menu()->isVisible(); }));
+            add("工具菜单", button->menu());
+            button->menu()->close();
+            m_view->activateWindow();
+        }
+        for (const ToolSpec &spec : toolSpecs()) {
+            QVERIFY(openTool(spec));
+            // 有的样式不能调粗细，滑杆和数值是停用的。
+            for (qsizetype i = 0; i < spec.variants.size(); ++i) {
+                if (spec.variants.size() > 1)
+                    QTest::mouseClick(variantButtons()[i], Qt::LeftButton);
+                add(spec.name + spec.variants[i].name, propertyBar());
+            }
+        }
+        QVERIFY(openTool(toolSpec(Tool::Mosaic)));
+        runSmartMosaic();
+        add("智能打码", propertyBar());
+        QWidget *picker = openColorPicker();
+        add("选色面板", picker);
+        picker->findChild<QLineEdit *>()->clear();
+        add("选色面板的提示", picker);
+        picker->close();
+        QVERIFY(openTool(toolSpec(Tool::Text)));
+        pointAt(variantButtons()[0]);
+        add("描边", outlineMenu());
+        QTest::mouseClick(fontBox(), Qt::LeftButton);
+        add("字体", fontList());
+        typeKeys("zzqqzz");
+        add("没有匹配的字体", fontList());
+
+        const ScrollingPage page({5000, 5000});
+        startLongCapture(page);
+        add("长截图", scrollWindow("scrollPreview"));
+        openRecorder();
+        add("录屏", recordingBar());
+        clickButton(recordingBar(), "开始录制");
+        add("正在录屏", recordingBar());
+    };
+    openAll();
+    if (QTest::currentTestFailed())
+        return;
+    const auto light = std::move(panels);
+
+    FakeAppearance::current->changeSystem(Qt::ColorScheme::Dark);
+    chooseAppearance("浅色");
+    openAll();
+    QCOMPARE(panels.size(), light.size());
+    QStringList problems;
+    for (size_t i = 0; i < panels.size(); ++i) {
+        if (const QString text = difference(panels[i].image, light[i].image); !text.isEmpty())
+            problems.append(panels[i].name + "：" + text);
+    }
+
+    chooseAppearance("跟随系统");
+    openAll();
+    QCOMPARE(panels.size(), light.size());
+    // part 里各个像素的亮度，从暗到亮。不算输入框的边框。
+    const auto shades = [](const QImage &image, const QRect &part) {
+        QList<int> found;
+        const QRect inside = part.adjusted(3, 3, -3, -3) & image.rect();
+        for (int y = inside.top(); y <= inside.bottom(); ++y) {
+            for (int x = inside.left(); x <= inside.right(); ++x)
+                found.append(qGray(image.pixel(x, y)));
+        }
+        std::ranges::sort(found);
+        return found;
+    };
+    for (size_t i = 0; i < panels.size(); ++i) {
+        const auto &[name, image, parts, icons] = panels[i];
+        // 边框里面、内容上面的空白。
+        if (const int background = qGray(image.pixel(12, 2)); background > 70)
+            problems.append(QString("%1的底色太亮：%2").arg(name).arg(background));
+        QCOMPARE(parts.size(), light[i].parts.size());
+        for (qsizetype j = 0; j < parts.size(); ++j) {
+            const QList<int> now = shades(image, parts[j]);
+            const QList<int> before = shades(light[i].image, light[i].parts[j]);
+            const int contrast = now.last() - now.first();
+            const int expected = before.last() - before.first();
+            if (contrast < expected * 0.6)
+                problems.append(QString("%1里第 %2 处看不清：最亮和最暗相差 %3，浅色时是 %4")
+                                    .arg(name)
+                                    .arg(j + 1)
+                                    .arg(contrast)
+                                    .arg(expected));
+        }
+        // 图标只换颜色，形状不变：浅色时暗的地方现在是亮的，差不多一样多。边缘半透明的像素可能算进任何一边。
+        for (qsizetype j = 0; j < icons.size(); ++j) {
+            const QList<int> now = shades(image, icons[j]);
+            const QList<int> before = shades(light[i].image, light[i].icons[j]);
+            const auto dark = std::ranges::upper_bound(before, (before.first() + before.last()) / 2) - before.begin();
+            const auto bright = now.end() - std::ranges::upper_bound(now, (now.first() + now.last()) / 2);
+            if (std::abs(dark - bright) > now.size() / 10)
+                problems.append(QString("%1里第 %2 个图标变了样：%3 个像素，浅色时是 %4")
+                                    .arg(name)
+                                    .arg(j + 1)
+                                    .arg(bright)
+                                    .arg(dark));
+        }
+    }
+    QVERIFY2(problems.isEmpty(), qPrintable(problems.join("；")));
+}
+
+// 贴图的工具栏可以一直开着，换外观时跟着变。
+void AppearanceTest::openPanelsFollowAppearance()
+{
+    annotatePin(pinSelection(plainFrame(), QRect(300, 200, 200, 100)));
+    QVERIFY(openTool(toolSpec(Tool::Text)));
+    QCursor::setPos(QGuiApplication::primaryScreen()->geometry().bottomRight());
+    const auto shot = [this] {
+        QCoreApplication::processEvents();
+        return std::pair(toolbar()->grab().toImage(), propertyBar()->grab().toImage());
+    };
+    const auto light = shot();
+    chooseAppearance("深色");
+    const auto dark = shot();
+    for (const QImage &image : {dark.first, dark.second})
+        QVERIFY(qGray(image.pixel(12, 2)) < 70);
+    chooseAppearance("跟随系统");
+    QVERIFY(shot() == light);
+    FakeAppearance::current->changeSystem(Qt::ColorScheme::Dark);
+    QVERIFY(shot() == dark);
+}
+
+static const bool registered = registerTest<AppearanceTest>();
+
+#include "AppearanceTest.moc"

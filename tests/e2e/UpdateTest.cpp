@@ -1,0 +1,552 @@
+#include "support/Fixture.h"
+
+#include <QCryptographicHash>
+#include <QJsonDocument>
+#include <QLabel>
+#include <QProgressBar>
+#include <QPushButton>
+#include <QScrollBar>
+#include <QSignalSpy>
+#include <QStackedWidget>
+
+namespace {
+
+const QByteArray kPackage = "新版本的安装包";
+
+// 安装包的文件名在版本号后面的部分，这个系统的和另一个系统的。
+#ifdef Q_OS_WIN
+const QString kPackageEnding = "-Setup.exe";
+const QString kForeignPackageEnding = ".dmg";
+#else
+const QString kPackageEnding = ".dmg";
+const QString kForeignPackageEnding = "-Setup.exe";
+#endif
+
+// GitHub 对“最新的 Release”的回答，只留下用到的内容。
+platform::HttpResponse latestRelease(const QString &tag, const QString &notes = {},
+                                     const QString &packageState = "uploaded",
+                                     const QStringList &endings = {kForeignPackageEnding, kPackageEnding})
+{
+    const QString version = tag.mid(1);
+    const QByteArray hash = QCryptographicHash::hash(kPackage, QCryptographicHash::Sha256).toHex();
+    const auto asset = [&](const QString &name) {
+        return QJsonObject{
+            {"name", name},
+            {"state", packageState},
+            {"size", 200},
+            {"digest", "sha256:" + QString::fromLatin1(hash)},
+            {"browser_download_url", "https://github.com/lainbo/stasis/releases/download/" + tag + "/" + name},
+        };
+    };
+    QJsonArray assets{asset("Source.zip")};
+    for (const QString &ending : endings)
+        assets.append(asset("Stasis-" + version + ending));
+    const QJsonObject release{{"tag_name", tag}, {"body", notes}, {"assets", assets}};
+    return {.status = 200, .body = QJsonDocument(release).toJson()};
+}
+
+QUrl packageUrl(const QString &version)
+{
+    return "https://github.com/lainbo/stasis/releases/download/v" + version + "/Stasis-" + version + kPackageEnding;
+}
+
+// 下载完，并且准备好了。
+void finishDownload()
+{
+    FakeHttpRequest::answer({.status = 200, .body = kPackage});
+    FakeInstaller::finish();
+}
+
+} // namespace
+
+// 在线更新。
+class UpdateTest : public Fixture {
+    Q_OBJECT
+
+private slots:
+    void latestVersionIsReported_data();
+    void latestVersionIsReported();
+    void newVersionIsOffered();
+    void failedCheckIsExplained_data();
+    void failedCheckIsExplained();
+    void updatesAreCheckedDaily();
+    void updatesAreInstalledAutomatically();
+    void automaticInstallWaitsUntilUnused();
+    void downloadedUpdateCanWaitForUser();
+    void automaticUpdatesCanBeTurnedOff();
+    void failedAutomaticUpdateIsExplained();
+    void updateIsInstalledAutomaticallyOnce();
+    void updateCanBeInstalled();
+    void failedUpdateIsExplained_data();
+    void failedUpdateIsExplained();
+    void updateWaitsForCapture();
+    void longReleaseNotesCanBeScrolled();
+
+private:
+    // 打开设置窗口里的“更新”。
+    void openUpdates() { openSettingsPage("更新"); }
+    // “更新”里的一个控件，例如 updateControl<QLabel>("status")。没有显示时为空。
+    template <typename T> T *updateControl(const QString &name = {}) const;
+    QString updateStatus() const { return updateControl<QLabel>("status")->text(); }
+    // “更新”里显示不全的文字。
+    QStringList clippedUpdateTexts() const;
+    // “更新”里显示的问题，没有时为空。
+    QString updateProblem() const;
+    void clickUpdateOption(const QString &name) const;
+    // 打开“更新”，关掉自动下载。
+    void turnOffAutomaticUpdates();
+    // 关掉自动下载并找到新版本，可以开始更新。
+    void offerUpdate();
+    // 每小时看一次要不要检查更新。
+    void passHour() const { QMetaObject::invokeMethod(m_updater->findChild<QTimer *>("check"), "timeout"); }
+    // 过了几分钟，看一次是不是没有在用 Stasis。
+    void passIdleTime() const { QMetaObject::invokeMethod(m_updater->findChild<QTimer *>("idle"), "timeout"); }
+};
+
+template <typename T> T *UpdateTest::updateControl(const QString &name) const
+{
+    const auto *page = m_settings->findChild<QStackedWidget *>(Qt::FindDirectChildrenOnly)->currentWidget();
+    for (T *control : page->findChildren<T *>(name)) {
+        if (control->isVisible())
+            return control;
+    }
+    return nullptr;
+}
+
+QStringList UpdateTest::clippedUpdateTexts() const
+{
+    // 刚换过文字时，布局还没有调整。
+    QCoreApplication::sendPostedEvents();
+    QStringList clipped;
+    for (const auto *label : m_settings->findChildren<QLabel *>()) {
+        if (label->isVisible()
+            && (label->wordWrap() ? label->heightForWidth(label->width()) > label->height()
+                                  : label->sizeHint().width() > label->width()))
+            clipped.append(label->text());
+    }
+    return clipped;
+}
+
+QString UpdateTest::updateProblem() const
+{
+    const auto *problem = updateControl<QLabel>("problem");
+    return problem ? problem->text() : QString();
+}
+
+void UpdateTest::clickUpdateOption(const QString &name) const
+{
+    QCheckBox *option = settingsOption(name);
+    QVERIFY2(option, qPrintable("没有显示选项：" + name));
+    QTest::mouseClick(option, Qt::LeftButton, {}, QPoint(10, option->height() / 2));
+}
+
+void UpdateTest::turnOffAutomaticUpdates()
+{
+    openUpdates();
+    clickUpdateOption("自动下载更新");
+}
+
+void UpdateTest::offerUpdate()
+{
+    turnOffAutomaticUpdates();
+    clickPushButton(m_settings.get(), "检查更新");
+    FakeHttpRequest::answer(latestRelease("v0.2.0"));
+    QCOMPARE(updateStatus(), "有新版本 0.2.0");
+}
+
+void UpdateTest::latestVersionIsReported_data()
+{
+    QTest::addColumn<QString>("current");
+    QTest::addColumn<platform::HttpResponse>("response");
+    QTest::newRow("版本相同") << "0.1.0" << latestRelease("v0.1.0");
+    QTest::newRow("发布的更旧") << "0.10.0" << latestRelease("v0.9.0");
+    QTest::newRow("还没有发布过") << "0.1.0" << platform::HttpResponse{.status = 404, .body = R"({"status": "404"})"};
+}
+
+void UpdateTest::latestVersionIsReported()
+{
+    QFETCH(QString, current);
+    QFETCH(platform::HttpResponse, response);
+    QCoreApplication::setApplicationVersion(current);
+    openUpdates();
+    QVERIFY(std::ranges::any_of(m_settings->findChildren<QLabel *>(), [&](const QLabel *label) {
+        return label->isVisible() && label->text() == "当前版本 " + current;
+    }));
+    QCOMPARE(updateStatus(), "点“检查更新”，看看有没有新版本");
+
+    clickPushButton(m_settings.get(), "检查更新");
+    QCOMPARE(FakeHttpRequest::current->url, QUrl("https://api.github.com/repos/lainbo/stasis/releases/latest"));
+    QCOMPARE(updateStatus(), "正在检查…");
+    QVERIFY(!updateControl<QPushButton>("check")->isEnabled());
+    FakeHttpRequest::answer(response);
+    QCOMPARE(updateStatus(), "已经是最新版本");
+    QCOMPARE(updateProblem(), "");
+    QVERIFY(updateControl<QPushButton>("check")->isEnabled());
+    QVERIFY(!updateControl<QPushButton>("update"));
+    QVERIFY(!updateControl<QTextEdit>());
+    QCOMPARE(m_updater->newVersion(), "");
+}
+
+// 启动时自动检查，菜单栏里的菜单和设置里都看得到新版本。
+void UpdateTest::newVersionIsOffered()
+{
+    QCoreApplication::setApplicationVersion("0.9.0");
+    turnOffAutomaticUpdates();
+    m_settings->close();
+    QCOMPARE(m_updater->newVersion(), "");
+    FakeHttpRequest::answer(latestRelease("v0.10.0", "## 新增\r\n\r\n- 录屏时**菜单栏图标**会变化\r\n- 修复一些问题"));
+    // 菜单栏里的菜单用它显示“更新到 0.10.0…”，点了打开设置里的这一页。
+    QCOMPARE(m_updater->newVersion(), "0.10.0");
+    openSettings();
+    m_settings->showUpdates();
+    QCOMPARE(m_settings->findChild<QListWidget *>()->currentItem()->text(), "更新");
+    QCOMPARE(updateStatus(), "有新版本 0.10.0");
+    QCOMPARE(updateControl<QTextEdit>()->toPlainText(), "新增\n录屏时菜单栏图标会变化\n修复一些问题");
+    QVERIFY(updateControl<QPushButton>("update"));
+
+    // 已经打开的设置窗口也会更新。
+    clickPushButton(m_settings.get(), "检查更新");
+    FakeHttpRequest::answer(latestRelease("v0.11.0"));
+    QCOMPARE(updateStatus(), "有新版本 0.11.0");
+    QVERIFY(!updateControl<QTextEdit>());
+}
+
+void UpdateTest::failedCheckIsExplained_data()
+{
+    QTest::addColumn<platform::HttpResponse>("response");
+    QTest::addColumn<QString>("problem");
+    QTest::newRow("没有联网") << platform::HttpResponse{.error = "似乎已断开与互联网的连接。"}
+                              << "检查失败：似乎已断开与互联网的连接。";
+    // 同一个网络里每小时最多查 60 次。
+    QTest::newRow("查得太多") << platform::HttpResponse{.status = 403, .body = R"({"message": "rate limit"})"}
+                              << "检查失败：GitHub 返回错误 403，过一会儿再试";
+    QTest::newRow("安装包还没传完") << latestRelease("v0.2.0", {}, "open")
+                                    << "检查失败：0.2.0 的安装包还没有准备好，过一会儿再试";
+    QTest::newRow("只有另一个系统的安装包") << latestRelease("v0.2.0", {}, "uploaded", {kForeignPackageEnding})
+                                            << "检查失败：0.2.0 的安装包还没有准备好，过一会儿再试";
+}
+
+void UpdateTest::failedCheckIsExplained()
+{
+    QFETCH(platform::HttpResponse, response);
+    QFETCH(QString, problem);
+    // 自动检查失败时不提示。
+    FakeHttpRequest::answer(response);
+    openUpdates();
+    QCOMPARE(updateStatus(), "点“检查更新”，看看有没有新版本");
+    QCOMPARE(updateProblem(), "");
+
+    clickPushButton(m_settings.get(), "检查更新");
+    FakeHttpRequest::answer(response);
+    QCOMPARE(updateProblem(), problem);
+    QVERIFY(!updateControl<QPushButton>("update"));
+    QCOMPARE(clippedUpdateTexts(), QStringList());
+    // 再试一次时，上次的问题收起。
+    clickPushButton(m_settings.get(), "检查更新");
+    QCOMPARE(updateProblem(), "");
+    FakeHttpRequest::answer(latestRelease("v0.1.0"));
+    QCOMPARE(updateStatus(), "已经是最新版本");
+}
+
+void UpdateTest::updatesAreCheckedDaily()
+{
+    turnOffAutomaticUpdates();
+    // 启动时还没有连上网，之后接着试。
+    FakeHttpRequest::answer({.error = "没有网络"});
+    passHour();
+    QVERIFY(FakeHttpRequest::current);
+    FakeHttpRequest::answer(latestRelease("v0.2.0"));
+    QCOMPARE(m_updater->newVersion(), "0.2.0");
+    // 检查过了，当天不再检查。
+    passHour();
+    QVERIFY(!FakeHttpRequest::current);
+
+    // 用户正在检查时不打断他。
+    m_updater = std::make_unique<update::Updater>();
+    openUpdates();
+    clickPushButton(m_settings.get(), "检查更新");
+    const FakeHttpRequest *request = FakeHttpRequest::current;
+    passHour();
+    QCOMPARE(FakeHttpRequest::current, request);
+}
+
+// 不用打开设置，也不用点按钮。
+void UpdateTest::updatesAreInstalledAutomatically()
+{
+    QSignalSpy restart(m_updater.get(), &update::Updater::restartRequested);
+    FakeHttpRequest::answer(latestRelease("v0.2.0"));
+    QCOMPARE(FakeHttpRequest::current->url, packageUrl("0.2.0"));
+    openUpdates();
+    QCOMPARE(updateStatus(), "正在下载 0.2.0…");
+    QVERIFY(!updateControl<QPushButton>("update"));
+    finishDownload();
+    QCOMPARE(updateStatus(), "0.2.0 已经下载好");
+    QCOMPARE(clippedUpdateTexts(), QStringList());
+    QCOMPARE(updateProblem(), "");
+    m_settings->close();
+    // 可能刚刚还在用，过几分钟再重新启动。
+    QCOMPARE(FakeInstaller::current->installs, 0);
+    passIdleTime();
+    QCOMPARE(FakeInstaller::current->installs, 1);
+    // 用户可能正在用别的程序，不弹出窗口。
+    QVERIFY(!FakeInstaller::current->progressShown);
+    QCOMPARE(restart.count(), 1);
+}
+
+// 重新启动会关掉用户正在用的窗口，所以要等到都不用了。
+void UpdateTest::automaticInstallWaitsUntilUnused()
+{
+    QSignalSpy restart(m_updater.get(), &update::Updater::restartRequested);
+    PinnedImage *pin = pinSelection(plainFrame());
+    m_session.reset();
+    FakeHttpRequest::answer(latestRelease("v0.2.0"));
+    finishDownload();
+    passIdleTime();
+    QCOMPARE(FakeInstaller::current->installs, 0);
+    QTest::mouseDClick(pin, Qt::LeftButton, {}, pin->rect().center());
+
+    openSettings();
+    passIdleTime();
+    QCOMPARE(FakeInstaller::current->installs, 0);
+    m_settings->close();
+
+    m_updater->setCapturing(true);
+    passIdleTime();
+    QCOMPARE(FakeInstaller::current->installs, 0);
+    m_updater->setCapturing(false);
+    QCOMPARE(FakeInstaller::current->installs, 0);
+    QCOMPARE(restart.count(), 0);
+
+    passIdleTime();
+    QCOMPARE(FakeInstaller::current->installs, 1);
+    QCOMPARE(restart.count(), 1);
+}
+
+// 只自动下载时，什么时候安装由用户决定。
+void UpdateTest::downloadedUpdateCanWaitForUser()
+{
+    QSignalSpy restart(m_updater.get(), &update::Updater::restartRequested);
+    openUpdates();
+    clickUpdateOption("自动安装更新");
+    clickPushButton(m_settings.get(), "检查更新");
+    FakeHttpRequest::answer(latestRelease("v0.2.0"));
+    QCOMPARE(updateStatus(), "正在下载 0.2.0…");
+    finishDownload();
+    QCOMPARE(updateStatus(), "0.2.0 已经下载好");
+    m_settings->close();
+    passIdleTime();
+    QCOMPARE(FakeInstaller::current->installs, 0);
+
+    // 不用再下载一次，马上就能安装。
+    openUpdates();
+    clickPushButton(m_settings.get(), "更新并重新启动");
+    QCOMPARE(FakeInstaller::current->installs, 1);
+    QVERIFY(FakeInstaller::current->progressShown);
+    QCOMPARE(restart.count(), 1);
+}
+
+// 没有下载就没有东西可以安装，所以自动安装跟着自动下载关掉。
+void UpdateTest::automaticUpdatesCanBeTurnedOff()
+{
+    const auto options = [this] {
+        const QCheckBox *download = settingsOption("自动下载更新");
+        const QCheckBox *install = settingsOption("自动安装更新");
+        return QList<bool>{download->isChecked(), install->isChecked(), install->isEnabled()};
+    };
+    openUpdates();
+    QCOMPARE(options(), QList<bool>({true, true, true}));
+    clickUpdateOption("自动下载更新");
+    QCOMPARE(options(), QList<bool>({false, false, false}));
+    openUpdates();
+    QCOMPARE(options(), QList<bool>({false, false, false}));
+    FakeHttpRequest::answer(latestRelease("v0.2.0"));
+    QVERIFY(!FakeHttpRequest::current);
+    QCOMPARE(updateStatus(), "有新版本 0.2.0");
+    QCOMPARE(clippedUpdateTexts(), QStringList());
+
+    // 重新打开时，自动安装回到原来的选择，已经找到的新版本马上开始下载。
+    clickUpdateOption("自动下载更新");
+    QCOMPARE(options(), QList<bool>({true, true, true}));
+    QCOMPARE(updateStatus(), "正在下载 0.2.0…");
+    // 下载到一半关掉，不再继续。
+    clickUpdateOption("自动下载更新");
+    QVERIFY(!FakeHttpRequest::current);
+    QCOMPARE(updateStatus(), "有新版本 0.2.0");
+
+    // 用户自己点的下载不受影响。
+    clickPushButton(m_settings.get(), "更新并重新启动");
+    clickUpdateOption("自动下载更新");
+    clickUpdateOption("自动安装更新");
+    clickUpdateOption("自动下载更新");
+    QCOMPARE(updateStatus(), "正在下载 0.2.0…");
+    clickUpdateOption("自动下载更新");
+    QCOMPARE(options(), QList<bool>({true, false, true}));
+    openUpdates();
+    QCOMPARE(options(), QList<bool>({true, false, true}));
+}
+
+void UpdateTest::failedAutomaticUpdateIsExplained()
+{
+    FakeInstaller::obstacle = "没有权限";
+    FakeHttpRequest::answer(latestRelease("v0.2.0"));
+    QVERIFY(!FakeHttpRequest::current);
+    openUpdates();
+    QCOMPARE(updateStatus(), "有新版本 0.2.0");
+    QCOMPARE(updateProblem(), "没有权限");
+    QVERIFY(updateControl<QPushButton>("update"));
+
+    // 下载中断时，一小时后再试，不用等到第二天。
+    FakeInstaller::obstacle.clear();
+    clickPushButton(m_settings.get(), "检查更新");
+    FakeHttpRequest::answer(latestRelease("v0.2.0"));
+    FakeHttpRequest::answer({.error = "网络连接已中断。"});
+    QCOMPARE(updateProblem(), "下载失败：网络连接已中断。");
+    passHour();
+    FakeHttpRequest::answer(latestRelease("v0.2.0"));
+    QCOMPARE(FakeHttpRequest::current->url, packageUrl("0.2.0"));
+    QCOMPARE(updateProblem(), "");
+}
+
+// Windows 的安装包没有装好时会重新打开旧版本，不能一次又一次地自动安装和重新启动。
+void UpdateTest::updateIsInstalledAutomaticallyOnce()
+{
+    m_session.reset();
+    FakeHttpRequest::answer(latestRelease("v0.2.0"));
+    finishDownload();
+    passIdleTime();
+    QCOMPARE(FakeInstaller::current->installs, 1);
+
+    m_updater = std::make_unique<update::Updater>();
+    FakeHttpRequest::answer(latestRelease("v0.2.0"));
+    QVERIFY(!FakeHttpRequest::current);
+    openUpdates();
+    QCOMPARE(updateStatus(), "有新版本 0.2.0");
+    QCOMPARE(updateProblem(), "已经安装过 0.2.0，但现在运行的还是旧版本，请再试一次");
+    QCOMPARE(clippedUpdateTexts(), QStringList());
+    clickPushButton(m_settings.get(), "更新并重新启动");
+    QCOMPARE(FakeHttpRequest::current->url, packageUrl("0.2.0"));
+
+    // 更新的版本照常自动安装。
+    m_updater = std::make_unique<update::Updater>();
+    FakeHttpRequest::answer(latestRelease("v0.3.0"));
+    QCOMPARE(FakeHttpRequest::current->url, packageUrl("0.3.0"));
+}
+
+void UpdateTest::updateCanBeInstalled()
+{
+    offerUpdate();
+    QSignalSpy restart(m_updater.get(), &update::Updater::restartRequested);
+    clickPushButton(m_settings.get(), "更新并重新启动");
+    QCOMPARE(FakeHttpRequest::current->url, packageUrl("0.2.0"));
+    QCOMPARE(updateStatus(), "正在下载 0.2.0…");
+    QVERIFY(!updateControl<QPushButton>("update"));
+    QVERIFY(!updateControl<QPushButton>("check")->isEnabled());
+    QCOMPARE(updateControl<QProgressBar>()->value(), 0);
+    FakeHttpRequest::current->onProgress(90);
+    QCOMPARE(updateControl<QProgressBar>()->value(), 45);
+    // 关掉设置窗口，下载继续，再打开时还看得到进度。
+    openUpdates();
+    QCOMPARE(updateControl<QProgressBar>()->value(), 45);
+
+    FakeHttpRequest::answer({.status = 200, .body = kPackage});
+    QCOMPARE(updateStatus(), "正在安装 0.2.0…");
+    QVERIFY(!updateControl<QProgressBar>());
+    QCOMPARE(FakeInstaller::current->package, kPackage);
+    QCOMPARE(FakeInstaller::current->version, "0.2.0");
+    QCOMPARE(restart.count(), 0);
+    FakeInstaller::finish();
+    QCOMPARE(FakeInstaller::current->installs, 1);
+    QCOMPARE(restart.count(), 1);
+}
+
+void UpdateTest::failedUpdateIsExplained_data()
+{
+    QTest::addColumn<QString>("obstacle");
+    QTest::addColumn<platform::HttpResponse>("response");
+    QTest::addColumn<QString>("prepareProblem");
+    QTest::addColumn<QString>("installProblem");
+    QTest::addColumn<QString>("problem");
+    const platform::HttpResponse complete{.status = 200, .body = kPackage};
+    QTest::newRow("不能替换程序") << "没有权限" << platform::HttpResponse() << "" << "" << "没有权限";
+    QTest::newRow("下载中断") << "" << platform::HttpResponse{.error = "网络连接已中断。"} << "" << ""
+                              << "下载失败：网络连接已中断。";
+    QTest::newRow("安装包删掉了") << "" << platform::HttpResponse{.status = 404, .body = "Not Found"} << "" << ""
+                                  << "下载失败：GitHub 返回错误 404，过一会儿再试";
+    QTest::newRow("内容不对") << "" << platform::HttpResponse{.status = 200, .body = "别的内容"} << "" << ""
+                              << "下载失败：收到的内容和发布的安装包不一样，请再试一次";
+    QTest::newRow("签名不对") << "" << complete << "签名不一样" << "" << "安装失败：签名不一样";
+    QTest::newRow("替换失败") << "" << complete << "" << "磁盘已满" << "安装失败：磁盘已满";
+}
+
+// 哪一步失败都说明原因，可以再试一次。
+void UpdateTest::failedUpdateIsExplained()
+{
+    QFETCH(QString, obstacle);
+    QFETCH(platform::HttpResponse, response);
+    QFETCH(QString, prepareProblem);
+    QFETCH(QString, installProblem);
+    QFETCH(QString, problem);
+    offerUpdate();
+    QSignalSpy restart(m_updater.get(), &update::Updater::restartRequested);
+    FakeInstaller::obstacle = obstacle;
+    FakeInstaller::error = installProblem;
+    clickPushButton(m_settings.get(), "更新并重新启动");
+    // 不能替换程序时，不用等下载完就告诉用户。
+    QCOMPARE(bool(FakeHttpRequest::current), obstacle.isEmpty());
+    if (obstacle.isEmpty())
+        FakeHttpRequest::answer(response);
+    if (FakeInstaller::current)
+        FakeInstaller::finish(prepareProblem);
+    QCOMPARE(updateProblem(), problem);
+    QCOMPARE(updateStatus(), "有新版本 0.2.0");
+    QCOMPARE(clippedUpdateTexts(), QStringList());
+    QCOMPARE(restart.count(), 0);
+    QVERIFY(!FakeInstaller::current);
+
+    FakeInstaller::obstacle.clear();
+    FakeInstaller::error.clear();
+    clickPushButton(m_settings.get(), "更新并重新启动");
+    QCOMPARE(updateProblem(), "");
+    QCOMPARE(updateControl<QProgressBar>()->value(), 0);
+    finishDownload();
+    QCOMPARE(restart.count(), 1);
+}
+
+// 正在截图或录屏时可以下载，结束以后才替换程序和重新启动。
+void UpdateTest::updateWaitsForCapture()
+{
+    offerUpdate();
+    QSignalSpy restart(m_updater.get(), &update::Updater::restartRequested);
+    clickPushButton(m_settings.get(), "更新并重新启动");
+    m_updater->setCapturing(true);
+    m_updater->setCapturing(false);
+    FakeHttpRequest::answer({.status = 200, .body = kPackage});
+    m_updater->setCapturing(true);
+    FakeInstaller::finish();
+    QCOMPARE(updateStatus(), "0.2.0 已经准备好，截图或录屏结束后自动更新");
+    QCOMPARE(FakeInstaller::current->installs, 0);
+    QCOMPARE(restart.count(), 0);
+    m_updater->setCapturing(false);
+    QCOMPARE(FakeInstaller::current->installs, 1);
+    QCOMPARE(restart.count(), 1);
+}
+
+// 更新说明很长时在里面滚动，窗口不跟着变高，也不用左右滚动。
+void UpdateTest::longReleaseNotesCanBeScrolled()
+{
+    openUpdates();
+    const QSize size = m_settings->size();
+    FakeHttpRequest::answer(latestRelease("v0.2.0",
+                                          QString("- 修复一个问题\n").repeated(200)
+                                              + "- https://github.com/lainbo/stasis/" + QString(200, 'a')));
+    openUpdates();
+    QCOMPARE(m_settings->size(), size);
+    const auto *notes = updateControl<QTextEdit>();
+    QVERIFY(notes->verticalScrollBar()->maximum() > 0);
+    QCOMPARE(notes->horizontalScrollBar()->maximum(), 0);
+    QVERIFY(m_settings->rect().contains(QRect(notes->mapTo(m_settings.get(), QPoint()), notes->size())));
+}
+
+static const bool registered = registerTest<UpdateTest>();
+
+#include "UpdateTest.moc"

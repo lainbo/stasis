@@ -49,7 +49,7 @@ def main():
         end = end_column - 1 if line == end_line else None
         errors.append(f"{path}:{line}: 没有端到端测试运行到这里：{text.encode()[column - 1 : end].decode().strip()}")
     if errors:
-        errors.append("在 tests/e2e.cpp 里像用户那样操作到这些代码，并检查结果。运行不到的代码要删掉。")
+        errors.append("在 tests/e2e 里像用户那样操作到这些代码，并检查结果。运行不到的代码要删掉。")
     print("\n".join(errors) or "没有发现问题")
     return bool(errors)
 

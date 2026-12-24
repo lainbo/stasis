@@ -35,6 +35,9 @@ LIBRARIES = {
 DOCS = {"AGENTS.md": 2300, "README.md": None}
 DOC_SUFFIXES = {".md", ".mdc", ".mdx", ".txt", ".rst", ".adoc"}
 
+# 测试随着功能一直增加，放在一个文件里会越来越难读，改一行也要全部重新编译。
+MAX_TEST_LINES = 1000
+
 # 面板里的图标按这几个颜色替换成深色外观的颜色，写成别的值不会跟着变。菜单栏图标不经过替换，颜色不检查。
 ICON_COLORS = {"none", "#3a3a3c", "#fff"}
 MENU_BAR_ICONS = {"tray.svg", "tray-recording.svg"}
@@ -132,6 +135,12 @@ def check_source(path, preset_colors):
             report(path, text, match.start(), "弹出窗口每次显示之前要调用 platform::preparePopupWindow()")
 
 
+def check_test(path):
+    lines = (ROOT / path).read_text().count("\n")
+    if lines > MAX_TEST_LINES:
+        errors.append(f"{path}: {lines} 行，超过上限 {MAX_TEST_LINES}。按功能分出新的测试类，放进 tests/e2e，不要提高上限")
+
+
 def check_icon(path, primary_color):
     root = ET.parse(ROOT / path).getroot()
     if [root.get(name) for name in ("width", "height", "viewBox")] != ["24", "24", "0 0 24 24"]:
@@ -181,6 +190,8 @@ def main():
     for path in sources:
         if path.parts[0] == "src":
             check_source(path, preset_colors)
+        elif path.parts[0] == "tests":
+            check_test(path)
     primary_color = "#" + re.search(r"kPrimaryColor = QColor::fromRgb\(0x([0-9a-f]{6})\)", colors)[1]
     for path in files:
         if path.parts[:2] == ("resources", "icons"):
