@@ -5,7 +5,7 @@ set(QT_NO_PRIVATE_MODULE_WARNING ON)
 find_package(Qt6 REQUIRED COMPONENTS GuiPrivate Test)
 # 平台接口由 e2e.cpp 实现，头文件里的信号仍然要由 moc 生成。
 qt_add_executable(StasisE2E e2e.cpp "${CMAKE_SOURCE_DIR}/src/platform/GlobalHotkey.h")
-target_link_libraries(StasisE2E PRIVATE StasisCore Qt6::GuiPrivate Qt6::Test webm)
+target_link_libraries(StasisE2E PRIVATE StasisCore Qt6::GuiPrivate Qt6::Test webm ZXing)
 # 头文件里的内联函数可能用的是测试程序编译的那一份，也要记录。
 # 测试要逐个像素比较图片，不优化时占用的 CPU 时间多一倍，所以 Debug 构建里也优化。
 target_compile_options(StasisE2E PRIVATE ${coverage_options} -O2)

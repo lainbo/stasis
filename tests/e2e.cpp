@@ -68,7 +68,6 @@
 #include <QMessageBox>
 #include <QMimeData>
 #include <QMouseEvent>
-#include <QMutex>
 #include <QPainter>
 #include <QProgressBar>
 #include <QPushButton>
@@ -79,6 +78,7 @@
 #include <QScreen>
 #include <QScrollArea>
 #include <QScrollBar>
+#include <QSemaphore>
 #include <QSet>
 #include <QSettings>
 #include <QSignalSpy>
@@ -100,8 +100,10 @@
 #include <QWheelEvent>
 #include <QWindow>
 
+#include <BitMatrix.h>
 #include <mkvparser/mkvparser.h>
 #include <mkvparser/mkvreader.h>
+#include <qrcode/QRWriter.h>
 
 #include <private/qguiapplication_p.h>
 #include <qpa/qplatformtheme.h>
@@ -361,13 +363,6 @@ struct FakeFinder : platform::ElementFinder {
 
 // 系统能认出的电话和地址。
 const QStringList kKnownContacts{"021-61234567", "上海市浦东新区世纪大道100号"};
-// 代替二维码的色块，边长是物理像素。这个颜色的读不出内容，读得出的由 drawQr() 画。
-constexpr QRgb kQrColor = qRgb(255, 0, 255);
-constexpr int kQrSize = 120;
-// drawQr() 画过的二维码的内容，第几个就在 kQrColor 的绿色里加几。
-QStringList qrTexts;
-// 测试锁住它时，二维码一直识别不完。
-QMutex qrGate;
 
 // 正在进行的网络请求。收到的内容由测试决定。
 struct FakeHttpRequest : platform::HttpRequest {
@@ -658,26 +653,6 @@ QList<TextRange> findContacts(const QString &text)
     for (const QString &contact : kKnownContacts) {
         if (const qsizetype from = text.indexOf(contact); from >= 0)
             found.append({from, contact.size()});
-    }
-    return found;
-}
-
-QList<QrCode> findQrCodes(const QImage &image)
-{
-    const QMutexLocker lock(&qrGate);
-    QList<QrCode> found;
-    for (int y = 0; y < image.height(); ++y) {
-        for (int x = 0; x < image.width(); ++x) {
-            const QRgb color = image.pixel(x, y);
-            const int number = qGreen(color);
-            const QRect area(x, y, kQrSize, kQrSize);
-            // 只有一部分在图片里的认不出来。
-            const bool isCorner = color == kQrColor + qRgba(0, number, 0, 0) && number <= qrTexts.size()
-                && (x == 0 || image.pixel(x - 1, y) != color) && (y == 0 || image.pixel(x, y - 1) != color)
-                && image.rect().contains(area) && image.pixel(area.bottomRight()) == color;
-            if (isCorner)
-                found.append({area, qrTexts.value(number - 1)});
-        }
     }
     return found;
 }
@@ -1632,9 +1607,6 @@ void CaptureTest::cleanup()
     m_session.reset();
     m_settings.reset();
     qDeleteAll(pins());
-    // 还没有识别完的会读 qrTexts。
-    QThreadPool::globalInstance()->waitForDone();
-    qrTexts.clear();
     const QStringList unprepared = std::exchange(m_monitor.unprepared, {});
     QVERIFY2(unprepared.isEmpty(),
              qPrintable("显示之前没有用 platform::prepare…Window() 设置层级：" + unprepared.join(", ")));
@@ -9898,6 +9870,28 @@ QRect textArea(const QPoint &pos, const QString &prefix, const QString &text)
     return metrics.tightBoundingRect(text).translated(pos + QPoint(left, 0));
 }
 
+// 以 center 为正中，在 image 上画一个内容是 text 的二维码，返回它的范围，单位是图片的像素。
+QRect drawQr(QImage *image, const QPoint &center, const QString &text,
+             ZXing::CharacterSet encoding = ZXing::CharacterSet::UTF8)
+{
+    const ZXing::BitMatrix code =
+        ZXing::QRCode::Writer().setMargin(0).setEncoding(encoding).encode(text.toStdWString(), 0, 0);
+    // 边长接近 120 像素，每一格至少 2 像素。
+    const int cell = std::max(2, 120 / code.width());
+    const int side = code.width() * cell;
+    const QRect area(center - QPoint(side / 2, side / 2), QSize(side, side));
+    image->setDevicePixelRatio(1);
+    QPainter painter(image);
+    painter.fillRect(area.adjusted(-4 * cell, -4 * cell, 4 * cell, 4 * cell), Qt::white);
+    for (int y = 0; y < code.height(); ++y) {
+        for (int x = 0; x < code.width(); ++x) {
+            if (code.get(x, y))
+                painter.fillRect(QRect(area.topLeft() + QPoint(x, y) * cell, QSize(cell, cell)), Qt::black);
+        }
+    }
+    return area;
+}
+
 // 屏幕上的 area 在导出的图片里的内容。
 QImage partOf(const QImage &image, const QRect &area)
 {
@@ -9947,15 +9941,44 @@ QString CaptureTest::smartMosaicStatus() const
     return complete ? label->text() : "显示不全：" + label->text();
 }
 
-// 只盖住隐私信息，同一行里的其他文字仍然看得见。
+// 屏幕上的一行文字，只有 secret 是隐私信息。
+struct SecretLine {
+    QString before;
+    QString secret;
+    QString after;
+};
+
+QPoint secretLinePos(qsizetype line)
+{
+    return {120, 110 + int(line) * 22};
+}
+
+platform::ScreenFrame secretFrame(const QList<SecretLine> &lines)
+{
+    QList<std::pair<QPoint, QString>> texts;
+    for (const auto &[before, secret, after] : lines)
+        texts.append({secretLinePos(texts.size()), before + secret + after});
+    return textFrame(texts);
+}
+
+// covered 里只盖住了隐私信息，同一行里的其他文字和 blank 一样看得见。
+void verifyOnlySecretsCovered(const QList<SecretLine> &lines, const QImage &blank, const QImage &covered)
+{
+    for (qsizetype i = 0; i < lines.size(); ++i) {
+        const auto &[before, secret, after] = lines[i];
+        const QPoint pos = secretLinePos(i);
+        QVERIFY2(isCovered(partOf(covered, textArea(pos, before, secret))), qPrintable(secret));
+        // 紧挨着的一两个字可能盖住一点。
+        const QRect start = textArea(pos, {}, before.chopped(2));
+        const QRect end = textArea(pos, before + secret + after.first(3), after.sliced(3));
+        QVERIFY2(partOf(covered, start) == partOf(blank, start), qPrintable(before + secret));
+        QVERIFY2(partOf(covered, end) == partOf(blank, end), qPrintable(secret + after));
+    }
+}
+
 void CaptureTest::smartMosaicCoversPrivateContent()
 {
-    struct Line {
-        QString before;
-        QString secret;
-        QString after;
-    };
-    const QList<Line> lines{
+    const QList<SecretLine> lines{
         {"邮箱 ", "zhang.wei@example.com", " 用于接收各种通知"},
         {"手机号码：", "13812345678", "（已经验证过了）"},
         {"备用号码 ", "+86 139 1234 5678", " 只在上班时间接听"},
@@ -9970,13 +9993,9 @@ void CaptureTest::smartMosaicCoversPrivateContent()
         {"客服座机 ", "021-61234567", " 工作日有人接听"},
         {"收货地址：", "上海市浦东新区世纪大道100号", " 放在门口就行"},
     };
-    const auto place = [](qsizetype line) { return QPoint(120, 110 + int(line) * 22); };
-    QList<std::pair<QPoint, QString>> texts;
-    for (const Line &line : lines)
-        texts.append({place(texts.size()), line.before + line.secret + line.after});
-    platform::ScreenFrame frame = textFrame(texts);
-    const QRect code({500, 100}, QSize(kQrSize, kQrSize) / kScale);
-    QPainter(&frame.image).fillRect(code, QColor(kQrColor));
+    platform::ScreenFrame frame = secretFrame(lines);
+    const QRect code = drawQr(&frame.image, {1060, 260}, "https://example.com");
+    frame.image.setDevicePixelRatio(kScale);
     openWithSelection(frame);
     const QImage blank = exported();
     QVERIFY(openTool(toolSpec(Tool::Mosaic)));
@@ -9991,16 +10010,10 @@ void CaptureTest::smartMosaicCoversPrivateContent()
     QCOMPARE(smartMosaicStatus(), "盖住了 14 处，漏掉的点一下补上");
 
     const QImage covered = exported();
-    QVERIFY(isCovered(partOf(covered, code)));
-    for (qsizetype i = 0; i < lines.size(); ++i) {
-        const auto &[before, secret, after] = lines[i];
-        QVERIFY2(isCovered(partOf(covered, textArea(place(i), before, secret))), qPrintable(secret));
-        // 紧挨着的一两个字可能盖住一点。
-        const QRect start = textArea(place(i), {}, before.chopped(2));
-        const QRect end = textArea(place(i), before + secret + after.first(3), after.sliced(3));
-        QCOMPARE(partOf(covered, start), partOf(blank, start));
-        QCOMPARE(partOf(covered, end), partOf(blank, end));
-    }
+    QVERIFY(isCovered(covered.copy(code.translated(-kSelection.topLeft() * kScale))));
+    verifyOnlySecretsCovered(lines, blank, covered);
+    if (QTest::currentTestFailed())
+        return;
 
     // 算一步，一次撤销全部去掉。
     clickButton(toolbar(), "撤销");
@@ -10206,8 +10219,8 @@ void CaptureTest::smartMosaicCoversWholeLongCapture()
         painter.drawText(900, y, QString("第 %1 行").arg(y));
     painter.drawText(120, 300, "13812345678");
     painter.drawText(120, 4000, "13987654321");
-    painter.fillRect(QRect(120, 4400, kQrSize, kQrSize), QColor(kQrColor));
     painter.end();
+    const QRect code = drawQr(&page.page, {180, 4460}, "https://example.com");
     startLongCapture(page);
     page.scrollTo({0, 4300});
     const QImage blank = stoppedLongCapture();
@@ -10217,8 +10230,7 @@ void CaptureTest::smartMosaicCoversWholeLongCapture()
     QCOMPARE(smartMosaicStatus(), "盖住了 3 处，漏掉的点一下补上");
     const QImage covered = exported();
     const QPoint start = page.visible(kSelection, {}).topLeft();
-    for (const QRect &area :
-         {QRect(110, 270, 240, 40), QRect(110, 3970, 240, 40), QRect(120, 4400, kQrSize, kQrSize)}) {
+    for (const QRect &area : {QRect(110, 270, 240, 40), QRect(110, 3970, 240, 40), code}) {
         const QRect place = area.translated(-start);
         QVERIFY(blank.rect().contains(place));
         QVERIFY(isCovered(covered.copy(place)));
@@ -10266,20 +10278,36 @@ void CaptureTest::smartMosaicFollowsPin()
     QCOMPARE(difference(copiedPin(pin), blank.flipped(Qt::Horizontal)), "");
 }
 
-// 在 image 的 pos 画一个内容是 text 的二维码，单位是图片的像素。
-void drawQr(QImage *image, const QPoint &pos, const QString &text)
-{
-    qrTexts.append(text);
-    image->setDevicePixelRatio(1);
-    QPainter(image).fillRect(QRect(pos, QSize(kQrSize, kQrSize)), QColor(255, int(qrTexts.size()), 255));
-}
+// 占住后台线程，销毁或 release() 之前二维码一直识别不完。
+class BusyThreads {
+public:
+    BusyThreads() { occupy(); }
+    ~BusyThreads() { release(); }
+
+    void occupy()
+    {
+        m_count = QThreadPool::globalInstance()->maxThreadCount();
+        for (int i = 0; i < m_count; ++i)
+            QThreadPool::globalInstance()->start([this] { m_gate.acquire(); });
+    }
+
+    void release()
+    {
+        m_gate.release(std::exchange(m_count, 0));
+        QThreadPool::globalInstance()->waitForDone();
+    }
+
+private:
+    QSemaphore m_gate;
+    int m_count = 0;
+};
 
 // 白色的屏幕上有几个二维码，第一项是二维码正中在屏幕上的位置。
 platform::ScreenFrame qrFrame(const QList<std::pair<QPoint, QString>> &codes)
 {
     platform::ScreenFrame frame = plainFrame();
     for (const auto &[center, text] : codes)
-        drawQr(&frame.image, center * kScale - QPoint(kQrSize, kQrSize) / 2, text);
+        drawQr(&frame.image, center * kScale, text);
     frame.image.setDevicePixelRatio(kScale);
     return frame;
 }
@@ -10329,13 +10357,15 @@ void CaptureTest::qrCodeInSelectionIsMarked()
         {{700, 200}, "在选区外面"},
         {{600, 330}, "只有一半在选区里"},
     });
-    // 读不出内容的没有圆点。
-    QPainter(&frame.image).fillRect(QRect(450, 200, kQrSize / kScale, kQrSize / kScale), QColor(kQrColor));
-    QMutexLocker recognizing(&qrGate);
+    // 内容不是文字的没有圆点。
+    drawQr(&frame.image, {960, 460}, QStringLiteral("\u0001\u0002\u0003\u0004\u0005\u0006"),
+           ZXing::CharacterSet::BINARY);
+    frame.image.setDevicePixelRatio(kScale);
+    BusyThreads busy;
     openWithSelection(frame);
     const QImage before = shown();
     QVERIFY(repaintsEverythingChangedBy([&] {
-        recognizing.unlock();
+        busy.release();
         QTRY_COMPARE(qrMarkers(), QList{inside});
     }));
 
@@ -10345,7 +10375,7 @@ void CaptureTest::qrCodeInSelectionIsMarked()
     const auto [left, right] = std::ranges::minmax_element(changed, {}, &QPoint::x);
     const QRect dot(QPoint(left->x(), top->y()), QPoint(right->x(), bottom->y()));
     QVERIFY((dot.center() - inside * kScale).manhattanLength() <= 2);
-    QVERIFY(dot.width() >= 30 && dot.width() <= kQrSize / 2);
+    QVERIFY(dot.width() >= 30 && dot.width() <= 60);
     QCOMPARE(difference(exported(), frame.image.copy(QRect(kSelection.topLeft() * kScale, kSelection.size() * kScale))),
              "");
     // 鼠标移上去之前不显示内容。
@@ -10358,12 +10388,11 @@ void CaptureTest::qrMarkersFollowSelection()
     const QPoint second(660, 200);
     open({qrFrame({{first, "一"}, {second, "二"}})});
     // 第一次还没有识别完就改了选区，结果不能用在新的选区里。
-    QMutexLocker recognizing(&qrGate);
+    BusyThreads busy;
     drag(m_overlay, {200, 100}, {400, 300});
     drag(m_overlay, {250, 150}, {610, 150});
     QCOMPARE(m_overlay->selection().topLeft(), QPoint(560, 100));
-    recognizing.unlock();
-    QThreadPool::globalInstance()->waitForDone();
+    busy.release();
     QCoreApplication::processEvents();
     QCOMPARE(qrMarkers(), QList{second});
 
@@ -10376,13 +10405,12 @@ void CaptureTest::qrMarkersFollowSelection()
     QTRY_COMPARE(qrMarkers().size(), 2);
 
     // 识别完之前换过选区又换回来，不会叠上两层圆点。
-    recognizing.relock();
+    busy.occupy();
     for (const QPoint &pos : {QPoint(300, 280), QPoint(320, 280), QPoint(300, 280)}) {
         const QPoint edge(m_overlay->selection().x(), 280);
         drag(m_overlay, edge, pos);
     }
-    recognizing.unlock();
-    QThreadPool::globalInstance()->waitForDone();
+    busy.release();
     QCoreApplication::processEvents();
     QCOMPARE(qrMarkers(), QList{second});
 
@@ -10636,9 +10664,9 @@ void CaptureTest::qrMarkersFollowLongCapture()
 {
     ScrollingPage page({1360, 4000});
     // 滚动之后，第二个二维码停在第一个原来的位置。
-    drawQr(&page.page, {300, 300}, "第一个");
-    drawQr(&page.page, {300, 2000}, QString("很长\n").repeated(80));
-    const QPoint code = ScrollingPage::kArea.topLeft() + QPoint(300 + kQrSize / 2, 300 + kQrSize / 2) / kScale;
+    drawQr(&page.page, {360, 360}, "第一个");
+    drawQr(&page.page, {360, 2060}, QString("很长\n").repeated(80));
+    const QPoint code = ScrollingPage::kArea.topLeft() + QPoint(360, 360) / kScale;
     startLongCapture(page);
     page.scrollTo({0, 1700});
     stoppedLongCapture();

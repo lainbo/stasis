@@ -21,3 +21,7 @@ SVT-AV1（BSD-3-Clause-Clear，附带 AOM 专利许可）
 libwebm（BSD-3-Clause，附带专利许可）
   全文见 libwebm.txt。
   https://github.com/webmproject/libwebm
+
+ZXing-C++（Apache-2.0）
+  全文见 Apache-2.0.txt。它用到的 libzueci（BSD-3-Clause）和一段 UTF-8 解码代码（MIT）见 libzueci.txt。
+  https://github.com/zxing-cpp/zxing-cpp

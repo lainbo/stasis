@@ -1,5 +1,6 @@
 #include "capture/PrivateContent.h"
 
+#include "ocr/QrDetector.h"
 #include "ocr/TextRecognizer.h"
 #include "platform/ContentDetection.h"
 
@@ -108,7 +109,7 @@ PrivateContent findPrivateContent(const QImage &image, const QList<QRegularExpre
                 content.secrets.append(withMargin(segment.rangeBox(from, to)));
         }
     }
-    for (const auto &[area, text] : platform::findQrCodes(image)) {
+    for (const auto &[area, text] : ocr::findQrCodes(image)) {
         const int margin = area.width() / kCodeMarginRatio + 1;
         content.secrets.append(area.adjusted(-margin, -margin, margin, margin));
     }

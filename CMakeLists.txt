@@ -64,8 +64,14 @@ FetchContent_Declare(svtav1
     URL https://gitlab.com/AOMediaCodec/SVT-AV1/-/archive/v4.3.0/SVT-AV1-v4.3.0.tar.gz
     URL_HASH SHA256=95ce8fc2381ba707e65ac8b9b2e165915bfbe9cd4d2f7b0f58d64ce31bd98f6d
 )
+# 识别二维码的库，第一次配置时下载源码，编译进程序里。
+FetchContent_Declare(zxing
+    URL https://github.com/zxing-cpp/zxing-cpp/releases/download/v3.2.2/zxing-cpp-3.2.2.tar.gz
+    URL_HASH SHA256=b862b3207e482f9259be0f9bde70c009e632969d0caf35807143c80153182dfb
+    SOURCE_SUBDIR core
+)
 block()
-    # 不优化时编码跟不上屏幕，所以 Debug 构建里也用优化过的。
+    # 不优化时编码跟不上屏幕，识别二维码也慢，所以 Debug 构建里也用优化过的。
     set(CMAKE_BUILD_TYPE Release)
     set(CMAKE_COMPILE_WARNING_AS_ERROR OFF)
     set(CMAKE_AUTOMOC OFF)
@@ -74,7 +80,12 @@ block()
     set(BUILD_TESTING OFF)
     set(BUILD_APPS OFF)
     set(LOG_QUIET ON)
-    FetchContent_MakeAvailable(svtav1)
+    # 只识别二维码，不要其他条码。端到端测试还用它画二维码。
+    foreach(format 1D AZTEC DATAMATRIX MAXICODE PDF417)
+        set(ZXING_ENABLE_${format} OFF)
+    endforeach()
+    set(ZXING_WRITERS OLD)
+    FetchContent_MakeAvailable(svtav1 zxing)
 endblock()
 # 它自己的 CMakeLists.txt 会改掉整个项目的编译选项，所以只下载，在这里编译用到的文件。
 FetchContent_Declare(libwebm
@@ -116,7 +127,7 @@ file(GLOB core_sources CONFIGURE_DEPENDS
 qt_add_library(StasisCore STATIC ${core_sources})
 target_link_libraries(StasisCore
     PUBLIC StasisAnnotation Qt6::Widgets
-    PRIVATE Qt6::Concurrent onnxruntime SvtAv1Enc webm
+    PRIVATE Qt6::Concurrent onnxruntime SvtAv1Enc webm ZXing
 )
 # 长截图和录屏每秒要处理几十帧画面，文字识别要逐个像素处理图片。不优化时慢好几倍，所以 Debug 构建里也优化。
 set_source_files_properties(
@@ -174,7 +185,6 @@ target_link_libraries(Stasis PRIVATE
     "-framework Security"
     "-framework ServiceManagement"
     "-framework VideoToolbox"
-    "-framework Vision"
 )
 
 set_target_properties(Stasis PROPERTIES

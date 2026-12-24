@@ -1,7 +1,7 @@
 #include "capture/QrCodes.h"
 
 #include "capture/PanelLayout.h"
-#include "platform/ContentDetection.h"
+#include "ocr/QrDetector.h"
 #include "ui/Icon.h"
 #include "ui/Panel.h"
 
@@ -182,7 +182,7 @@ void QrCodes::find(const QImage &image, const QRect &pixels)
     qDeleteAll(m_markers);
     m_markers.clear();
     const auto showCodes = [this, pixels, search = ++m_searches,
-                            scale = image.devicePixelRatio()](const QList<platform::QrCode> &codes) {
+                            scale = image.devicePixelRatio()](const QList<ocr::QrCode> &codes) {
         // 识别时换了选区。
         if (search != m_searches)
             return;
@@ -193,7 +193,7 @@ void QrCodes::find(const QImage &image, const QRect &pixels)
         }
         emit found();
     };
-    QtConcurrent::run([image, pixels] { return platform::findQrCodes(image.copy(pixels)); }).then(this, showCodes);
+    QtConcurrent::run([image, pixels] { return ocr::findQrCodes(image.copy(pixels)); }).then(this, showCodes);
 }
 
 void QrCodes::place(const QPoint &offset, const QRect &visible)
