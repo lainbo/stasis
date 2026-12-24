@@ -97,6 +97,7 @@ Mp4Writer::Mp4Writer(const QString &path, const QSize &size, int framesPerSecond
     startMediaFoundation();
     const auto attributes = createAttributes(
         {{MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, std::min(size.width(), size.height()) >= kMinHardwareSide}});
+    // 索引写在文件末尾，有的网站要下载完才能播放。系统把它移到开头的选项会写坏文件。
     winrt::check_hresult(attributes->SetGUID(MF_TRANSCODE_CONTAINERTYPE, MFTranscodeContainerType_MPEG4));
     convertWithGraphicsCard(attributes);
     winrt::check_hresult(MFCreateSinkWriterFromURL(reinterpret_cast<const wchar_t *>(path.utf16()), nullptr,

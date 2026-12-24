@@ -208,7 +208,7 @@ public:
             if (m_screen.isNull())
                 continue;
             sendFrame();
-            // 负数表示从现在开始过多久。
+            // 负数表示从现在开始过多久。自动重复的定时器只能隔整数毫秒，画面每隔几秒会卡一下，所以每一帧都重新定时。
             LARGE_INTEGER delay;
             delay.QuadPart = std::min(systemTime() - m_start - timeOf(m_lastFrame + 1), qint64(0));
             winrt::check_bool(SetWaitableTimer(timer.get(), &delay, 0, nullptr, nullptr, FALSE));

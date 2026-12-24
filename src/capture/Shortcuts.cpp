@@ -178,6 +178,7 @@ QKeySequence Shortcuts::shortcut(const Command &command) const
 
 void Shortcuts::setShortcut(const Command &command, const QKeySequence &shortcut)
 {
+    // 和默认的相同时不保存，以后改了默认值，没有改过的用户跟着变。
     if (shortcut == command.defaultShortcut)
         QSettings().remove(settingsKeyOf(command));
     else

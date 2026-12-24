@@ -32,12 +32,13 @@ LIBRARIES = {
 }
 
 # 允许存在的文档和字节数上限。AGENTS.md 每次会话都会整份读进上下文，上限贴近现有大小，要加内容就得先删。
-DOCS = {"AGENTS.md": 2300, "README.md": None, "需求与技术方案.md": None}
+DOCS = {"AGENTS.md": 2300, "README.md": None}
 DOC_SUFFIXES = {".md", ".mdc", ".mdx", ".txt", ".rst", ".adoc"}
 
 # 面板里的图标按这几个颜色替换成深色外观的颜色，写成别的值不会跟着变。菜单栏图标不经过替换，颜色不检查。
 ICON_COLORS = {"none", "#3a3a3c", "#fff"}
 MENU_BAR_ICONS = {"tray.svg", "tray-recording.svg"}
+# QtSvg 对滤镜、遮罩和样式表的支持不完整，<text> 会跟着电脑上的字体变。
 ICON_ELEMENTS = {"path", "rect", "circle", "ellipse"}
 
 HAN = re.compile(r"[\u4e00-\u9fff]")

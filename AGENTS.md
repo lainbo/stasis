@@ -1,6 +1,6 @@
 # Stasis 开发约定
 
-常驻菜单栏的截图工具，用 C++20 和 Qt 6 Widgets 编写，系统相关部分在 macOS 上用 Objective-C++，在 Windows 上用 C++/WinRT。功能编号、技术选型、难点、参考项目和图标规范见[需求与技术方案.md](需求与技术方案.md)，做新功能或画图标前先读对应的一节。
+常驻菜单栏的截图工具，用 C++20 和 Qt 6 Widgets 编写，系统相关部分在 macOS 上用 Objective-C++，在 Windows 上用 C++/WinRT。功能和用法见 [README.md](README.md)，这样实现的原因写在代码旁的注释里，画图标前先读 [Icon.h](src/ui/Icon.h)。
 
 ## 每次改动
 
@@ -24,5 +24,5 @@ cmake --workflow --preset debug
 ## 检查管不到的
 
 - `src/app` 和 `src/platform`：截屏、权限、全局快捷键、窗口层级不在端到端测试里。改了要运行 `build/debug/Stasis.app` 实际操作；自己操作不了就请用户试，并说明哪些没有验证。旧的实例还在运行时，`open` 不会启动新程序，要先从菜单栏退出。
-- 参考项目里 GPL 的只能参考思路，不能复制代码，许可证见需求文档第 5 节。Stasis 用 MIT 许可证。
+- Stasis 用 MIT 许可证。参考别的项目时，GPL 和 LGPL 的（macshot、Flameshot、ksnip、kImageAnnotator、Snow Shot、ShareX、eSearch）只能参考思路，不能复制代码；MIT 的（Capso、capcap、ScrollSnap、Sparkle）复制时保留版权声明。
 - 注释、界面文字、文档和提交说明用简体中文。用户要求时才提交。

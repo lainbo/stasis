@@ -17,7 +17,7 @@ namespace stasis::annotation {
 // 贴图翻转、旋转或缩放后换成新的，已有的马赛克继续用原来的，颜色不变。
 class MosaicTextures {
 public:
-    // Style::variant 的取值。
+    // Style::variant 的取值。Pixels 的颜色来自截图，知道字体和排版时仍可能比对出原文，盖住敏感内容要用 Noise。
     enum Variant { Pixels = 0, Noise = 1 };
 
     explicit MosaicTextures(const QImage &source);

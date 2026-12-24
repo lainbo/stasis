@@ -8,7 +8,8 @@
 
 namespace stasis::platform {
 
-// 录屏时把电脑播放的声音和麦克风的声音按时间混成一条 48 kHz 的双声道。位置从第一帧画面算起，单位是样本。
+// 录屏时把电脑播放的声音和麦克风的声音按时间混成一条 48 kHz 的双声道，因为播放器通常只放第一条音轨。
+// 位置从第一帧画面算起，单位是样本。
 class SoundMixer {
 public:
     static constexpr int kSampleRate = 48000;

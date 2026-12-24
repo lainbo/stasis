@@ -55,6 +55,7 @@ winrt::com_ptr<ID3D11Texture2D> textureOf(const CapturedFrame &frame);
 QImage readPixels(const winrt::com_ptr<ID3D11Texture2D> &texture, const QRect &area);
 
 // 让截到的画面里没有本程序的窗口，返回处理过的窗口。贴图可以留着。
+// 这期间别的截屏、录屏和远程控制程序也看不到这些窗口。
 std::vector<HWND> hideOwnWindows(bool includesPinned);
 void showInCapture(const std::vector<HWND> &windows);
 

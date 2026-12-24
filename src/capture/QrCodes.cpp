@@ -31,7 +31,7 @@ constexpr qreal kDotRadius = 7;
 constexpr int kMaxTextWidth = 300;
 constexpr int kMaxTextHeight = 160;
 
-// text 整个是网址时返回它，否则为空。
+// text 整个是网址时返回它，否则为空。其他协议会启动别的程序，不算网址。
 QUrl webAddress(const QString &text)
 {
     const QUrl url(text.trimmed(), QUrl::StrictMode);

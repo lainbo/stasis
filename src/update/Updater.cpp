@@ -23,6 +23,7 @@ namespace {
 
 using namespace std::chrono_literals;
 
+// 最新的正式版本，不包括草稿和预发布的。不登录时，同一个网络每小时最多查 60 次。
 constexpr auto kLatestRelease = "https://api.github.com/repos/lainbo/stasis/releases/latest";
 // 安装包的文件名在版本号后面的部分，和 scripts/package.sh、scripts/package.ps1 生成的一样。
 #ifdef Q_OS_WIN
@@ -216,6 +217,7 @@ void Updater::setProgress(int percent)
 void Updater::prepare(const platform::HttpResponse &response)
 {
     QString problem = problemWith(response);
+    // 安装包和校验值都来自 GitHub，所以只能发现下载出错。Windows 的安装包没有签名，有人用作者的账号换掉它时发现不了。
     if (problem.isEmpty()
         && m_release.packageDigest
             != "sha256:" + QCryptographicHash::hash(response.body, QCryptographicHash::Sha256).toHex())

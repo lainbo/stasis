@@ -14,6 +14,7 @@ class QKeyEvent;
 namespace stasis {
 
 // 用 W、A、S、D 和方向键移动鼠标：按一下移动 1 个逻辑像素，按住时连续移动，按住两个相邻的方向键走斜线。
+// macOS 的指针只能停在整数的逻辑像素上，Retina 屏幕上也不能只移动 1 个物理像素。
 // 移动的是系统的鼠标指针，窗口收到的也是普通的鼠标移动，所以框选、画标注、拖手柄、拖贴图都能用，不需要各自处理按键。
 class MouseKeys : public QObject {
 public:

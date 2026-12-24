@@ -15,6 +15,7 @@
 #include <vector>
 
 // 用 PaddleOCR 的 PP-OCRv6 small 模型：先用检测模型找出每行文字的位置，再用识别模型逐行识别。
+// medium 模型识别屏幕截图没有更准，却要三倍以上的时间。macOS 自带的识别会漏掉并排的整栏文字，长图里大部分认不出。
 // 图片的处理方法和下面的参数来自模型自带的 inference.yml，以及 PaddleX 里对应的实现。
 
 namespace stasis::ocr {
@@ -218,10 +219,11 @@ QRect Segment::rangeBox(qsizetype from, qsizetype to) const
 QList<Segment> recognizeSegments(const QImage &image)
 {
     QImage source = image.convertToFormat(QImage::Format_RGB32);
-    // 后面都按图片自己的像素计算。
+    // 后面都按图片自己的像素计算。Retina 截图也不缩小，缩小一半时，终端里成列的小字识别率从 97% 降到 85%。
     source.setDevicePixelRatio(1);
     // Windows 的官方版本默认把使用数据发给微软。创建 Env 时就会发送，要在那之前关掉。这个函数不使用参数。
     Ort::ThrowOnError(Ort::GetApi().DisableTelemetryEvents(nullptr));
+    // 每次识别都重新加载模型，只要 35 毫秒，用完就释放识别时占用的几百 MB 内存。
     const Ort::Env env;
     Ort::Session detection = openModel(env, QStringLiteral("/models/detection.onnx"), Ort::SessionOptions());
     QList<Segment> segments = detectSegments(detection, source);

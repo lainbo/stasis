@@ -18,7 +18,7 @@ public:
     ~GlobalHotkey() override;
 
     // 注册快捷键，替换之前注册的那个。只使用 shortcut 的第一个组合键。
-    // 按键不受支持或已被其他程序占用时返回 false。
+    // 按键不受支持或已被其他程序占用时返回 false。macOS 通常不报告占用，其他程序或系统正在用的也返回 true。
     bool setShortcut(const QKeySequence &shortcut);
     QKeySequence shortcut() const;
 

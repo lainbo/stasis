@@ -5,6 +5,8 @@
 #include <QFile>
 #include <QPainter>
 
+// 系统的 Windows Imaging Component 写不了 AVIF，装了 AV1 扩展也会报告找不到编码器，所以自己编码和写文件头。
+
 namespace stasis::platform {
 
 namespace {

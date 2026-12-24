@@ -70,7 +70,7 @@ const QList<ImageFormat> &imageFormats()
 {
     static const QList<ImageFormat> formats{
         {QStringLiteral("png"), QStringLiteral("PNG"), tr("画面没有损失，哪里都能打开"), kUnlimited, -1},
-        // 100 表示无损。
+        // 100 表示无损。文字多的截图用有损压缩，文件反而更大。
         {QStringLiteral("webp"), QStringLiteral("WebP"), tr("画面没有损失，文件比 PNG 小"), 16383, 100},
         // 高于 90 时才保留全部颜色，否则彩色的文字会发糊。
         {QStringLiteral("jpg"), QStringLiteral("JPG"), tr("画面稍有损失，哪里都能打开"), 65500, 92},
