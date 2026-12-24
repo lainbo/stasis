@@ -97,7 +97,7 @@ public:
         [NSFileManager.defaultManager removeItemAtURL:m_folder error:nil];
     }
 
-    QString install() override
+    QString install(bool) override
     {
         if (renamex_np(m_newApp.fileSystemRepresentation, m_app.fileSystemRepresentation, RENAME_SWAP) == 0)
             return {};

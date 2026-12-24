@@ -47,13 +47,13 @@ public:
     ~SetupInstaller() override
     {
         m_saving.waitForFinished();
-        if (pendingUpdate.isEmpty())
+        if (pendingUpdate.package.isEmpty())
             removeUsedUpdate();
     }
 
-    QString install() override
+    QString install(bool showsProgress) override
     {
-        pendingUpdate = packagePath();
+        pendingUpdate = {packagePath(), showsProgress};
         return {};
     }
 

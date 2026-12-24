@@ -5,8 +5,8 @@
 #include "ui/Alerts.h"
 
 #include <QCheckBox>
-#include <QGridLayout>
 #include <QGuiApplication>
+#include <QVBoxLayout>
 
 namespace stasis::settings {
 
@@ -43,12 +43,8 @@ GeneralPage::GeneralPage()
     content->contentLayout()->addWidget(card);
     content->contentLayout()->addStretch();
 
-    auto *row = new QWidget(card);
-    auto *button = new QCheckBox(tr("开机时自动启动"), row);
-    // 和“外观”里的一样，布局不把按钮四周的空白算在外面。
-    button->setAttribute(Qt::WA_LayoutUsesWidgetRect);
-    createRowLayout(row)->addWidget(button);
-    card->layout()->addWidget(row);
+    auto *button = new QCheckBox(tr("开机时自动启动"));
+    addOption(card, button);
 
     const auto refresh = [button] { button->setChecked(platform::loginItem() == platform::LoginItem::On); };
     refresh();

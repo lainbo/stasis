@@ -8,6 +8,8 @@
 #include <functional>
 #include <memory>
 
+class QTimer;
+
 namespace stasis::platform {
 class HttpRequest;
 struct HttpResponse;
@@ -17,6 +19,7 @@ class UpdateInstaller;
 namespace stasis::update {
 
 // 从 GitHub 的 Release 检查新版本，下载并替换现在的程序。创建后马上检查一次，之后每天一次。
+// 找到以后要不要自动下载和安装由用户选择，保存在 QSettings 里。
 class Updater : public QObject {
     Q_OBJECT
 
@@ -25,13 +28,13 @@ public:
         // 还没有检查过，或者检查失败了。
         Unknown,
         UpToDate,
-        // 有新版本，还没有开始更新，或者更新失败了。
+        // 有新版本，还没有开始下载，或者更新失败了。
         Available,
         Checking,
         Downloading,
         // 正在检查签名和替换程序。
         Installing,
-        // 准备好了，等截图或录屏结束再替换程序。
+        // 准备好了，等合适的时候再替换程序。
         Waiting,
     };
 
@@ -39,7 +42,7 @@ public:
     ~Updater() override;
 
     Stage stage() const { return m_stage; }
-    // 用户点的检查或更新为什么失败，没有失败时为空。自动检查失败时不说明。
+    // 检查或更新为什么失败，没有失败时为空。自动检查失败时不说明。
     QString problem() const { return m_problem; }
     // 新版本的版本号，没有新版本时为空。
     QString newVersion() const { return m_release.version; }
@@ -48,8 +51,17 @@ public:
     // 已经下载了百分之几。
     int progress() const { return m_progress; }
 
+    // 找到新版本以后自动下载。
+    bool downloadsAutomatically() const;
+    void setDownloadsAutomatically(bool automatic);
+    // 下载好以后，等用户不用 Stasis 时自动安装。不自动下载时也不自动安装，重新打开自动下载后回到原来的选择。
+    bool installsAutomatically() const;
+    void setInstallsAutomatically(bool automatic);
+
     void check();
-    // 下载并安装新版本，stage() 是 Available 时才能调用。完成后发出 restartRequested()。
+    // 有新版本，并且还没有调用过 update()。正在自动下载时要等它准备好。
+    bool canUpdate() const { return m_stage == Stage::Available || (m_stage == Stage::Waiting && !m_isRequested); }
+    // 马上下载并安装新版本，canUpdate() 时才能调用。完成后发出 restartRequested()。
     void update();
     // 正在截图或录屏时不替换程序，也不重新启动，等它结束。
     void setCapturing(bool capturing);
@@ -76,16 +88,25 @@ private:
     void checkIfDue();
     // 查询最新的版本，失败时调用 onProblem，参数是原因。
     void requestLatest(std::function<void(const QString &)> onProblem);
+    // m_release 是新版本，用户选了自动下载时开始下载。
+    void offer();
+    void download();
     void setProgress(int percent);
     // 下载好了，检查内容并准备安装。
     void prepare(const platform::HttpResponse &response);
+    // 准备好了，现在合适就安装，否则过几分钟再看。
+    void installWhenSuitable();
     void install();
 
     Stage m_stage = Stage::Unknown;
     QString m_problem;
     Release m_release;
     int m_progress = 0;
+    // 用户要求马上更新，准备好以后不用等他不用 Stasis。
+    bool m_isRequested = false;
     bool m_isCapturing = false;
+    // 准备好以后，或者截图、录屏结束以后开始计时，到时间看一次用户是不是没有在用 Stasis。
+    QTimer *m_idleTimer = nullptr;
     // 到这时才需要再自动检查。
     QDeadlineTimer m_nextCheck;
     // 正在进行的检查或下载，同一时间只有一个。

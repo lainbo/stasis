@@ -2,6 +2,7 @@
 
 #include "ui/Colors.h"
 
+#include <QCheckBox>
 #include <QGraphicsOpacityEffect>
 #include <QGridLayout>
 #include <QLabel>
@@ -97,6 +98,17 @@ QGridLayout *createRowLayout(QWidget *row)
     layout->setContentsMargins(12, 6, 12, 6);
     layout->setHorizontalSpacing(12);
     layout->setVerticalSpacing(4);
+    return layout;
+}
+
+QGridLayout *addOption(Card *card, QCheckBox *option)
+{
+    auto *row = new QWidget(card);
+    // 和“外观”里的一样，布局不把按钮四周的空白算在外面。
+    option->setAttribute(Qt::WA_LayoutUsesWidgetRect);
+    QGridLayout *layout = createRowLayout(row);
+    layout->addWidget(option);
+    card->layout()->addWidget(row);
     return layout;
 }
 

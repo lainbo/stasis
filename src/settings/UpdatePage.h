@@ -2,6 +2,7 @@
 
 #include <QWidget>
 
+class QCheckBox;
 class QLabel;
 class QProgressBar;
 class QPushButton;
@@ -13,7 +14,7 @@ class Updater;
 
 namespace stasis::settings {
 
-// 设置里的“更新”：检查新版本，显示它的更新说明，下载并安装。
+// 设置里的“更新”：检查新版本，显示它的更新说明，下载并安装，选择要不要自动下载和安装。
 class UpdatePage : public QWidget {
     Q_OBJECT
 
@@ -32,6 +33,8 @@ private:
     QLabel *m_effect = nullptr;
     QProgressBar *m_progress = nullptr;
     QLabel *m_problem = nullptr;
+    QCheckBox *m_downloadOption = nullptr;
+    QCheckBox *m_installOption = nullptr;
     // 更新说明连同上面的标题，没有说明时隐藏。
     QWidget *m_notesArea = nullptr;
     QTextBrowser *m_notes = nullptr;

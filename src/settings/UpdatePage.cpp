@@ -3,6 +3,7 @@
 #include "settings/PageLayout.h"
 #include "update/Updater.h"
 
+#include <QCheckBox>
 #include <QCoreApplication>
 #include <QGridLayout>
 #include <QLabel>
@@ -26,6 +27,8 @@ constexpr qreal kNotesMargin = 12;
 UpdatePage::UpdatePage(Updater *updater)
     : m_updater(updater)
     , m_checkButton(new QPushButton(tr("检查更新"), this))
+    , m_downloadOption(new QCheckBox(tr("自动下载更新")))
+    , m_installOption(new QCheckBox(tr("自动安装更新")))
 {
     m_checkButton->setObjectName("check");
     createHeader(this, tr("更新"), m_checkButton, tr("当前版本 %1").arg(QCoreApplication::applicationVersion()));
@@ -54,6 +57,13 @@ UpdatePage::UpdatePage(Updater *updater)
     card->layout()->addWidget(row);
     content->addWidget(card);
 
+    auto *options = new Card(this);
+    addOption(options, m_downloadOption);
+    QLabel *installHint = createDetail(tr("几分钟没有截图，也没有开着设置和固定的图片时，安装并重新启动。"), options);
+    installHint->setWordWrap(true);
+    addOption(options, m_installOption)->addWidget(installHint);
+    content->addWidget(options);
+
     m_notesArea = new QWidget(this);
     auto *notesLayout = new QVBoxLayout(m_notesArea);
     notesLayout->setContentsMargins(0, kGroupSpacing, 0, 0);
@@ -72,6 +82,8 @@ UpdatePage::UpdatePage(Updater *updater)
 
     connect(m_checkButton, &QPushButton::clicked, updater, &Updater::check);
     connect(m_updateButton, &QPushButton::clicked, updater, &Updater::update);
+    connect(m_downloadOption, &QCheckBox::clicked, updater, &Updater::setDownloadsAutomatically);
+    connect(m_installOption, &QCheckBox::clicked, updater, &Updater::setInstallsAutomatically);
     connect(updater, &Updater::changed, this, &UpdatePage::refresh);
     connect(updater, &Updater::progressed, m_progress, &QProgressBar::setValue);
     m_progress->setValue(updater->progress());
@@ -95,7 +107,8 @@ QString UpdatePage::statusText() const
     case Updater::Stage::Installing:
         return tr("正在安装 %1…").arg(version);
     case Updater::Stage::Waiting:
-        return tr("%1 已经准备好，截图或录屏结束后自动更新").arg(version);
+        return m_updater->canUpdate() ? tr("%1 已经下载好").arg(version)
+                                      : tr("%1 已经准备好，截图或录屏结束后自动更新").arg(version);
     }
     Q_UNREACHABLE_RETURN({});
 }
@@ -103,7 +116,7 @@ QString UpdatePage::statusText() const
 void UpdatePage::refresh()
 {
     const Updater::Stage stage = m_updater->stage();
-    const bool canUpdate = stage == Updater::Stage::Available;
+    const bool canUpdate = m_updater->canUpdate();
     m_checkButton->setEnabled(stage < Updater::Stage::Checking);
     m_status->setText(statusText());
     m_updateButton->setVisible(canUpdate);
@@ -111,6 +124,9 @@ void UpdatePage::refresh()
     m_progress->setVisible(stage == Updater::Stage::Downloading);
     m_problem->setText(m_updater->problem());
     m_problem->setVisible(!m_problem->text().isEmpty());
+    m_downloadOption->setChecked(m_updater->downloadsAutomatically());
+    m_installOption->setChecked(m_updater->installsAutomatically());
+    m_installOption->setEnabled(m_updater->downloadsAutomatically());
     // 重新设置内容会回到开头，内容没变时保持用户看到的地方。
     if (const QString notes = m_updater->releaseNotes(); notes != m_shownNotes) {
         m_shownNotes = notes;

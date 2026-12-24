@@ -3,13 +3,15 @@
 #include "platform/HttpRequest.h"
 #include "platform/UpdateInstaller.h"
 
-#include <QCoreApplication>
+#include <QApplication>
 #include <QCryptographicHash>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QSettings>
 #include <QTimer>
 #include <QVersionNumber>
+#include <QWidget>
 
 #include <algorithm>
 #include <chrono>
@@ -31,6 +33,13 @@ constexpr auto kPackageEnding = ".dmg";
 constexpr auto kCheckInterval = 24h;
 // 每隔这么久看一次有没有到时间。检查失败时不用等一天，电脑睡眠以后也不会错过。
 constexpr auto kTimerInterval = 1h;
+// 这么久没有截图，才算没有在用 Stasis。
+constexpr auto kIdleTime = 5min;
+
+constexpr auto kDownloadsKey = "update/downloadsAutomatically";
+constexpr auto kInstallsKey = "update/installsAutomatically";
+// 最近一次安装的版本。
+constexpr auto kInstalledKey = "update/installedVersion";
 
 // 没有得到内容的原因，得到时为空。
 QString problemWith(const platform::HttpResponse &response)
@@ -42,14 +51,28 @@ QString problemWith(const platform::HttpResponse &response)
     return {};
 }
 
+// 开着设置、固定在屏幕上的图片或者提示框。
+bool hasOpenWindow()
+{
+    return std::ranges::any_of(QApplication::topLevelWidgets(), &QWidget::isVisible);
+}
+
 } // namespace
 
 Updater::Updater(QObject *parent)
     : QObject(parent)
+    , m_idleTimer(new QTimer(this))
 {
-    auto *timer = new QTimer(this);
-    connect(timer, &QTimer::timeout, this, &Updater::checkIfDue);
-    timer->start(kTimerInterval);
+    auto *checkTimer = new QTimer(this);
+    checkTimer->setObjectName("check");
+    connect(checkTimer, &QTimer::timeout, this, &Updater::checkIfDue);
+    checkTimer->start(kTimerInterval);
+    m_idleTimer->setObjectName("idle");
+    m_idleTimer->setInterval(kIdleTime);
+    connect(m_idleTimer, &QTimer::timeout, this, [this] {
+        if (installsAutomatically() && !m_isCapturing && !hasOpenWindow())
+            install();
+    });
     checkIfDue();
 }
 
@@ -65,7 +88,37 @@ void Updater::enter(Stage stage, const QString &problem)
 void Updater::fail(const QString &problem)
 {
     m_installer.reset();
+    m_isRequested = false;
     enter(m_release.version.isEmpty() ? Stage::Unknown : Stage::Available, problem);
+}
+
+bool Updater::downloadsAutomatically() const
+{
+    return QSettings().value(kDownloadsKey, true).toBool();
+}
+
+void Updater::setDownloadsAutomatically(bool automatic)
+{
+    QSettings().setValue(kDownloadsKey, automatic);
+    if (automatic && m_stage == Stage::Available) {
+        offer();
+    } else if (!automatic && m_stage == Stage::Downloading && !m_isRequested) {
+        m_request.reset();
+        enter(Stage::Available);
+    } else {
+        emit changed();
+    }
+}
+
+bool Updater::installsAutomatically() const
+{
+    return downloadsAutomatically() && QSettings().value(kInstallsKey, true).toBool();
+}
+
+void Updater::setInstallsAutomatically(bool automatic)
+{
+    QSettings().setValue(kInstallsKey, automatic);
+    emit changed();
 }
 
 void Updater::check()
@@ -116,11 +169,32 @@ void Updater::requestLatest(std::function<void(const QString &)> onProblem)
                 .packageSize = package["size"].toInteger(),
                 .packageDigest = package["digest"].toString(),
             };
-            enter(Stage::Available);
+            offer();
         });
 }
 
+void Updater::offer()
+{
+    // Windows 的安装包没有装好时会重新打开旧版本，再自动安装会一次又一次地重新启动。
+    if (QSettings().value(kInstalledKey).toString() == m_release.version) {
+        fail(tr("已经安装过 %1，但现在运行的还是旧版本，请再试一次").arg(m_release.version));
+        return;
+    }
+    enter(Stage::Available);
+    if (downloadsAutomatically())
+        download();
+}
+
 void Updater::update()
+{
+    m_isRequested = true;
+    if (m_stage == Stage::Waiting)
+        installWhenSuitable();
+    else
+        download();
+}
+
+void Updater::download()
 {
     if (const QString problem = platform::problemWithUpdating(); !problem.isEmpty()) {
         fail(problem);
@@ -147,34 +221,47 @@ void Updater::prepare(const platform::HttpResponse &response)
             != "sha256:" + QCryptographicHash::hash(response.body, QCryptographicHash::Sha256).toHex())
         problem = tr("收到的内容和发布的安装包不一样，请再试一次");
     if (!problem.isEmpty()) {
+        // 网络断了和检查失败时一样，一小时后再试。
+        if (!response.error.isEmpty())
+            m_nextCheck = {};
         fail(tr("下载失败：%1").arg(problem));
         return;
     }
     enter(Stage::Installing);
     m_installer = platform::prepareUpdate(response.body, m_release.version, [this](const QString &reason) {
-        if (!reason.isEmpty())
-            fail(tr("安装失败：%1").arg(reason));
-        else if (m_isCapturing)
-            enter(Stage::Waiting);
+        if (reason.isEmpty())
+            installWhenSuitable();
         else
-            install();
+            fail(tr("安装失败：%1").arg(reason));
     });
+}
+
+void Updater::installWhenSuitable()
+{
+    enter(Stage::Waiting);
+    if (m_isRequested && !m_isCapturing)
+        install();
+    else
+        m_idleTimer->start();
 }
 
 void Updater::setCapturing(bool capturing)
 {
     m_isCapturing = capturing;
-    if (!capturing && m_stage == Stage::Waiting)
-        install();
+    if (m_stage == Stage::Waiting)
+        installWhenSuitable();
 }
 
 void Updater::install()
 {
+    m_idleTimer->stop();
     enter(Stage::Installing);
-    if (const QString reason = m_installer->install(); reason.isEmpty())
-        emit restartRequested();
-    else
+    if (const QString reason = m_installer->install(m_isRequested); !reason.isEmpty()) {
         fail(tr("安装失败：%1").arg(reason));
+        return;
+    }
+    QSettings().setValue(kInstalledKey, m_release.version);
+    emit restartRequested();
 }
 
 } // namespace stasis::update
