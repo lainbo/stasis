@@ -37,18 +37,18 @@ private:
 
 void ShortcutTest::shortcutsOpenEveryTool()
 {
-    // 数字键从 1 开始，按工具栏里的顺序。
-    const QStringList names{"箭头", "直线", "矩形", "圆形", "聚光灯", "文字", "序号", "荧光笔", "马赛克"};
+    // 数字键从 1 到 9，最后是 0。
+    const QStringList names{"箭头", "直线", "矩形", "圆形", "聚光灯", "文字", "序号", "荧光笔", "马赛克", "画笔"};
     QCOMPARE(names.size(), toolSpecs().size());
     for (int i = 0; i < names.size(); ++i) {
-        const auto key = Qt::Key(Qt::Key_1 + i);
-        QTest::keyClick(m_overlay, key);
+        const int digit = (i + 1) % 10;
+        QTest::keyClick(m_overlay, Qt::Key(Qt::Key_0 + digit));
         QCOMPARE(openedTool(), names[i]);
         // 按钮的提示里有快捷键。
-        QCOMPARE(buttonIn(toolbar(), names[i])->toolTip(), names[i] + "\t" + QString::number(i + 1));
+        QCOMPARE(buttonIn(toolbar(), names[i])->toolTip(), names[i] + "\t" + QString::number(digit));
     }
     // 再按一次收起，和点按钮一样。小键盘上的数字也可以用。
-    QTest::keyClick(m_overlay, Qt::Key_9, Qt::KeypadModifier);
+    QTest::keyClick(m_overlay, Qt::Key_0, Qt::KeypadModifier);
     QCOMPARE(openedTool(), "");
     QTest::keyClick(m_overlay, Qt::Key_1);
     drag(m_overlay, {200, 150}, {300, 250});

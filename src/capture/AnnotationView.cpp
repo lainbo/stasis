@@ -161,8 +161,8 @@ AnnotationView::Target AnnotationView::targetAt(const QPointF &pos) const
     // 标注可以从别处拖动或旋转，和图片范围的边重叠的地方留给边。
     if (isFrameEdge(pos.toPoint() + imageOffset()))
         return Target::FrameEdge;
-    // 涂抹时即使从已有标注上起笔，也要画出新的一笔。
-    if (m_tools->isBrush())
+    // 用画笔和涂抹时，从已有的标注上起笔也是画新的一笔。
+    if (m_tools->tool() == Tool::Pen || m_tools->isBrush())
         return Target::Canvas;
     if (annotationHandle)
         return Target::AnnotationHandle;

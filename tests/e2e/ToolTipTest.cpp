@@ -60,6 +60,10 @@ QStringList ToolTipTest::toolTipTexts()
 // 鼠标停在按钮上，旁边显示它的名称、快捷键和说明。
 void ToolTipTest::toolTipsExplainButtons()
 {
+    // 工具栏两边留出地方，提示不用躲开屏幕的边。
+    open({plainFrame()});
+    drag(m_overlay, {180, 80}, {700, 380});
+
     // 在工具栏下面，和按钮的中间对齐，大小正好放下内容。
     const auto isBelow = [this](const QWidget *button) {
         const QRect area = onScreen(toolTip());

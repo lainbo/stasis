@@ -3,6 +3,7 @@
 #include "annotation/LineAnnotation.h"
 #include "annotation/Mosaic.h"
 #include "annotation/NumberAnnotation.h"
+#include "annotation/PenAnnotation.h"
 #include "annotation/ShapeAnnotation.h"
 #include "annotation/TextAnnotation.h"
 #include "ui/Colors.h"
@@ -127,6 +128,15 @@ const QList<ToolSpec> &toolSpecs()
             .defaultStyle = {ui::kPrimaryColor, kDefaultNumberSize, NumberAnnotation::Filled},
         },
         {
+            .tool = Tool::Pen,
+            .name = tr("画笔"),
+            .icon = QStringLiteral(":/icons/pen.svg"),
+            .settingsKey = QStringLiteral("pen"),
+            .defaultShortcut = Qt::Key_0,
+            .variants = {{tr("画笔"), QStringLiteral(":/icons/pen.svg")}},
+            .defaultStyle = {ui::kPrimaryColor, kDefaultWidth},
+        },
+        {
             .tool = Tool::Highlighter,
             .name = tr("荧光笔"),
             .icon = QStringLiteral(":/icons/highlighter.svg"),
@@ -185,6 +195,8 @@ std::unique_ptr<annotation::Annotation> createAnnotation(Tool tool, const annota
         return std::make_unique<annotation::TextAnnotation>(style, start);
     case Tool::Number:
         return std::make_unique<annotation::NumberAnnotation>(style, start);
+    case Tool::Pen:
+        return std::make_unique<annotation::PenAnnotation>(style, start);
     }
     Q_UNREACHABLE_RETURN(nullptr);
 }
@@ -210,6 +222,8 @@ Tool toolOf(const annotation::Annotation &annotation)
         return Tool::Text;
     if (dynamic_cast<const annotation::NumberAnnotation *>(&annotation))
         return Tool::Number;
+    if (dynamic_cast<const annotation::PenAnnotation *>(&annotation))
+        return Tool::Pen;
     Q_UNREACHABLE_RETURN({});
 }
 

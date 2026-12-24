@@ -60,6 +60,8 @@ void AppearanceTest::panelsFollowAppearance()
     const auto openAll = [&] {
         panels.clear();
         openWithSelection(qrFrame({{{300, 200}, "https://example.com"}}));
+        // 鼠标离开工具栏，按钮不会显示成指着的样子。
+        pointAt(m_overlay);
         QVERIFY(openQrCard({300, 200}));
         add("二维码", qrCard());
         add("工具栏", toolbar());
@@ -112,6 +114,8 @@ void AppearanceTest::panelsFollowAppearance()
 
     FakeAppearance::current->changeSystem(Qt::ColorScheme::Dark);
     chooseAppearance("浅色");
+    // 离屏模式把鼠标的移动发给先打开的窗口，设置窗口开着时截图界面收不到。
+    m_settings->close();
     openAll();
     QCOMPARE(panels.size(), light.size());
     QStringList problems;
@@ -121,6 +125,7 @@ void AppearanceTest::panelsFollowAppearance()
     }
 
     chooseAppearance("跟随系统");
+    m_settings->close();
     openAll();
     QCOMPARE(panels.size(), light.size());
     // part 里各个像素的亮度，从暗到亮。不算输入框的边框。

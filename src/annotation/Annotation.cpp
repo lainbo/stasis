@@ -29,6 +29,16 @@ QPointF snapTo45Degrees(const QPointF &origin, const QPointF &pos)
 
 } // namespace
 
+qreal distanceToSegment(const QPointF &pos, const QPointF &start, const QPointF &end)
+{
+    const QPointF line = end - start;
+    const qreal lengthSquared = QPointF::dotProduct(line, line);
+    // 垂足在线段上的位置，0 是起点，1 是终点；落在两端之外时取最近的端点。
+    const qreal ratio =
+        lengthSquared > 0 ? std::clamp(QPointF::dotProduct(pos - start, line) / lengthSquared, 0.0, 1.0) : 0;
+    return QLineF(pos, start + line * ratio).length();
+}
+
 bool Annotation::equals(const Annotation &other) const
 {
     return typeid(*this) == typeid(other) && m_style == other.m_style;
@@ -69,16 +79,6 @@ void TwoPointAnnotation::translate(const QPointF &offset)
 {
     m_start += offset;
     m_end += offset;
-}
-
-qreal TwoPointAnnotation::distanceToLine(const QPointF &pos) const
-{
-    const QPointF line = m_end - m_start;
-    const qreal lengthSquared = QPointF::dotProduct(line, line);
-    // 垂足在连线上的位置，0 是起点，1 是终点；落在两端之外时取最近的端点。
-    const qreal ratio =
-        lengthSquared > 0 ? std::clamp(QPointF::dotProduct(pos - m_start, line) / lengthSquared, 0.0, 1.0) : 0;
-    return QLineF(pos, m_start + line * ratio).length();
 }
 
 QRectF TwoPointAnnotation::pointsRect(qreal margin) const

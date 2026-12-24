@@ -2,6 +2,7 @@
 
 #include "annotation/Mosaic.h"
 #include "annotation/NumberAnnotation.h"
+#include "annotation/PenAnnotation.h"
 #include "annotation/ShapeAnnotation.h"
 #include "annotation/TextAnnotation.h"
 
@@ -35,11 +36,16 @@ const SpotlightAnnotation *asSpotlight(const std::shared_ptr<Paintable> &item)
 // 比任何屏幕都大的范围，表示全部重绘。
 constexpr QRectF kEverywhere(-1e5, -1e5, 2e5, 2e5);
 
-// 标注连同骨架和手柄占用的范围。
-QRectF paintedArea(const Annotation &item)
+// item 的 bounds 范围在画面里占用的地方，包括骨架和手柄。
+QRectF paintedArea(const Annotation &item, const QRectF &bounds)
 {
     constexpr qreal margin = kHandleRadius + 2;
-    return item.placement().mapRect(item.bounds()).adjusted(-margin, -margin, margin, margin);
+    return item.placement().mapRect(bounds).adjusted(-margin, -margin, margin, margin);
+}
+
+QRectF paintedArea(const Annotation &item)
+{
+    return paintedArea(item, item.bounds());
 }
 
 // 换算到 item 保存的坐标。
@@ -161,7 +167,10 @@ QRectF AnnotationLayer::dragTo(const QPointF &pos, bool constrained)
         m_lastPos = pos;
         return m_stroke->append(pos);
     }
-    const QRectF before = paintedArea(*m_selected);
+    const auto changingArea = [this] {
+        return paintedArea(*m_selected, m_drag == Drag::Draw ? m_selected->changingBounds() : m_selected->bounds());
+    };
+    const QRectF before = changingArea();
     const auto local = [this](const QPointF &point) { return toItem(*m_selected, point); };
     if (m_drag == Drag::Draw)
         m_selected->dragTo(pos, constrained);
@@ -170,7 +179,7 @@ QRectF AnnotationLayer::dragTo(const QPointF &pos, bool constrained)
     else
         m_selected->translate(local(pos) - local(m_lastPos));
     m_lastPos = pos;
-    return before | paintedArea(*m_selected);
+    return before | changingArea();
 }
 
 QRectF AnnotationLayer::finish(const QRectF &visibleArea)
@@ -440,7 +449,7 @@ void AnnotationLayer::paintSkeleton(QPainter &painter, const QColor &color) cons
     painter.save();
     painter.setRenderHint(QPainter::Antialiasing);
     painter.setPen(QPen(color, 1));
-    painter.drawPolyline(m_selected->placement().map(m_selected->skeleton()));
+    paintLongLine(painter, m_selected->placement().map(m_selected->skeleton()));
     painter.setPen(QPen(color, 1.5));
     for (const Handle &handle : placedHandles(*m_selected)) {
         if (handle.kind == Handle::Kind::Rotate)

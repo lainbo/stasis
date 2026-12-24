@@ -23,6 +23,9 @@ inline constexpr qreal kAntialiasMargin = 1;
 // 按住 Rotate 手柄的范围是一个圆，半径是这么多逻辑像素。
 inline constexpr qreal kRotateRadius = 12;
 
+// pos 到 start 和 end 之间线段的距离。
+qreal distanceToSegment(const QPointF &pos, const QPointF &start, const QPointF &end);
+
 // 选中的标注上可以拖动的手柄。
 struct Handle {
     enum class Kind {
@@ -93,6 +96,8 @@ public:
 
     // 绘制时涉及的范围，用来计算重绘区域。
     virtual QRectF bounds() const = 0;
+    // 正在画的时候，dragTo() 前后各取一次，合起来包含所有变了的地方。
+    virtual QRectF changingBounds() const { return bounds(); }
 
 private:
     Style m_style;
@@ -124,7 +129,7 @@ public:
 
 protected:
     // pos 到起点和终点之间连线的距离。
-    qreal distanceToLine(const QPointF &pos) const;
+    qreal distanceToLine(const QPointF &pos) const { return distanceToSegment(pos, m_start, m_end); }
     // 包含起点和终点的矩形，四周各放宽 margin。
     QRectF pointsRect(qreal margin) const;
 

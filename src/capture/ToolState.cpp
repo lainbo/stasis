@@ -159,6 +159,7 @@ QList<QList<QAction *>> ToolState::toolbarItems() const
         {action(Tool::Rectangle), action(Tool::Ellipse), action(Tool::Spotlight)},
         {action(Tool::Text)},
         {action(Tool::Number)},
+        {action(Tool::Pen)},
         {action(Tool::Highlighter)},
         {action(Tool::Mosaic)},
     };

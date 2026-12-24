@@ -38,7 +38,7 @@ private slots:
     void clickDrawsNothing();
 
 private:
-    // 拖动画出来的工具的每种样式，不包括点一下就放在那里的。
+    // 拖动画出来、之后可以拖端点或对角的工具的每种样式。
     void draggedVariants_data();
     // 停一会儿，之后再调样式算新的一步。
     void pauseAdjusting() const { QTest::qWait(600); }
@@ -49,7 +49,7 @@ void AnnotationTest::draggedVariants_data()
     QTest::addColumn<int>("tool");
     QTest::addColumn<int>("variant");
     for (int tool = 0; tool < toolSpecs().size(); ++tool) {
-        if (isPlacedByClick(toolSpecs()[tool].tool))
+        if (isPlacedByClick(toolSpecs()[tool].tool) || toolSpecs()[tool].tool == Tool::Pen)
             continue;
         for (int variant = 0; variant < toolSpecs()[tool].variants.size(); ++variant)
             QTest::addRow("%s-%d", qPrintable(toolSpecs()[tool].settingsKey), variant) << tool << variant;
@@ -142,7 +142,9 @@ void AnnotationTest::everyVariantCanBeUndone()
     };
     draw(spec, {200, 200}, {420, 260});
     finishStep();
-    // 图形拖右下角的手柄，线条拖终点。文字的框会随内容变高，拖右上角。
+    // 图形拖右下角的手柄，线条拖终点。文字的框会随内容变高，拖右上角。画笔没有手柄，收起工具后拖动整笔。
+    if (spec.tool == Tool::Pen)
+        closeTool();
     const QPoint corner(420, spec.tool == Tool::Text ? 200 : 260);
     drag(m_overlay, corner, corner - QPoint(120, 0));
     finishStep();
@@ -638,7 +640,9 @@ void AnnotationTest::shiftLocksDirection_data()
     QTest::addColumn<int>("tool");
     QTest::addColumn<int>("variant");
     for (int tool = 0; tool < toolSpecs().size(); ++tool) {
-        if (isShape(toolSpecs()[tool].tool) || isPlacedByClick(toolSpecs()[tool].tool))
+        const Tool kind = toolSpecs()[tool].tool;
+        // 画笔按住 Shift 画的直线没有方向限制。
+        if (isShape(kind) || isPlacedByClick(kind) || kind == Tool::Pen)
             continue;
         for (int variant = 0; variant < toolSpecs()[tool].variants.size(); ++variant)
             QTest::addRow("%s-%d", qPrintable(toolSpecs()[tool].settingsKey), variant) << tool << variant;

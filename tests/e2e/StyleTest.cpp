@@ -47,6 +47,7 @@ void StyleTest::savedStylesStayReadable()
     const QList<std::pair<QString, QStringList>> published{
         {"arrow", {":/icons/arrow.svg", ":/icons/arrow-tapered.svg"}},
         {"line", {":/icons/line.svg", ":/icons/line-wavy.svg"}},
+        {"pen", {":/icons/pen.svg"}},
         {"highlighter", {":/icons/highlighter.svg"}},
         {"rectangle", {":/icons/rectangle.svg", ":/icons/rectangle-filled.svg"}},
         {"ellipse", {":/icons/ellipse.svg", ":/icons/ellipse-filled.svg"}},
@@ -118,29 +119,33 @@ void StyleTest::panelsKeepShortcutsWorking()
 
 void StyleTest::panelsFitAfterSwitchingTools()
 {
+    // 打开画笔以后，点已有的标注是画新的一笔，所以最后再点选画笔画的。
+    QList<ToolSpec> specs = toolSpecs();
+    std::ranges::stable_partition(specs, [](const ToolSpec &spec) { return spec.tool != Tool::Pen; });
     // 每种工具画一个粗细不同的标注，上下排开。
-    const auto start = [](int i) { return QPoint(200, 120 + i * 30); };
-    for (int i = 0; i < toolSpecs().size(); ++i) {
-        QVERIFY(openTool(toolSpecs()[i]));
+    const auto start = [](int i) { return QPoint(200, 95 + i * 30); };
+    for (int i = 0; i < specs.size(); ++i) {
+        QVERIFY(openTool(specs[i]));
         propertyBar()->findChild<QSlider *>()->setValue(5 + i);
-        draw(toolSpecs()[i], start(i), start(i) + QPoint(200, 10));
+        draw(specs[i], start(i), start(i) + QPoint(200, 10));
     }
+    QVERIFY(openTool(specs.first()));
     // 点选另一种标注时，二级菜单一直开着，原地换成另一种工具的按钮。宽度随内容变化，高度都一样。
     QSet<int> heights;
-    for (int i = 0; i < toolSpecs().size(); ++i) {
+    for (int i = 0; i < specs.size(); ++i) {
         // 序号在松开鼠标的地方，其他标注从起点画到那里。
-        const QPoint offset = toolSpecs()[i].tool == Tool::Number ? QPoint(200, 10) : QPoint(100, 0);
+        const QPoint offset = specs[i].tool == Tool::Number ? QPoint(200, 10) : QPoint(100, 0);
         QTest::mouseClick(m_overlay, Qt::LeftButton, {}, start(i) + offset);
         // 没有主动显示的按钮在这之后才显示，菜单的尺寸要已经算上它们。
         QCoreApplication::processEvents();
         const auto *active = [&]() -> const ToolSpec * {
             for (const QToolButton *button : toolbar()->findChildren<QToolButton *>()) {
                 if (button->isChecked())
-                    return &*std::ranges::find(toolSpecs(), button->defaultAction()->text(), &ToolSpec::name);
+                    return &*std::ranges::find(specs, button->defaultAction()->text(), &ToolSpec::name);
             }
             return nullptr;
         }();
-        QCOMPARE(active, &toolSpecs()[i]);
+        QCOMPARE(active, &specs[i]);
         if (hasWidth(*active))
             QCOMPARE(propertyBar()->findChild<QSlider *>()->value(), 5 + i);
         QVERIFY(propertyBar()->isVisible());

@@ -19,7 +19,7 @@ class MosaicTextures;
 } // namespace annotation
 
 // 标注工具。
-enum class Tool { Arrow, Line, Highlighter, Rectangle, Ellipse, Spotlight, Mosaic, Text, Number };
+enum class Tool { Arrow, Line, Pen, Highlighter, Rectangle, Ellipse, Spotlight, Mosaic, Text, Number };
 
 // 工具的一种样式，在二级菜单里显示成一个按钮。
 struct ToolVariant {
