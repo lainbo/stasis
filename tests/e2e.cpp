@@ -1382,12 +1382,12 @@ private slots:
     void blankTextCopyIsReported();
     void copyAndSave();
     void saveCanBeCanceledOrFail();
-    void onlyWritableFormatsAreOffered();
     void imageCanBeSavedInEachFormat_data();
     void imageCanBeSavedInEachFormat();
     void savedJpgHasUsualSuffix();
     void defaultImageFormatCanBeChosen();
-    void longImageIsNotSavedAsWebP();
+    void tooLongImageIsSavedInAnotherFormat_data();
+    void tooLongImageIsSavedInAnotherFormat();
     void earlierCapturesCanBeShown();
     void earlierAnnotationsCanBeEdited_data() { everyVariantCanBeDrawnAndEdited_data(); }
     void earlierAnnotationsCanBeEdited();
@@ -11586,35 +11586,7 @@ QString fileName(const QFileDialog *dialog)
     return dialog->findChild<QLineEdit *>("fileNameEdit")->text();
 }
 
-// Windows 自带的组件写不了 AVIF，不能让用户选到。
-QStringList writableFormats()
-{
-#ifdef Q_OS_WIN
-    return {"PNG", "WebP", "JPG"};
-#else
-    return {"PNG", "WebP", "JPG", "AVIF"};
-#endif
-}
-
 } // namespace
-
-void CaptureTest::onlyWritableFormatsAreOffered()
-{
-    openWithSelection();
-    QStringList offered;
-    saveWith([&](QFileDialog *dialog) {
-        for (const QString &filter : dialog->nameFilters())
-            offered.append(filter.section(' ', 0, 0));
-        dialog->reject();
-    });
-    QCOMPARE(offered, writableFormats());
-    openSettingsPage("截图");
-    QStringList choices;
-    for (const auto *button : m_settings->findChildren<QRadioButton *>())
-        choices.append(button->text());
-    for (const QString &format : {"PNG", "WebP", "JPG", "AVIF"})
-        QCOMPARE(choices.contains(format), writableFormats().contains(format));
-}
 
 void CaptureTest::imageCanBeSavedInEachFormat_data()
 {
@@ -11625,8 +11597,7 @@ void CaptureTest::imageCanBeSavedInEachFormat_data()
     QTest::newRow("PNG") << "png" << QByteArray("png") << 0;
     QTest::newRow("WebP") << "webp" << QByteArray("webp") << 0;
     QTest::newRow("JPG") << "jpg" << QByteArray("jpeg") << 40;
-    if (writableFormats().contains("AVIF"))
-        QTest::newRow("AVIF") << "avif" << QByteArray() << 0;
+    QTest::newRow("AVIF") << "avif" << QByteArray() << 0;
 }
 
 void CaptureTest::imageCanBeSavedInEachFormat()
@@ -11726,13 +11697,26 @@ void CaptureTest::defaultImageFormatCanBeChosen()
     QCOMPARE(chosenOption(), "WebP");
 }
 
-// WebP 的宽和高最多 16383 像素，再长的不能选它，免得截好的长图存不下来。
-void CaptureTest::longImageIsNotSavedAsWebP()
+// 图片比格式的上限还长时不能选它，免得截好的长图存不下来。
+void CaptureTest::tooLongImageIsSavedInAnotherFormat_data()
 {
-    chooseOption("截图", "WebP");
-    ScrollingPage page({1360, 17000});
+    QTest::addColumn<int>("height");
+    // 宽和高最多 16383 像素。
+    QTest::newRow("WebP") << 16400;
+#ifdef Q_OS_WIN
+    // Windows 版用的编码器最多 8704 像素。
+    QTest::newRow("AVIF") << 8800;
+#endif
+}
+
+void CaptureTest::tooLongImageIsSavedInAnotherFormat()
+{
+    QFETCH(int, height);
+    const QString format = QTest::currentDataTag();
+    chooseOption("截图", format);
+    ScrollingPage page({1360, height + 600});
     startLongCapture(page);
-    page.scrollTo({0, 15800}, 400);
+    page.scrollTo({0, height - 600}, 400);
     QTemporaryDir directory;
     const QString path = directory.filePath("长图.png");
     QStringList types;
@@ -11743,10 +11727,10 @@ void CaptureTest::longImageIsNotSavedAsWebP()
         dialog->selectFile(path);
         QMetaObject::invokeMethod(dialog, "accept");
     });
-    QCOMPARE(QImage(path).size(), QSize(1000, 16400));
+    QCOMPARE(QImage(path).size(), QSize(1000, height));
     QVERIFY2(chosen.startsWith("PNG"), qPrintable(chosen));
-    QCOMPARE(types.size(), writableFormats().size() - 1);
-    QVERIFY(types.filter("WebP").isEmpty());
+    QVERIFY(types.filter(format).isEmpty());
+    QVERIFY(!types.filter("JPG").isEmpty());
 }
 
 void CaptureTest::saveWith(const std::function<void(QFileDialog *)> &finish)

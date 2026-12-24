@@ -1,6 +1,6 @@
 # Stasis 开发约定
 
-常驻菜单栏的截图工具，用 C++20 和 Qt 6 Widgets 编写，系统相关部分在 macOS 上用 Objective-C++。Windows 版还没做完，缺的功能列在 `src/platform/windows/Unfinished_win.cpp`。功能编号、技术选型、难点、参考项目和图标规范见[需求与技术方案.md](需求与技术方案.md)，做新功能或画图标前先读对应的一节。
+常驻菜单栏的截图工具，用 C++20 和 Qt 6 Widgets 编写，系统相关部分在 macOS 上用 Objective-C++，在 Windows 上用 C++/WinRT。功能编号、技术选型、难点、参考项目和图标规范见[需求与技术方案.md](需求与技术方案.md)，做新功能或画图标前先读对应的一节。
 
 ## 每次改动
 

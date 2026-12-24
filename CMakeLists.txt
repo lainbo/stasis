@@ -297,7 +297,7 @@ else()
     # windows.h 默认把 min 和 max 定义成宏，和标准库的冲突。
     target_compile_definitions(Stasis PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN STASIS_VERSION="${PROJECT_VERSION}")
     target_link_libraries(Stasis PRIVATE
-        StasisCore Qt6::Concurrent opus
+        StasisCore Qt6::Concurrent opus SvtAv1Enc
         d2d1 d3d11 dwmapi dwrite mfplat mfreadwrite mfuuid mmdevapi shcore uiautomationcore windowsapp
     )
     # 程序和它用到的库单独放一个文件夹，整个复制走也能运行。

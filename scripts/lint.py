@@ -16,7 +16,7 @@ LAYERS = {
     "ui": {"platform"},
     "output": {"ui", "platform"},
     "ocr": set(),
-    "recording": {"ui"},
+    "recording": {"platform", "ui"},
     "capture": {"annotation", "ocr", "output", "recording", "ui", "platform"},
     "update": {"platform"},
     "settings": {"capture", "output", "ui", "update", "platform"},
@@ -24,8 +24,12 @@ LAYERS = {
 }
 # app 和 capture 直接用 stasis，其他目录用自己的名字。
 PLAIN_NAMESPACE = {"app", "capture"}
-# 只能在这个目录里使用的第三方库，每个系统上都有。
-LIBRARIES = {"ocr": {"onnxruntime_cxx_api.h", "ReadBarcode.h"}, "recording": {"EbSvtAv1Enc.h", "mkvmuxer/mkvmuxer.h"}}
+# 只能在这些目录里使用的第三方库，每个系统上都有。
+LIBRARIES = {
+    "ocr": {"onnxruntime_cxx_api.h", "ReadBarcode.h"},
+    "platform": {"EbSvtAv1Enc.h"},
+    "recording": {"EbSvtAv1Enc.h", "mkvmuxer/mkvmuxer.h"},
+}
 
 # 允许存在的文档和字节数上限。AGENTS.md 每次会话都会整份读进上下文，上限贴近现有大小，要加内容就得先删。
 DOCS = {"AGENTS.md": 2300, "README.md": None, "需求与技术方案.md": None}

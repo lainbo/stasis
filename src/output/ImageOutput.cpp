@@ -22,6 +22,12 @@ namespace {
 
 constexpr auto kFormatKey = "output/imageFormat";
 constexpr int kUnlimited = std::numeric_limits<int>::max();
+#ifdef Q_OS_WIN
+// SVT-AV1 的高最多这么多像素，宽可以到 16384。
+constexpr int kAvifMaxSide = 8704;
+#else
+constexpr int kAvifMaxSide = kUnlimited;
+#endif
 
 QString tr(const char *text)
 {
@@ -68,10 +74,7 @@ const QList<ImageFormat> &imageFormats()
         {QStringLiteral("webp"), QStringLiteral("WebP"), tr("画面没有损失，文件比 PNG 小"), 16383, 100},
         // 高于 90 时才保留全部颜色，否则彩色的文字会发糊。
         {QStringLiteral("jpg"), QStringLiteral("JPG"), tr("画面稍有损失，哪里都能打开"), 65500, 92},
-#ifdef Q_OS_MACOS
-        // Windows 自带的组件写不了 AVIF，装了 AV1 扩展也会报告找不到编码器。
-        {QStringLiteral("avif"), QStringLiteral("AVIF"), tr("画面稍有损失，照片多时文件最小"), kUnlimited, -1},
-#endif
+        {QStringLiteral("avif"), QStringLiteral("AVIF"), tr("画面稍有损失，照片多时文件最小"), kAvifMaxSide, -1},
     };
     return formats;
 }
