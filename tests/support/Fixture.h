@@ -243,6 +243,10 @@ protected:
     // 点设置窗口里名字是 name 的标签。
     void openTab(const QString &name) const;
     // 现在看得到 name 这一行。
+    // 按 < 键，回到上一次截图。
+    void showEarlier() const { QTest::keyClick(m_overlay, Qt::Key_Comma); }
+    // 按 > 键，换成下一次截图，最后是现在的画面。
+    void showLater() const { QTest::keyClick(m_overlay, Qt::Key_Period); }
     bool showsShortcut(const QString &name) const { return shortcutRow(name)->isVisible(); }
     // 打开 name 所在的标签页，点一下它的框，等它开始接收按键。
     void startChanging(const QString &name) const;

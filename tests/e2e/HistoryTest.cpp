@@ -33,14 +33,10 @@ private slots:
     void longCaptureSelectionCanBeRestored();
 
 private:
-    // 按 < 键，回到上一次截图。
-    void showEarlier() const { QTest::keyClick(m_overlay, Qt::Key_Comma); }
     // 截几次图，选区的宽度依次是 first 到 last。
     void takeCaptures(int first, int last);
     // 重新开始截图，一直往回翻，返回每次的选区宽度，从新到旧。
     QList<int> rememberedCaptures();
-    // 按 > 键，换成下一次截图，最后是现在的画面。
-    void showLater() const { QTest::keyClick(m_overlay, Qt::Key_Period); }
     // 按空格键，恢复上次的选区。
     void restoreSelection() const { QTest::keyClick(m_overlay, Qt::Key_Space); }
     // shown()，长截图按钮涂白。看以前的截图时它不能用，颜色变浅。

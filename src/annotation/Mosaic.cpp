@@ -128,6 +128,22 @@ void MosaicTextures::setSource(const QImage &source)
     m_blocks.clear();
 }
 
+void MosaicTextures::updateSource(const QImage &source, const QRect &changed)
+{
+    if (source.cacheKey() == m_source.cacheKey())
+        return;
+    m_source = source;
+    for (const auto &[size, grid] : m_blocks.asKeyValueRange()) {
+        // 取色框最多伸出方格两格。
+        const int reach = size * 2;
+        const QRectF area = changed.adjusted(-reach, -reach, reach, reach);
+        QPainter painter(&grid.tiles);
+        painter.setCompositionMode(QPainter::CompositionMode_Clear);
+        painter.fillRect(QTransform::fromScale(1.0 / size, 1.0 / size).mapRect(area).toAlignedRect(), Qt::transparent);
+        grid.visible = {};
+    }
+}
+
 QBrush MosaicTextures::pixelBlocks(int size) const
 {
     // 从屏幕原点划分固定方格，选区只决定哪些格子可见。

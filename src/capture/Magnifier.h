@@ -23,7 +23,7 @@ public:
 
     Magnifier();
 
-    // 在 overlay 上使用，frame 是它显示的画面。画面换了要再次调用，下一次 pointAt() 时生效。
+    // 在 overlay 上使用，frame 是它显示的画面。画面换了要再次调用。
     void watch(QWidget *overlay, const platform::ScreenFrame &frame);
     // 框选时才需要，停用后隐藏，也不处理按键。
     void setActive(bool active);
@@ -39,6 +39,8 @@ protected:
     void paintEvent(QPaintEvent *event) override;
 
 private:
+    // 换成放大 frame 里的像素。
+    void showFrame(const platform::ScreenFrame &frame);
     // 返回是不是放大镜用的按键。
     bool pressKey(const QKeyEvent *event);
     void updateText();

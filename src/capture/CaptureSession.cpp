@@ -83,6 +83,8 @@ CaptureSession::CaptureSession(const QList<platform::ScreenFrame> &frames, const
     m_restoreAction->setShortcuts(kRestoreKeys);
     m_restoreAction->setAutoRepeat(false);
     connect(m_restoreAction, &QAction::triggered, this, &CaptureSession::restoreSelection);
+    m_pointerAction = Shortcuts::shared()->createAction(pointerCommand(), this);
+    connect(m_pointerAction, &QAction::triggered, this, &CaptureSession::togglePointer);
 
     m_scrollAction = createAction(longCaptureCommand());
     m_scrollAction->setCheckable(true);
@@ -125,7 +127,7 @@ CaptureSession::CaptureSession(const QList<platform::ScreenFrame> &frames, const
             m_overlays.emplace_back(std::make_unique<CaptureOverlay>(frame, toolbarItems, m_tools, m_picker));
         CaptureOverlay *current = overlay.get();
         current->addActions(steps);
-        current->addAction(m_restoreAction);
+        current->addActions({m_restoreAction, m_pointerAction});
         connect(current, &CaptureOverlay::selectionStarted, this, [this, current] {
             for (const auto &other : m_overlays) {
                 if (other.get() != current)
@@ -202,6 +204,8 @@ void CaptureSession::updateActions()
         action->setEnabled(hasSelection);
     // 以前的画面和现在的页面接不上。
     m_scrollAction->setEnabled(hasSelection && isCurrent());
+    // 长图是滚动时拼出来的，没有截图那一刻的指针。
+    m_pointerAction->setEnabled(!hasSelection || !overlay->hasLongImage());
 }
 
 void CaptureSession::goBack(const QPoint &pos)
@@ -273,6 +277,16 @@ void CaptureSession::restoreSelection()
     overlay->clearSelection();
     overlay->setSelection(m_lastSelection.translated(-overlay->geometry().topLeft()));
     overlay->activateWindow();
+}
+
+void CaptureSession::togglePointer()
+{
+    // 指针可能在没有选区的屏幕上。
+    for (const auto &overlay : m_overlays) {
+        overlay->togglePointer();
+        if (m_magnifier)
+            m_magnifier->watch(overlay.get(), {overlay->geometry(), overlay->image()});
+    }
 }
 
 void CaptureSession::setScrolling(bool scrolling)

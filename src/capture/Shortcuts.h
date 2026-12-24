@@ -32,11 +32,12 @@ const Command &pinCommand();
 const Command &extractTextCommand();
 const Command &saveCommand();
 const Command &copyCommand();
+const Command &pointerCommand();
 // 打开标注工具。
 Command toolCommand(const ToolSpec &spec);
 // 不在工具栏上，用全局快捷键执行的功能。
 QList<Command> globalCommands();
-// 工具栏上的全部功能，顺序和工具栏一致。
+// 选好区域以后的全部功能，顺序和工具栏一致。显示鼠标指针不在工具栏上，排在最后，框选前也能用。
 QList<Command> toolCommands();
 QList<Command> outputCommands();
 

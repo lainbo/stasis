@@ -24,6 +24,8 @@ public:
     void setSelection(const QRect &selection);
     // 换成另一张截图，方格重新取色。
     void setSource(const QImage &source);
+    // 截图里只有 changed 这一块变了，单位是逻辑像素。受它影响的方格重新取色，其余的不变。
+    void updateSource(const QImage &source, const QRect &changed);
     QBrush brush(const Style &style, const QColorTransform &toTarget) const;
 
 private:

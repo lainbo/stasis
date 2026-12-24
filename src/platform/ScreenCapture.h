@@ -4,6 +4,7 @@
 
 #include <QImage>
 #include <QList>
+#include <QPoint>
 #include <QRect>
 #include <QString>
 
@@ -14,12 +15,21 @@ class QScreen;
 
 namespace stasis::platform {
 
+// 画面里的一小块，格式和整个画面相同。
+struct ImagePatch {
+    QImage image;
+    // 左上角在画面里的位置，单位是物理像素。
+    QPoint position;
+};
+
 // 一块显示器在按下截图快捷键那一刻的画面。
 struct ScreenFrame {
     // 显示器在全局坐标系中的位置和大小，单位是逻辑像素（与 QScreen::geometry() 一致）。
     QRect geometry;
-    // 物理像素的截图，devicePixelRatio 和色彩空间都已设置好。
+    // 物理像素的截图，不带鼠标指针，devicePixelRatio 和色彩空间都已设置好。
     QImage image;
+    // image 里鼠标周围的一块，带着那一刻的指针。鼠标不在这块屏幕附近时为空。
+    ImagePatch pointer = {};
 };
 
 struct ScreenCaptureResult {

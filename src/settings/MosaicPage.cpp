@@ -89,7 +89,8 @@ void MosaicPage::addRule()
     field->setFocus();
     // 新的一行排好位置以后才能滚动到它。
     QCoreApplication::sendPostedEvents(nullptr, QEvent::LayoutRequest);
-    m_content->ensureWidgetVisible(field);
+    // 传输入框时只保证光标露出来，框的下边缘可能被挡住，所以传整行。
+    m_content->ensureWidgetVisible(field->parentWidget());
 }
 
 QLineEdit *MosaicPage::addRow(const QString &rule)

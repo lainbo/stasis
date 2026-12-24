@@ -33,7 +33,7 @@ QString nativeKeys(QString text)
          {std::pair("⌘、⌃ 或 ⌥", "Ctrl 或 Alt"), std::pair("⌃ ⌥ ", "Ctrl+Alt+"), std::pair("⌥ ⌘ ", "Ctrl+Alt+"),
           std::pair("⌃ ⌘ ", "Win+Ctrl+"), std::pair("⇧ ⌘ ", "Ctrl+Shift+"), std::pair("⌘ ", "Ctrl+"),
           std::pair("⇧ ", "Shift+"), std::pair("↵", "Return"), std::pair("⌫", "Backspace"), std::pair("↑", "Up"),
-          std::pair("⎋", "Esc")})
+          std::pair("⇥", "Tab"), std::pair("⎋", "Esc")})
         text.replace(symbols, names);
 #endif
     return text;

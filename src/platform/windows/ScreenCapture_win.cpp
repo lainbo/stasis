@@ -26,6 +26,8 @@ namespace {
 
 // 系统一开始截取就会给出第一帧，超过这么久说明截不到。
 constexpr std::chrono::seconds kFrameTimeout(2);
+// 指针的图案都在鼠标周围这么远以内，单位是逻辑像素。系统设置里放到最大时，指针高 256。
+constexpr int kPointerReach = 256;
 
 struct Target {
     QRect geometry;
@@ -41,6 +43,40 @@ QString tr(const char *text)
 // 有新画面时叫醒等待的线程。停止截取时可能还在通知，所以两边各拿一份。
 using Signal = std::shared_ptr<std::counting_semaphore<>>;
 
+// 截取一块显示器的第一帧。
+class FirstFrame {
+public:
+    FirstFrame(HMONITOR monitor, bool showsCursor)
+        : m_capture(monitor, showsCursor, [arrived = m_arrived] { arrived->release(); })
+    {
+    }
+
+    QSize size() const { return m_capture.size(); }
+    // 等这一帧到了，读出 area 这一块。一直没有到时为空。
+    QImage read(const QRect &area)
+    {
+        if (!m_arrived->try_acquire_for(kFrameTimeout))
+            return {};
+        m_capture.update();
+        return readPixels(textureOf(m_capture.takeFrame()), area);
+    }
+
+private:
+    Signal m_arrived = std::make_shared<std::counting_semaphore<>>(0);
+    MonitorCapture m_capture;
+};
+
+// 鼠标周围的一块在显示器里的位置，单位是物理像素。鼠标离这块屏幕很远时为空。
+QRect pointerAreaOn(HMONITOR monitor)
+{
+    const Display display = displayOf(monitor);
+    POINT mouse{};
+    GetCursorPos(&mouse);
+    const int reach = qRound(kPointerReach * display.scale);
+    const QRect area(mouse.x - reach, mouse.y - reach, reach * 2, reach * 2);
+    return (area & display.pixels).translated(-display.pixels.topLeft());
+}
+
 ScreenCaptureResult capture(const QList<Target> &targets)
 {
     prepareWorkerCom();
@@ -48,21 +84,26 @@ ScreenCaptureResult capture(const QList<Target> &targets)
     result.windows = visibleWindows();
     try {
         // 全部开始以后再逐个等，几块屏幕截到的是同一时刻。
-        std::vector<std::pair<Signal, std::unique_ptr<MonitorCapture>>> captures;
+        std::vector<std::unique_ptr<FirstFrame>> screens;
+        // 鼠标附近的屏幕另外截一张带指针的。输入光标这样的指针会反转底下的颜色，只有系统画得出来。
+        std::vector<std::unique_ptr<FirstFrame>> pointers;
+        std::vector<QRect> pointerAreas;
         for (const Target &target : targets) {
-            const auto arrived = std::make_shared<std::counting_semaphore<>>(0);
-            captures.emplace_back(
-                arrived, std::make_unique<MonitorCapture>(target.monitor, false, [arrived] { arrived->release(); }));
+            const QRect area = pointerAreaOn(target.monitor);
+            pointerAreas.push_back(area);
+            screens.push_back(std::make_unique<FirstFrame>(target.monitor, false));
+            pointers.push_back(area.isEmpty() ? nullptr : std::make_unique<FirstFrame>(target.monitor, true));
         }
-        for (size_t i = 0; i < captures.size(); ++i) {
-            const auto &[arrived, current] = captures[i];
-            if (!arrived->try_acquire_for(kFrameTimeout))
+        for (size_t i = 0; i < screens.size(); ++i) {
+            QImage image = screens[i]->read({{}, screens[i]->size()});
+            if (image.isNull())
                 return {.error = tr("没能截到屏幕画面，请再截一次。")};
-            current->update();
-            QImage image = readPixels(textureOf(current->takeFrame()), {{}, current->size()});
             image.setDevicePixelRatio(targets[qsizetype(i)].scale);
             image.setColorSpace(QColorSpace::SRgb);
-            result.frames.append({targets[qsizetype(i)].geometry, std::move(image)});
+            ImagePatch pointer;
+            if (pointers[i])
+                pointer = {pointers[i]->read(pointerAreas[i]), pointerAreas[i].topLeft()};
+            result.frames.append({targets[qsizetype(i)].geometry, std::move(image), pointer});
         }
     } catch (const winrt::hresult_error &error) {
         return {.error = tr("没能截到屏幕画面，请再截一次。系统给出的原因：%1").arg(reasonOf(error))};

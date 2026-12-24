@@ -47,11 +47,30 @@ QImage dimmed(const QImage &screen)
     return image;
 }
 
+// patch 里和 screen 不同的部分。截图是 32 位像素。
+platform::ImagePatch trimmed(const platform::ImagePatch &patch, const QImage &screen)
+{
+    QRect changed;
+    for (int y = 0; y < patch.image.height(); ++y) {
+        const auto *line = reinterpret_cast<const QRgb *>(patch.image.constScanLine(y));
+        const auto *shown =
+            reinterpret_cast<const QRgb *>(screen.constScanLine(patch.position.y() + y)) + patch.position.x();
+        for (int x = 0; x < patch.image.width(); ++x) {
+            if (line[x] != shown[x])
+                changed |= QRect(x, y, 1, 1);
+        }
+    }
+    if (changed.isEmpty())
+        return {};
+    return {patch.image.copy(changed), patch.position + changed.topLeft()};
+}
+
 } // namespace
 
 CaptureOverlay::CaptureOverlay(const platform::ScreenFrame &frame, const QList<QList<QAction *>> &toolbarItems,
                                ToolState *tools, TargetPicker *picker)
     : AnnotationView(frame.image, tools, Qt::Window | Qt::NoDropShadowWindowHint)
+    , m_pointer(trimmed(frame.pointer, frame.image))
     , m_dimmed(dimmed(frame.image))
     , m_selector(QRect(QPoint(0, 0), frame.geometry.size()))
     , m_picker(picker)
@@ -120,18 +139,42 @@ void CaptureOverlay::showLongImage(const LongImage &image)
     update();
 }
 
+void CaptureOverlay::togglePointer()
+{
+    if (m_pointer.image.isNull())
+        return;
+    for (int y = 0; y < m_pointer.image.height(); ++y) {
+        auto *line = reinterpret_cast<QRgb *>(m_pointer.image.scanLine(y));
+        auto *shown = reinterpret_cast<QRgb *>(m_image.scanLine(m_pointer.position.y() + y)) + m_pointer.position.x();
+        std::swap_ranges(line, line + m_pointer.image.width(), shown);
+    }
+    m_dimmed = dimmed(m_image);
+    m_textures->updateSource(m_image, pointerArea());
+    updatePanels();
+    update();
+}
+
+QRect CaptureOverlay::pointerArea() const
+{
+    const qreal scale = m_image.devicePixelRatio();
+    return QRectF(QPointF(m_pointer.position) / scale, QSizeF(m_pointer.image.size()) / scale).toAlignedRect();
+}
+
 CaptureOverlay::Content CaptureOverlay::takeContent()
 {
     finishAnnotating();
-    return {geometry(), m_image, m_textures, m_selector.rect(), m_annotations, m_long};
+    return {geometry(), m_image, m_textures, m_selector.rect(), m_annotations, m_long, m_pointer};
 }
 
 void CaptureOverlay::showContent(const Content &content)
 {
     m_long = content.longView;
+    m_pointer = content.pointer;
     m_dimmed = dimmed(content.screen());
     m_selector.setRect(content.selection);
     replacePicture(content.image, content.textures, content.annotations);
+    // 同一次截图改过几回时共用一份纹理，有没有显示指针各不相同。
+    m_textures->updateSource(m_image, pointerArea());
     // 有长图时，updatePanels() 会再显示它。
     m_preview->hide();
     onSelectionUpdated();

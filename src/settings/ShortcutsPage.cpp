@@ -80,7 +80,7 @@ ShortcutsPage::ShortcutsPage(GlobalShortcuts *globalShortcuts)
     addGroup(capture, tr("在任何程序里都能用"), globalCommands());
     capture->addSpacing(kGroupSpacing);
     capture->addWidget(createHeading(tr("处理截图"), 1, this));
-    addGroup(capture, tr("选好截图区域后可用"), outputCommands());
+    addGroup(capture, tr("选好截图区域后可用，显示鼠标指针在框选前也能用"), outputCommands());
     capture->addStretch();
     QVBoxLayout *tools = addTab(tr("标注"));
     addGroup(tools, tr("选好截图区域后，按一下打开，再按一下收起"), toolCommands());

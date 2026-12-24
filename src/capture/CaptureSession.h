@@ -54,6 +54,8 @@ private:
     void showMoment(qsizetype index);
     // 选中 m_lastSelection，只在还没有选区时调用。
     void restoreSelection();
+    // 显示或去掉截图那一刻的鼠标指针。不算标注的一步，不能撤销。
+    void togglePointer();
     // 开始或停止长截图的滚动截取。停止后在截图窗口里显示拼好的长图。
     void setScrolling(bool scrolling);
     // 收起截图窗口，准备录屏，或者还没有录就回到截图。
@@ -76,6 +78,7 @@ private:
     // 有选区时才能用的动作。
     QList<QAction *> m_selectionActions;
     QAction *m_restoreAction = nullptr;
+    QAction *m_pointerAction = nullptr;
     // 勾选表示正在滚动截取。
     QAction *m_scrollAction = nullptr;
     // 滚动截取时工具栏里的按钮，比截图窗口多了滚动方向。

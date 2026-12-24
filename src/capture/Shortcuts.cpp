@@ -135,6 +135,18 @@ const Command &copyCommand()
     return command;
 }
 
+const Command &pointerCommand()
+{
+    static const Command command{
+        .settingsKey = QStringLiteral("pointer"),
+        .name = tr("显示鼠标指针"),
+        .icon = QStringLiteral(":/icons/pointer.svg"),
+        .defaultShortcut = Qt::Key_QuoteLeft,
+        .detail = {},
+    };
+    return command;
+}
+
 Command toolCommand(const ToolSpec &spec)
 {
     return {
@@ -161,7 +173,8 @@ QList<Command> toolCommands()
 
 QList<Command> outputCommands()
 {
-    return {longCaptureCommand(), recordCommand(), pinCommand(), extractTextCommand(), saveCommand(), copyCommand()};
+    return {longCaptureCommand(), recordCommand(), pinCommand(),    extractTextCommand(),
+            saveCommand(),        copyCommand(),   pointerCommand()};
 }
 
 Shortcuts *Shortcuts::shared()
@@ -207,6 +220,17 @@ QString Shortcuts::useOf(const QKeySequence &shortcut, const Command &command) c
          }) {
         if (keys.contains(shortcut))
             return use;
+    }
+    // 显示鼠标指针在框选前也能用，不能占用放大镜和窗口识别的按键。其他功能选好区域以后才有效，不冲突。
+    if (command.settingsKey == pointerCommand().settingsKey) {
+        for (const auto &[key, use] : {
+                 std::pair(Qt::Key_C, tr("复制颜色")),
+                 std::pair(Qt::Key_P, tr("切换坐标的起点")),
+                 std::pair(Qt::Key_Tab, tr("切换只识别窗口")),
+             }) {
+            if (shortcut == QKeySequence(key) || shortcut == QKeySequence(Qt::ShiftModifier | key))
+                return use;
+        }
     }
     for (const Command &other : globalCommands() + toolCommands() + outputCommands()) {
         if (other.settingsKey != command.settingsKey && this->shortcut(other) == shortcut)

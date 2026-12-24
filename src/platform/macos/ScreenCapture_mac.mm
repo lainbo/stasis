@@ -1,9 +1,11 @@
 #include "platform/ScreenCapture.h"
 
+#include "platform/macos/BackgroundCursor.h"
 #include "platform/macos/ScreenContent.h"
 
 #include <QColorSpace>
 #include <QCoreApplication>
+#include <QCursor>
 #include <QDesktopServices>
 #include <QGuiApplication>
 #include <QScreen>
@@ -51,11 +53,18 @@ namespace stasis::platform {
 
 namespace {
 
+// 指针的图案都在鼠标周围这么远以内，单位是逻辑像素。箭头的图案高 40，系统设置里最多放大到 4 倍。
+constexpr int kPointerReach = 256;
+
 struct CaptureJob {
     QRect geometry;
     CGDirectDisplayID displayId = 0;
     NSColorSpace *colorSpace = nil;
+    // 鼠标周围的一块在显示器里的位置，单位是逻辑像素。鼠标离这块屏幕很远时为空。
+    QRect pointerArea;
     CGImageRef image = nullptr;
+    // pointerArea 里的指针，背景透明。没有显示指针时为空。
+    CGImageRef pointer = nullptr;
     QString error;
 };
 
@@ -73,6 +82,21 @@ QString captureProblem(NSError *error)
         .arg(QString::fromNSString(error.localizedDescription));
 }
 
+// 把 cgImage 画满 image，颜色转换到 colorSpace。
+bool draw(CGImageRef cgImage, QImage &image, CGColorSpaceRef colorSpace)
+{
+    const auto width = size_t(image.width());
+    const auto height = size_t(image.height());
+    CGContextRef context =
+        CGBitmapContextCreate(image.bits(), width, height, 8, size_t(image.bytesPerLine()), colorSpace,
+                              CGBitmapInfo(kCGImageAlphaPremultipliedFirst) | kCGBitmapByteOrder32Little);
+    if (!context)
+        return false;
+    CGContextDrawImage(context, CGRectMake(0, 0, width, height), cgImage);
+    CGContextRelease(context);
+    return true;
+}
+
 // 把截图转换到显示器自己的色彩空间。Qt 绘制窗口时按显示器的色彩空间解释像素，
 // 这样冻结画面和真实屏幕完全一致，导出的图片也带着同样的色彩配置。
 QImage toQImage(CGImageRef cgImage, NSColorSpace *colorSpace, const QRect &geometry)
@@ -82,13 +106,8 @@ QImage toQImage(CGImageRef cgImage, NSColorSpace *colorSpace, const QRect &geome
     CGColorSpaceRef cgColorSpace = colorSpace.CGColorSpace;
 
     QImage image(int(width), int(height), QImage::Format_ARGB32_Premultiplied);
-    CGContextRef context =
-        CGBitmapContextCreate(image.bits(), width, height, 8, size_t(image.bytesPerLine()), cgColorSpace,
-                              CGBitmapInfo(kCGImageAlphaPremultipliedFirst) | kCGBitmapByteOrder32Little);
-    if (!context)
+    if (!draw(cgImage, image, cgColorSpace))
         return {};
-    CGContextDrawImage(context, CGRectMake(0, 0, width, height), cgImage);
-    CGContextRelease(context);
 
     // 截屏画面不透明，按不透明格式处理，绘制时可以直接复制像素。
     image.reinterpretAsFormat(QImage::Format_RGB32);
@@ -100,19 +119,31 @@ QImage toQImage(CGImageRef cgImage, NSColorSpace *colorSpace, const QRect &geome
     return image;
 }
 
+// screen 里 job.pointerArea 这一块，画上指针。
+ImagePatch withPointer(const CaptureJob &job, const QImage &screen)
+{
+    const qreal scale = screen.devicePixelRatio();
+    const QRect area =
+        QRectF(QPointF(job.pointerArea.topLeft()) * scale, QSizeF(job.pointerArea.size()) * scale).toRect();
+    ImagePatch patch{screen.copy(area), area.topLeft()};
+    draw(job.pointer, patch.image, job.colorSpace.CGColorSpace);
+    return patch;
+}
+
 void finish(const Jobs &jobs, const QList<ScreenWindow> &windows, const Done &done)
 {
     ScreenCaptureResult result;
     result.windows = windows;
     for (CaptureJob &job : *jobs) {
         if (job.image) {
-            QImage image = toQImage(job.image, job.colorSpace, job.geometry);
-            CGImageRelease(job.image);
+            const QImage image = toQImage(job.image, job.colorSpace, job.geometry);
             if (image.isNull())
                 job.error = tr("没能读出屏幕画面，请再截一次。");
             else
-                result.frames.append({job.geometry, std::move(image)});
+                result.frames.append({job.geometry, image, job.pointer ? withPointer(job, image) : ImagePatch()});
         }
+        CGImageRelease(job.image);
+        CGImageRelease(job.pointer);
         if (result.error.isEmpty())
             result.error = job.error;
     }
@@ -150,6 +181,25 @@ void captureDisplays(SCShareableContent *content, Jobs jobs, Done done)
                                           target->image = CGImageRetain(image);
                                       else
                                           target->error = captureProblem(error);
+                                      dispatch_group_leave(group);
+                                  }];
+        if (job.pointerArea.isEmpty())
+            continue;
+        // 单独截一张只有指针的图，一个窗口也不包含，背景就是透明的。
+        SCContentFilter *pointerFilter = [[SCContentFilter alloc] initWithDisplay:filter.includedDisplays.firstObject
+                                                                 includingWindows:@[]];
+        SCStreamConfiguration *pointerConfig = [[SCStreamConfiguration alloc] init];
+        pointerConfig.sourceRect = job.pointerArea.toCGRect();
+        pointerConfig.width = size_t(job.pointerArea.width() * filter.pointPixelScale);
+        pointerConfig.height = size_t(job.pointerArea.height() * filter.pointPixelScale);
+        pointerConfig.captureResolution = SCCaptureResolutionBest;
+        pointerConfig.showsCursor = YES;
+        dispatch_group_enter(group);
+        [SCScreenshotManager captureImageWithFilter:pointerFilter
+                                      configuration:pointerConfig
+                                  completionHandler:^(CGImageRef image, NSError *) {
+                                      // 指针被别的程序藏起来时会失败，这时没有指针可以显示。
+                                      target->pointer = CGImageRetain(image);
                                       dispatch_group_leave(group);
                                   }];
     }
@@ -222,13 +272,21 @@ void requestScreenCaptureAccess()
 
 void captureScreens(const QList<QScreen *> &screens, std::function<void(ScreenCaptureResult)> done)
 {
+    // 打字时指针会藏起来，鼠标动了才出现，先让它显示出来才能截到。没有先隐藏过时，取消隐藏不起作用。
+    allowCursorInBackground();
+    [NSCursor setHiddenUntilMouseMoves:YES];
+    [NSCursor setHiddenUntilMouseMoves:NO];
+    const QRect pointerArea(QCursor::pos() - QPoint(kPointerReach, kPointerReach),
+                            QSize(kPointerReach, kPointerReach) * 2);
     auto jobs = std::make_shared<std::vector<CaptureJob>>();
     for (QScreen *screen : screens) {
         NSScreen *nsScreen = nativeScreen(screen);
+        const QRect geometry = screen->geometry();
         jobs->push_back({
-            .geometry = screen->geometry(),
+            .geometry = geometry,
             .displayId = displayIdOf(nsScreen),
             .colorSpace = nsScreen.colorSpace,
+            .pointerArea = (pointerArea & geometry).translated(-geometry.topLeft()),
         });
     }
 

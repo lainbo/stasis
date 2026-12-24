@@ -308,7 +308,7 @@ void SettingsTest::settingsFitOnScreen()
     const QRect usable = m_settings->screen()->availableGeometry();
     QVERIFY(usable.contains(m_settings->frameGeometry()));
     const QSize size = m_settings->size();
-    for (const auto &[tab, last] : {std::pair("截图", "复制"), std::pair("标注", "马赛克")}) {
+    for (const auto &[tab, last] : {std::pair("截图", "显示鼠标指针"), std::pair("标注", "马赛克")}) {
         openTab(tab);
         const auto areas = m_settings->findChildren<QScrollArea *>();
         QScrollArea *area = *std::ranges::find_if(areas, &QWidget::isVisible);

@@ -1,5 +1,6 @@
 #include "platform/Windowing.h"
 
+#include "platform/macos/BackgroundCursor.h"
 #include "platform/macos/WindowLevels.h"
 
 #include <QPoint>
@@ -7,10 +8,6 @@
 
 #import <AppKit/AppKit.h>
 #import <objc/runtime.h>
-
-// CoreGraphics 里没有公开的函数，很多程序用它在后台显示自己的指针。
-extern "C" int CGSMainConnectionID();
-extern "C" CGError CGSSetConnectionProperty(int connection, int target, CFStringRef key, CFTypeRef value);
 
 // 本程序不在前台时，AppKit 不换鼠标指针。它在鼠标移进 view、在里面移动，或者 Qt 换了指针时，把 Qt 的指针交给系统。
 @interface StasisCursorKeeper : NSObject
@@ -99,8 +96,7 @@ void prepareDragging(NSWindow *nsWindow)
     NSView *view = nsWindow.contentView;
     if (objc_getAssociatedObject(view, &kCursorKeeper))
         return;
-    CGSSetConnectionProperty(CGSMainConnectionID(), CGSMainConnectionID(), CFSTR("SetsCursorInBackground"),
-                             kCFBooleanTrue);
+    allowCursorInBackground();
     objc_setAssociatedObject(view, &kCursorKeeper, [[StasisCursorKeeper alloc] initWithView:view],
                              OBJC_ASSOCIATION_RETAIN);
 }

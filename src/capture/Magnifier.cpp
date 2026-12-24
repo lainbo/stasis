@@ -95,6 +95,11 @@ void Magnifier::watch(QWidget *overlay, const platform::ScreenFrame &frame)
 {
     m_frames.insert(overlay, frame);
     overlay->installEventFilter(this);
+    // 正在放大的画面变了，鼠标没有动也要马上更新。
+    if (overlay == parentWidget()) {
+        showFrame(frame);
+        updateText();
+    }
 }
 
 void Magnifier::setActive(bool active)
@@ -105,12 +110,9 @@ void Magnifier::setActive(bool active)
 
 void Magnifier::pointAt(QWidget *overlay, const QPointF &pos)
 {
-    if (parentWidget() != overlay)
+    if (parentWidget() != overlay) {
         setParent(overlay);
-    if (const platform::ScreenFrame frame = m_frames.value(overlay);
-        frame.image.cacheKey() != m_frame.image.cacheKey()) {
-        m_frame = frame;
-        m_toSRgb = m_frame.image.colorSpace().transformationToColorSpace(QColorSpace::SRgb);
+        showFrame(m_frames.value(overlay));
     }
     const QPointF pixel = pos * m_frame.image.devicePixelRatio();
     m_pixel = {std::clamp(int(std::floor(pixel.x())), 0, m_frame.image.width() - 1),
@@ -119,6 +121,12 @@ void Magnifier::pointAt(QWidget *overlay, const QPointF &pos)
     move(placeBeside(mouse.x(), width(), overlay->width()), placeBeside(mouse.y(), height(), overlay->height()));
     updateText();
     setVisible(m_active);
+}
+
+void Magnifier::showFrame(const platform::ScreenFrame &frame)
+{
+    m_frame = frame;
+    m_toSRgb = m_frame.image.colorSpace().transformationToColorSpace(QColorSpace::SRgb);
 }
 
 bool Magnifier::eventFilter(QObject *object, QEvent *event)

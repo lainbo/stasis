@@ -52,6 +52,8 @@ public:
         QRect selection = {};
         annotation::AnnotationLayer annotations = {};
         std::optional<LongView> longView = {};
+        // 见 m_pointer。
+        platform::ImagePatch pointer = {};
 
         // 整块屏幕定格的画面。
         const QImage &screen() const { return longView ? longView->screen : image; }
@@ -80,6 +82,12 @@ public:
 
     // 换成长截图，之前画的标注留在原来的内容上。选区从此固定。
     void showLongImage(const LongImage &image);
+    bool hasLongImage() const { return m_long.has_value(); }
+
+    // 在定格的画面里显示截图那一刻的鼠标指针，或者去掉它。这块屏幕上没有指针时什么也不变。有长图时不能调用。
+    void togglePointer();
+    // 定格的画面，有长图时是长图。
+    const QImage &image() const { return m_image; }
 
     // 结束编辑，取消选中标注，返回现在的内容。
     Content takeContent();
@@ -144,6 +152,8 @@ private:
     QRect decorationBounds() const;
     // 预览框移动或者换了范围。
     void onPreviewChanged();
+    // 指针占的范围，单位是逻辑像素。
+    QRect pointerArea() const;
     void paintSelection(QPainter &painter, const QRect &dirty);
     void paintPreview(QPainter &painter, const QRect &dirty);
     void paintSizeLabel(QPainter &painter, const QRect &framed, const QString &text) const;
@@ -153,6 +163,8 @@ private:
     // 在选区外按下了左键，还不知道是点击还是拖动。
     bool m_pressedOutside = false;
     std::optional<LongView> m_long;
+    // 定格的画面里指针所在的一块，和画面里现在的互换，就显示或去掉指针。没有指针时为空。
+    platform::ImagePatch m_pointer;
     QImage m_dimmed;
     QFont m_labelFont;
     RegionSelector m_selector;
