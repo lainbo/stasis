@@ -307,7 +307,7 @@ pwsh scripts\package.ps1
 gh release create v0.2.0 build/Stasis-0.2.0.dmg build/Stasis-0.2.0-Setup.exe --title "Stasis 0.2.0" --notes "- 这个版本改了什么"
 ```
 
-更新说明会显示在用户的设置里，用 Markdown 写，内容多时换成 `--notes-file <文件>`。
+更新说明会原样显示在用户的设置里，看到的人都已经装好了，所以只写这个版本改了什么，不写安装方法。用 Markdown 写，内容多时换成 `--notes-file <文件>`。
 
 - 标签是 `v` 加上版本号，和 `CMakeLists.txt` 里的一样。安装包用脚本生成的文件名，不要改名。
 - 新的版本号要比上一个大，用户才会收到更新。
