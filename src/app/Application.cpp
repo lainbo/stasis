@@ -20,6 +20,7 @@
 #include <QApplication>
 #include <QEvent>
 #include <QGuiApplication>
+#include <QScopedValueRollback>
 
 namespace stasis {
 
@@ -86,18 +87,9 @@ Application::Application(QObject *parent)
         problems.append(
             tr("“%1”的快捷键 %2").arg(command.name, ui::shortcutText(Shortcuts::shared()->shortcut(command))));
     }
-    if (problems.isEmpty())
-        return;
-#ifdef Q_OS_MACOS
-    const QString hint = tr("%1 可能被其他程序占用了，请到设置里换一个。截图也可以从菜单栏里的 Stasis 图标开始。");
-#else
-    const QString hint = tr("%1 可能被其他程序占用了，请到设置里换一个。截图也可以点任务栏右边的 Stasis 图标。");
-#endif
-    platform::activateApp();
-    if (ui::confirm(tr("快捷键没有生效"), hint.arg(problems.join(tr("、"))), tr("打开设置")))
-        openSettings();
-    else
-        platform::restorePreviousApp();
+    // 事件循环开始以后再提示，提示框开着时才能退出和重启。
+    if (!problems.isEmpty())
+        QMetaObject::invokeMethod(this, [this, problems] { showShortcutProblems(problems); }, Qt::QueuedConnection);
 }
 
 Application::~Application()
@@ -124,7 +116,7 @@ bool Application::exitAfterRecording(int exitCode)
 
 void Application::pinCopied()
 {
-    if (m_capturing)
+    if (m_capturing || m_prompting)
         return;
     if (hasCopiedScreenshot())
         pinCopiedScreenshot();
@@ -157,7 +149,7 @@ void Application::showRecording(bool recording)
 
 void Application::startCapture()
 {
-    if (m_capturing || output::isAskingAboutUnsaved())
+    if (m_capturing || m_prompting || output::isAskingAboutUnsaved())
         return;
     if (!platform::hasScreenCaptureAccess()) {
         showPermissionHelp();
@@ -184,17 +176,36 @@ void Application::startCapture()
 
 void Application::showPermissionHelp()
 {
-    platform::activateApp();
-    if (ui::confirm(tr("截图需要录屏权限"),
-                    tr("点“打开系统设置”，找到“录屏与系统录音”，打开 Stasis 的开关，再按提示重新打开 Stasis。"),
-                    tr("打开系统设置")))
+    if (confirm(tr("截图需要录屏权限"),
+                tr("点“打开系统设置”，找到“录屏与系统录音”，打开 Stasis 的开关，再按提示重新打开 Stasis。"),
+                tr("打开系统设置")))
         platform::requestScreenCaptureAccess();
-    else
+}
+
+void Application::showShortcutProblems(const QStringList &problems)
+{
+#ifdef Q_OS_MACOS
+    const QString hint = tr("%1 可能被其他程序占用了，请到设置里换一个。截图也可以从菜单栏里的 Stasis 图标开始。");
+#else
+    const QString hint = tr("%1 可能被其他程序占用了，请到设置里换一个。截图也可以点任务栏右边的 Stasis 图标。");
+#endif
+    if (confirm(tr("快捷键没有生效"), hint.arg(problems.join(tr("、"))), tr("打开设置")))
+        openSettings();
+}
+
+bool Application::confirm(const QString &title, const QString &text, const QString &action)
+{
+    const QScopedValueRollback prompting(m_prompting, true);
+    platform::activateApp();
+    const bool confirmed = ui::confirm(title, text, action);
+    if (!confirmed)
         platform::restorePreviousApp();
+    return confirmed;
 }
 
 void Application::showWarning(const QString &title, const QString &text)
 {
+    const QScopedValueRollback prompting(m_prompting, true);
     platform::activateApp();
     ui::showWarning(title, text);
     platform::restorePreviousApp();

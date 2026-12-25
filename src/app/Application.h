@@ -45,6 +45,10 @@ private:
     // 换菜单栏图标，看得出是不是正在录屏。
     void showRecording(bool recording);
     void showPermissionHelp();
+    // problems 是没能注册的快捷键。
+    void showShortcutProblems(const QStringList &problems);
+    // 到前台显示提示框，用法和 ui 里的一样。没有选 action 时回到用户上一个使用的程序。
+    bool confirm(const QString &title, const QString &text, const QString &action);
     void showWarning(const QString &title, const QString &text);
 
     ui::ToolTip m_toolTip;
@@ -58,6 +62,8 @@ private:
     QPointer<settings::SettingsWindow> m_settings;
     // 从开始截屏到截图界面关闭的整个过程中为 true，期间不再发起新的截图。
     bool m_capturing = false;
+    // 正在显示提示框，这时按全局快捷键没有反应。
+    bool m_prompting = false;
 };
 
 } // namespace stasis
