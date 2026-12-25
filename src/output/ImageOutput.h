@@ -40,8 +40,8 @@ void setSavesCopies(bool saves);
 QString imageDirectory();
 void setImageDirectory(const QString &directory);
 
-// 保存图片，返回有没有保存。弹出对话框让用户选位置和格式，没能写入时提示原因。
-// savesDirectly() 时不弹出对话框，在后台写文件，马上返回。没能写入时提示原因，让用户另选位置。
+// 保存图片，返回有没有保存。弹出对话框让用户选位置和格式，没能写入时提示原因，让用户另选位置，直到存好或者取消。
+// savesDirectly() 时不弹出对话框，在后台写文件，马上返回，没能写入时再像上面那样另选位置。
 bool saveImage(const QImage &image);
 
 // 在截图界面里复制了 image。savesCopies() 时在后台保存，没能写入时和上面一样。

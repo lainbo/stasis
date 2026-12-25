@@ -117,31 +117,31 @@ bool writeNewImage(const QImage &image, const QString &path, const ImageFormat &
     return false;
 }
 
-enum class SaveResult { Saved, Canceled, Failed };
-
-// 弹出保存对话框，先填好文件名 name，按用户选的格式保存。没能写入时提示原因。
-SaveResult saveWithDialog(const QImage &image, const QString &name)
+// 弹出保存对话框，先填好文件名 name，按用户选的格式保存。没能写入时提示原因，让用户另选位置，直到存好或者取消。
+// 返回有没有保存。
+bool saveWithDialog(const QImage &image, const QString &name)
 {
     QStringList filters;
     for (const ImageFormat &format : imageFormats()) {
         if (canHold(format, image))
             filters.append(filterOf(format));
     }
-    const ImageFormat &selected = formatFor(image);
-    QString filter = filterOf(selected);
-    const QString chosen = askSavePath(tr("保存截图"), QStringLiteral("%1.%2").arg(name, selected.suffix),
-                                       filters.join(QStringLiteral(";;")), &filter);
-    if (chosen.isEmpty())
-        return SaveResult::Canceled;
-
-    const QString path = withUsualSuffix(chosen);
-    if (writeImage(image, path, *std::ranges::find(imageFormats(), filter, filterOf)))
-        return SaveResult::Saved;
-    showSaveError(tr("无法保存截图"), path);
-    return SaveResult::Failed;
+    const ImageFormat *format = &formatFor(image);
+    while (true) {
+        QString filter = filterOf(*format);
+        const QString chosen = askSavePath(tr("保存截图"), QStringLiteral("%1.%2").arg(name, format->suffix),
+                                           filters.join(QStringLiteral(";;")), &filter);
+        if (chosen.isEmpty())
+            return false;
+        format = &*std::ranges::find(imageFormats(), filter, filterOf);
+        const QString path = withUsualSuffix(chosen);
+        if (writeImage(image, path, *format))
+            return true;
+        showSaveError(tr("无法保存截图"), path);
+    }
 }
 
-// 提示后台没能写入的图片，让用户另选位置，直到存好或者取消。
+// 提示后台没能写入的图片，让用户另选位置。
 void askAboutUnsaved()
 {
     if (isCapturing || isAsking || unsavedImages.isEmpty())
@@ -152,8 +152,7 @@ void askAboutUnsaved()
     while (!unsavedImages.isEmpty()) {
         const Unsaved unsaved = unsavedImages.takeFirst();
         showSaveError(tr("无法保存截图"), unsaved.path);
-        const QString name = QFileInfo(unsaved.path).completeBaseName();
-        while (saveWithDialog(unsaved.image, name) == SaveResult::Failed) { }
+        saveWithDialog(unsaved.image, QFileInfo(unsaved.path).completeBaseName());
     }
     platform::restorePreviousApp();
     isAsking = false;
@@ -236,7 +235,7 @@ void setImageDirectory(const QString &directory)
 bool saveImage(const QImage &image)
 {
     if (!savesDirectly())
-        return saveWithDialog(image, newImageName()) == SaveResult::Saved;
+        return saveWithDialog(image, newImageName());
     saveInBackground(image);
     return true;
 }

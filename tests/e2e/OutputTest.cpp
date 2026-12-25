@@ -31,7 +31,8 @@ private slots:
     void longCaptureTextCanBeCopied();
     void blankTextCopyIsReported();
     void copyAndSave();
-    void saveCanBeCanceledOrFail();
+    void saveCanBeCanceled();
+    void failedSaveCanBeRetried();
     void imageCanBeSavedInEachFormat_data();
     void imageCanBeSavedInEachFormat();
     void savedJpgHasUsualSuffix();
@@ -182,31 +183,58 @@ void OutputTest::copyAndSave()
     QCOMPARE(saved.dotsPerMeterX(), image.dotsPerMeterX());
 }
 
-void OutputTest::saveCanBeCanceledOrFail()
+void OutputTest::saveCanBeCanceled()
 {
-    QTemporaryDir directory;
     QSignalSpy canceled(m_session.get(), &CaptureSession::finished);
     saveWith([](QFileDialog *dialog) { dialog->reject(); });
     QCOMPARE(canceled.count(), 1);
     QVERIFY(!QSettings().contains("output/lastSaveDirectory"));
+}
 
-    openWithSelection();
-    QSignalSpy failed(m_session.get(), &CaptureSession::finished);
-    setWritable(directory.path(), false);
+// 选的文件夹写不进去时，截图不丢，可以另选位置，直到存好。
+void OutputTest::failedSaveCanBeRetried()
+{
+    QTemporaryDir locked;
+    QTemporaryDir directory;
+    const QImage image = exported();
+    setWritable(locked.path(), false);
     QString warning;
-    saveWith([&](QFileDialog *dialog) {
-        dialog->selectFile(directory.filePath("截图.png"));
-        // 对话框关闭后写文件失败，弹出警告。
-        QTimer::singleShot(100, this, [&] {
-            auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
-            warning = box->text();
-            box->close();
-        });
-        QMetaObject::invokeMethod(dialog, "accept");
-    });
-    setWritable(directory.path(), true);
-    QCOMPARE(warning, "无法保存截图");
-    QCOMPARE(failed.count(), 1);
+    QString type;
+    answerDialogs({[&](QDialog *dialog) {
+                       auto *files = qobject_cast<QFileDialog *>(dialog);
+                       files->setDirectory(locked.path());
+                       QTest::keyClicks(fileTypes(files), "WebP");
+                       QMetaObject::invokeMethod(files, "accept");
+                   },
+                   [&](QDialog *dialog) {
+                       auto *box = qobject_cast<QMessageBox *>(dialog);
+                       warning = box->text() + box->informativeText();
+                       box->close();
+                   },
+                   [&](QDialog *dialog) {
+                       auto *files = qobject_cast<QFileDialog *>(dialog);
+                       type = fileTypes(files)->currentText();
+                       files->setDirectory(directory.path());
+                       QMetaObject::invokeMethod(files, "accept");
+                   }});
+    QSignalSpy finished(m_session.get(), &CaptureSession::finished);
+    clickButton(toolbar(), "保存");
+    setWritable(locked.path(), true);
+    QCOMPARE(finished.count(), 1);
+    QVERIFY2(warning.startsWith("无法保存截图") && warning.contains(QDir::toNativeSeparators(locked.path())),
+             qPrintable(warning));
+    // 不用再选一次格式。
+    QVERIFY2(type.startsWith("WebP"), qPrintable(type));
+    const QStringList names = QDir(directory.path()).entryList(QDir::Files);
+    QCOMPARE(names.size(), 1);
+    QVERIFY2(names.first().endsWith(".webp"), qPrintable(names.first()));
+    QImage saved = QImage(directory.filePath(names.first())).convertToFormat(image.format());
+    saved.setDevicePixelRatio(kScale);
+    QCOMPARE(difference(saved, image), "");
+    // 存好的截图以后还能翻回来看。
+    open({plainFrame()});
+    showEarlier();
+    QCOMPARE(difference(exported(), image), "");
 }
 
 void OutputTest::imageCanBeSavedInEachFormat_data()
