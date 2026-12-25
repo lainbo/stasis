@@ -10,11 +10,13 @@
 
 #include <QList>
 #include <QObject>
+#include <QPoint>
 #include <QRect>
 #include <QString>
 
 #include <atomic>
 #include <memory>
+#include <optional>
 #include <vector>
 
 class QAction;
@@ -55,6 +57,7 @@ signals:
 private:
     class Frame;
     class Edge;
+    class TimeLabel;
     struct FormatOption;
 
     QAction *createOption(const QString &name, const QString &icon, const QString &detail);
@@ -112,6 +115,8 @@ private:
     std::unique_ptr<QWidget> m_barWindow;
     CaptureToolbar *m_toolbar = nullptr;
     QLabel *m_status = nullptr;
+    // 用户把工具栏拖到了哪里，从显示器的左上角算起，可能超出屏幕。没有拖动过时为空，跟着录制的范围摆放。
+    std::optional<QPoint> m_barPosition;
 
     // 正在录或录好的文件，还没有开始录时为空。
     QString m_path;

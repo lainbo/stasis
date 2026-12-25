@@ -66,14 +66,9 @@ void prepareOverlayWindow(QWidget *window)
     prepareFloating(nativeWindow(window));
 }
 
-void prepareRecordingBar(QWidget *window)
+void prepareRecordingControl(QWidget *window)
 {
     prepareFloating(nativeWindow(window), WS_EX_NOACTIVATE);
-}
-
-void prepareRecordingEdge(QWidget *window)
-{
-    prepareRecordingBar(window);
 }
 
 void preparePinnedWindow(QWidget *window)

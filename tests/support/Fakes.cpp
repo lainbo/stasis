@@ -91,12 +91,7 @@ void prepareOverlayWindow(QWidget *window)
     preparedWindows.insert(window);
 }
 
-void prepareRecordingBar(QWidget *window)
-{
-    preparedWindows.insert(window);
-}
-
-void prepareRecordingEdge(QWidget *window)
+void prepareRecordingControl(QWidget *window)
 {
     preparedWindows.insert(window);
 }

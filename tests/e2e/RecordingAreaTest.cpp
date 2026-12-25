@@ -1,5 +1,6 @@
 #include "support/Fixture.h"
 
+#include <QLabel>
 #include <QLayout>
 #include <QSignalSpy>
 
@@ -24,12 +25,16 @@ private slots:
     void recordingCoversSelectionOrScreen();
     void recordingSizeIsLimited_data();
     void recordingSizeIsLimited();
+    void recordingBarCanBeMoved();
+    void recordingBarFollowsMouseOffScreen();
 
 private:
     // 录屏的边框应该正好围着 area，canAdjust 是上面有没有调整大小的方块。color 是边框的颜色。
     void checkRecordingFrame(const QRect &area, bool canAdjust, QColor *color = nullptr) const;
     // 从屏幕的 from 按住录屏范围的边，拖到 to。
     void dragRecordingEdge(const QPoint &from, const QPoint &to) const;
+    // 按住录制时工具栏上的时间，拖动 offset。工具栏会跟着鼠标移动，所以按屏幕上的位置发送事件。
+    void dragRecordingTime(const QPoint &offset, Qt::MouseButton button = Qt::LeftButton) const;
 };
 
 void RecordingAreaTest::checkRecordingFrame(const QRect &area, bool canAdjust, QColor *color) const
@@ -74,6 +79,16 @@ void RecordingAreaTest::dragRecordingEdge(const QPoint &from, const QPoint &to) 
     for (const QPoint &pos : {(from + to) / 2, to})
         QTest::mouseMove(edge, edge->mapFromGlobal(pos));
     QTest::mouseRelease(edge, Qt::LeftButton, {}, edge->mapFromGlobal(to));
+}
+
+void RecordingAreaTest::dragRecordingTime(const QPoint &offset, Qt::MouseButton button) const
+{
+    auto *time = recordingBar()->findChild<QLabel *>("status");
+    const QPoint start = time->mapToGlobal(time->rect().center());
+    QTest::mousePress(time, button, {}, time->mapFromGlobal(start));
+    for (const QPoint &pos : {start + offset / 2, start + offset})
+        QTest::mouseMove(time, time->mapFromGlobal(pos));
+    QTest::mouseRelease(time, button, {}, time->mapFromGlobal(start + offset));
 }
 
 void RecordingAreaTest::recordingShowsLiveScreen()
@@ -417,6 +432,65 @@ void RecordingAreaTest::recordingSizeIsLimited()
     QVERIFY(std::abs(options.area.height() * scale - size.height()) < 0.01);
     QVERIFY((screen.width() - options.area.width()) * scale < 2);
     QVERIFY((screen.height() - options.area.height()) * scale < 2);
+}
+
+// 录全屏时工具栏总会挡住一块地方，拖动时间把它移开。
+void RecordingAreaTest::recordingBarCanBeMoved()
+{
+    // 选区在第二块屏幕上。
+    const QPoint origin(kScreenSize.width(), 0);
+    const QRect screen(origin, kScreenSize);
+    open({plainFrame(origin), plainFrame()});
+    drag(m_overlay, {110, 90}, {411, 291});
+    clickButton(toolbar(), "录屏");
+    clickButton(recordingBar(), "全屏");
+    clickButton(recordingBar(), "开始录制");
+    const QWidget *bar = recordingBar()->window();
+    const QRect corner = bar->geometry();
+    QVERIFY(corner.contains(screen.bottomRight() - QPoint(20, 20)));
+    QCOMPARE(recordingBar()->findChild<QLabel *>("status")->cursor().shape(), Qt::SizeAllCursor);
+
+    dragRecordingTime({-40, -30}, Qt::RightButton);
+    QCOMPARE(bar->geometry(), corner);
+    keyboardReleased = false;
+    dragRecordingTime({-300, -200});
+    const QRect moved = corner.translated(-300, -200);
+    QCOMPARE(bar->geometry(), moved);
+    // 接着打字的仍然是正在录的程序。
+    QVERIFY(keyboardReleased);
+    // 时间在走，暂停以后再继续，工具栏都留在原处。
+    FakeRecording::send(FakeRecording::blank(), 0);
+    FakeRecording::send(FakeRecording::blank(), 5'000);
+    QCOMPARE(bar->geometry(), moved);
+    clickButton(recordingBar(), "暂停");
+    QCOMPARE(bar->geometry().topLeft(), moved.topLeft());
+    clickButton(recordingBar(), "继续");
+    QCOMPARE(bar->geometry(), moved);
+
+    // 最多拖到屏幕边缘。时间变长以后，整个工具栏仍然在屏幕里。
+    dragRecordingTime({-2000, -2000});
+    QCOMPARE(bar->geometry().topLeft(), origin);
+    dragRecordingTime({2000, 2000});
+    QCOMPARE(bar->geometry().bottomRight(), screen.bottomRight());
+    FakeRecording::send(FakeRecording::blank(), 3'725'000);
+    QVERIFY(bar->width() > corner.width());
+    QCOMPARE(bar->geometry().bottomRight(), screen.bottomRight());
+}
+
+// 两块屏幕的缩放不同时，鼠标拖到旁边的屏幕上，工具栏仍然和它一样高。
+void RecordingAreaTest::recordingBarFollowsMouseOffScreen()
+{
+    openRecorder();
+    const SecondScreen second;
+    clickButton(recordingBar(), "开始录制");
+    QWidget *bar = recordingBar()->window();
+    const auto *time = recordingBar()->findChild<QLabel *>("status");
+    const QPoint grab = time->mapTo(bar, time->rect().center());
+    SecondScreen::moveMouse(bar, bar->pos() + grab, QEvent::MouseButtonPress);
+    SecondScreen::moveMouse(bar, {SecondScreen::kLeft + 50, 300});
+    SecondScreen::moveMouse(bar, {SecondScreen::kLeft + 50, 300}, QEvent::MouseButtonRelease);
+    QCOMPARE(bar->geometry().right(), kScreenSize.width() - 1);
+    QCOMPARE(bar->y() + grab.y(), 300);
 }
 
 static const bool registered = registerTest<RecordingAreaTest>();

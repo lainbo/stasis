@@ -165,6 +165,46 @@ private:
     std::function<void()> m_onAdjusted;
 };
 
+// 录制时工具栏上的时间，拖动它移动整个工具栏。
+class ScreenRecorder::TimeLabel : public QLabel {
+public:
+    TimeLabel(QWidget *toolbar, std::function<void(QPoint)> onDragged)
+        : QLabel(toolbar)
+        , m_onDragged(std::move(onDragged))
+    {
+        setCursor(Qt::SizeAllCursor);
+    }
+
+protected:
+    void mousePressEvent(QMouseEvent *event) override
+    {
+        if (event->button() == Qt::LeftButton)
+            m_grabPos = onScreen(event) - window()->pos();
+    }
+
+    void mouseMoveEvent(QMouseEvent *event) override
+    {
+        if (event->buttons().testFlag(Qt::LeftButton))
+            m_onDragged(onScreen(event) - m_grabPos);
+    }
+
+    void mouseReleaseEvent(QMouseEvent *event) override
+    {
+        if (event->button() == Qt::LeftButton)
+            platform::releaseKeyboard(window());
+    }
+
+private:
+    QPoint onScreen(const QMouseEvent *event) const
+    {
+        return platform::positionOn(event->globalPosition(), screen()).toPoint();
+    }
+
+    std::function<void(QPoint)> m_onDragged;
+    // 按下鼠标的位置，从工具栏窗口的左上角算起。
+    QPoint m_grabPos;
+};
+
 ScreenRecorder::ScreenRecorder(const QRect &screen, const QRect &selection, qreal scale, QAction *recordAction,
                                QAction *leaveAction)
     : m_screen(screen)
@@ -232,7 +272,7 @@ void ScreenRecorder::show()
     // 边框先显示，工具栏在它上面。
     showFloating(m_frame.get());
     showEdges();
-    platform::prepareRecordingBar(m_barWindow.get());
+    platform::prepareRecordingControl(m_barWindow.get());
     m_barWindow->show();
     m_barWindow->activateWindow();
 }
@@ -507,7 +547,10 @@ void ScreenRecorder::setToolbar(const QList<QList<QAction *>> &items, const QStr
     m_toolbar = new CaptureToolbar(items, m_barWindow.get());
     m_status = nullptr;
     if (!status.isEmpty()) {
-        m_status = new QLabel(m_toolbar);
+        m_status = new TimeLabel(m_toolbar, [this](const QPoint &position) {
+            m_barPosition = position - m_screen.topLeft();
+            placeWindows();
+        });
         m_status->setObjectName(QStringLiteral("status"));
         m_status->setContentsMargins(8, 0, 8, 0);
         m_status->setMinimumWidth(m_status->fontMetrics().horizontalAdvance(timeText(0)) + 16);
@@ -536,14 +579,17 @@ void ScreenRecorder::placeWindows()
     for (size_t i = 0; i < m_edges.size(); ++i)
         m_edges[i]->setGeometry(areas[i].translated(m_screen.topLeft()));
     m_toolbar->adjustSize();
-    const QPoint position = panelPosition(m_toolbar->size(), recordedArea(), m_screen.size());
-    m_barWindow->setGeometry(QRect(m_screen.topLeft() + position, m_toolbar->size()));
+    const QSize size = m_toolbar->size();
+    const QPoint position = m_barPosition ? QPoint(std::clamp(m_barPosition->x(), 0, m_screen.width() - size.width()),
+                                                   std::clamp(m_barPosition->y(), 0, m_screen.height() - size.height()))
+                                          : panelPosition(size, recordedArea(), m_screen.size());
+    m_barWindow->setGeometry(QRect(m_screen.topLeft() + position, size));
 }
 
 void ScreenRecorder::showEdges()
 {
     for (const auto &edge : m_edges) {
-        platform::prepareRecordingEdge(edge.get());
+        platform::prepareRecordingControl(edge.get());
         edge->setVisible(!m_fullScreenAction->isChecked());
     }
     // 工具栏可能和边重叠，要在它上面。

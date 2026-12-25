@@ -116,15 +116,10 @@ void prepareOverlayWindow(QWidget *window)
     nsWindow.ignoresMouseEvents = window->windowFlags().testFlag(Qt::WindowTransparentForInput);
 }
 
-void prepareRecordingBar(QWidget *window)
+void prepareRecordingControl(QWidget *window)
 {
     prepareOverlayWindow(window);
     preventActivation(nativeWindow(window));
-}
-
-void prepareRecordingEdge(QWidget *window)
-{
-    prepareRecordingBar(window);
     prepareDragging(nativeWindow(window));
 }
 
