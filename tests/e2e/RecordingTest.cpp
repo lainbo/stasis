@@ -44,6 +44,7 @@ private slots:
     void recordingCanBeDiscarded();
     void menuBarIconShowsRecording();
     void interruptedRecordingIsKept();
+    void quittingKeepsRecording();
     void failedRecordingIsReported_data();
     void failedRecordingIsReported();
     void recordingReturnsToPreviousApp();
@@ -639,6 +640,25 @@ void RecordingTest::interruptedRecordingIsKept()
     QVERIFY2(detail.startsWith("录制中断") && detail.contains("用户停止了录制")
                  && detail.contains(QDir::toNativeSeparators(QDir(m_recordingDir).filePath(savedRecordings().first()))),
              qPrintable(detail));
+}
+
+// 退出或重启 Stasis 时先存好正在录的内容，由 Application 在退出之前调用 keepRecording()。
+void RecordingTest::quittingKeepsRecording()
+{
+    // 还没有开始录，马上就能退出。
+    QVERIFY(!m_session->keepRecording());
+    openRecorder();
+    QVERIFY(!m_session->keepRecording());
+    clickButton(recordingBar(), "开始录制");
+    FakeRecording::send(FakeRecording::blank(), 0);
+    QSignalSpy finished(m_session.get(), &CaptureSession::finished);
+    QVERIFY(m_session->keepRecording());
+    // 还在写文件时又点了一次退出，接着等。
+    QVERIFY(m_session->keepRecording());
+    QCOMPARE(savedRecordings(), QStringList());
+    QVERIFY(finished.wait());
+    QCOMPARE(finished.count(), 1);
+    QCOMPARE(savedRecordings().size(), 1);
 }
 
 void RecordingTest::failedRecordingIsReported_data()

@@ -41,6 +41,8 @@ public:
     // 显示边框和工具栏，工具栏接收键盘输入。
     void show();
     void hide();
+    // 已经开始录时停下来，像点“完成”那样保存，存好以后发出 finished()。返回有没有开始录，包括已经停下、还没有存好的。
+    bool keepRecording();
     // 框选的范围，可能已经调整过。
     QRect selection() const { return m_selector.rect(); }
 
@@ -93,8 +95,9 @@ private:
     QAction *m_microphoneAction = nullptr;
     QActionGroup *m_clickEffects = nullptr;
     QAction *m_keysAction = nullptr;
-    // 正在录制时的按钮。
+    // 正在录制时的按钮，停下以后不能再点。
     QActionGroup *m_recordingActions = nullptr;
+    QAction *m_stopAction = nullptr;
     // 录完以后复制，不保存。
     bool m_copies = false;
 
@@ -106,7 +109,7 @@ private:
     CaptureToolbar *m_toolbar = nullptr;
     QLabel *m_status = nullptr;
 
-    // 正在录或录好的文件。
+    // 正在录或录好的文件，还没有开始录时为空。
     QString m_path;
     // 录制被系统停止的原因。
     QString m_stopReason;

@@ -18,6 +18,7 @@
 
 #include <QAction>
 #include <QApplication>
+#include <QEvent>
 #include <QGuiApplication>
 
 namespace stasis {
@@ -62,8 +63,12 @@ Application::Application(QObject *parent)
     connect(&m_menu, &QMenu::aboutToShow, elementAccessAction,
             [elementAccessAction] { elementAccessAction->setVisible(!platform::hasElementAccess()); });
     m_menu.addSeparator();
-    m_menu.addAction(tr("重启 Stasis"), qApp, [] { QApplication::exit(kRestartExitCode); });
+    m_menu.addAction(tr("重启 Stasis"), this, [this] {
+        if (!exitAfterRecording(kRestartExitCode))
+            QApplication::exit(kRestartExitCode);
+    });
     m_menu.addAction(tr("退出 Stasis"), qApp, &QApplication::quit);
+    qApp->installEventFilter(this);
 
     showRecording(false);
     m_trayIcon.setContextMenu(&m_menu);
@@ -98,6 +103,23 @@ Application::Application(QObject *parent)
 Application::~Application()
 {
     delete m_settings;
+}
+
+bool Application::eventFilter(QObject *, QEvent *event)
+{
+    // 菜单里的“退出”、⌘Q 和注销电脑都会发出这个事件。
+    if (event->type() != QEvent::Quit || !exitAfterRecording(0))
+        return false;
+    event->ignore();
+    return true;
+}
+
+bool Application::exitAfterRecording(int exitCode)
+{
+    if (!m_session || !m_session->keepRecording())
+        return false;
+    connect(m_session, &CaptureSession::finished, qApp, [exitCode] { QApplication::exit(exitCode); });
+    return true;
 }
 
 void Application::pinCopied()

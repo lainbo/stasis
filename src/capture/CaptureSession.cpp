@@ -185,6 +185,11 @@ void CaptureSession::start()
     }
 }
 
+bool CaptureSession::keepRecording()
+{
+    return m_recorder && m_recorder->keepRecording();
+}
+
 CaptureOverlay *CaptureSession::selectedOverlay() const
 {
     const auto it = std::ranges::find_if(m_overlays, [](const auto &overlay) { return overlay->hasSelection(); });

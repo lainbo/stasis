@@ -32,6 +32,8 @@ public:
     ~CaptureSession() override;
 
     void start();
+    // 正在录屏时停下来保存，存好以后发出 finished()。返回有没有在录，包括已经停下、还没有存好的。
+    bool keepRecording();
 
 signals:
     // 截图界面已经关闭，可以销毁这个对象。

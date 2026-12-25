@@ -33,8 +33,12 @@ public:
     ~Application() override;
 
     void startCapture();
+    // 退出时先存好正在录的内容。
+    bool eventFilter(QObject *object, QEvent *event) override;
 
 private:
+    // 正在录屏时停下来保存，存好以后以 exitCode 结束程序。没有在录时什么也不做，返回 false。
+    bool exitAfterRecording(int exitCode);
     void pinCopied();
     void openSettings();
     void setCapturing(bool capturing);

@@ -195,11 +195,10 @@ ScreenRecorder::ScreenRecorder(const QRect &screen, const QRect &selection, qrea
     showShortcutInToolTip(startAction);
     connect(startAction, &QAction::triggered, this, &ScreenRecorder::startRecording);
     m_recordingActions = new QActionGroup(this);
-    QAction *stopAction =
-        m_recordingActions->addAction(ui::createIcon(QStringLiteral(":/icons/record-stop.svg")), tr("完成"));
-    stopAction->setToolTip(tr("停止录制，保存到 %1").arg(QDir::toNativeSeparators(output::recordingDirectory())));
-    stopAction->setPriority(QAction::HighPriority);
-    connect(stopAction, &QAction::triggered, this, &ScreenRecorder::stopRecording);
+    m_stopAction = m_recordingActions->addAction(ui::createIcon(QStringLiteral(":/icons/record-stop.svg")), tr("完成"));
+    m_stopAction->setToolTip(tr("停止录制，保存到 %1").arg(QDir::toNativeSeparators(output::recordingDirectory())));
+    m_stopAction->setPriority(QAction::HighPriority);
+    connect(m_stopAction, &QAction::triggered, this, &ScreenRecorder::stopRecording);
     QAction *copyAction = m_recordingActions->addAction(ui::createIcon(copyCommand().icon), tr("复制"));
     copyAction->setToolTip(tr("停止录制，复制录好的文件，不保存"));
     connect(copyAction, &QAction::triggered, this, [this] {
@@ -241,6 +240,15 @@ void ScreenRecorder::hide()
     for (const auto &edge : m_edges)
         edge->hide();
     m_frame->hide();
+}
+
+bool ScreenRecorder::keepRecording()
+{
+    if (m_path.isEmpty())
+        return false;
+    // 已经停下时按钮不能用，这一句不起作用。
+    m_stopAction->trigger();
+    return true;
 }
 
 QAction *ScreenRecorder::createOption(const QString &name, const QString &icon, const QString &detail)
