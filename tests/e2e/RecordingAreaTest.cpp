@@ -95,7 +95,7 @@ void RecordingAreaTest::recordingShowsLiveScreen()
     QVERIFY(waiting != recording);
     // 录制时没有退回截图和改选项的按钮。
     for (const QToolButton *button : recordingBar()->findChildren<QToolButton *>())
-        QVERIFY((QStringList{"完成", "复制", "放弃"}).contains(button->text()));
+        QVERIFY((QStringList{"暂停", "完成", "复制", "放弃"}).contains(button->text()));
 }
 
 void RecordingAreaTest::recordingAreaCanBeAdjusted_data()

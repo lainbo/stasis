@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <optional>
 #include <vector>
 
 namespace stasis::platform {
@@ -16,25 +17,25 @@ public:
 
     // 其中一路声音。
     struct Source {
-        // 收到的声音到哪里为止。
-        qint64 end = 0;
+        // 收到的声音到哪里为止，还没有收到时为空。
+        std::optional<qint64> end;
     };
 
     // 混进从 position 开始的 frames 个样本，每个声道里隔 stride 个数是下一个样本。
     void add(Source &source, qint64 position, qint64 frames, const float *left, const float *right, qint64 stride)
     {
         // 接着上一段，时间的一点误差不会造成断点。
-        if (std::abs(position - source.end) > kMaxDrift)
+        if (!source.end || std::abs(position - *source.end) > kMaxDrift)
             source.end = position;
         // 画面开始之前的，和已经取走的那部分不要。
-        const qint64 offset = source.end - m_start;
+        const qint64 offset = *source.end - m_start;
         m_samples.resize(std::max(m_samples.size(), size_t(std::max(offset + frames, qint64(0))) * 2));
         for (qint64 i = std::max(-offset, qint64(0)); i < frames; ++i) {
             const size_t index = size_t(offset + i) * 2;
             m_samples[index] += left[i * stride];
             m_samples[index + 1] += right[i * stride];
         }
-        source.end += frames;
+        *source.end += frames;
     }
 
     // 还没有取走的声音从哪里开始。

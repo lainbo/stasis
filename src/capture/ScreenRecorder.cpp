@@ -195,6 +195,9 @@ ScreenRecorder::ScreenRecorder(const QRect &screen, const QRect &selection, qrea
     showShortcutInToolTip(startAction);
     connect(startAction, &QAction::triggered, this, &ScreenRecorder::startRecording);
     m_recordingActions = new QActionGroup(this);
+    m_pauseAction = m_recordingActions->addAction(QString());
+    m_pauseAction->setPriority(QAction::HighPriority);
+    connect(m_pauseAction, &QAction::triggered, this, [this] { setPaused(!m_isPaused); });
     m_stopAction = m_recordingActions->addAction(ui::createIcon(QStringLiteral(":/icons/record-stop.svg")), tr("完成"));
     m_stopAction->setToolTip(tr("停止录制，保存到 %1").arg(QDir::toNativeSeparators(output::recordingDirectory())));
     m_stopAction->setPriority(QAction::HighPriority);
@@ -390,10 +393,15 @@ void ScreenRecorder::startRecording()
 
     m_effects = std::make_unique<recording::FrameEffects>(clickEffect(), area, size);
     if (clickEffect() != recording::ClickEffect::None)
-        m_clicks =
-            platform::watchOutsideClicks([this](Qt::MouseButton, const QPoint &pos) { m_effects->addClick(pos); });
+        m_clicks = platform::watchOutsideClicks([this](Qt::MouseButton, const QPoint &pos) {
+            if (!m_isPaused)
+                m_effects->addClick(pos);
+        });
     if (m_keysAction->isChecked())
-        m_keys = platform::watchKeyPresses([this](QKeyCombination key) { m_effects->addKey(ui::shortcutText(key)); });
+        m_keys = platform::watchKeyPresses([this](QKeyCombination key) {
+            if (!m_isPaused)
+                m_effects->addKey(ui::shortcutText(key));
+        });
 
     m_recording = platform::startScreenRecording(
         {
@@ -422,14 +430,25 @@ void ScreenRecorder::startRecording()
         });
 
     m_edges.clear();
-    m_frame->setColor(ui::kPrimaryColor);
+    setPaused(false);
     QList<QList<QAction *>> items;
     for (QAction *action : m_recordingActions->actions())
         items.append({action});
     setToolbar(items, timeText(0));
-    emit recordingChanged(true);
     // 让用户马上能操作要录的程序。
     platform::leaveFront();
+}
+
+void ScreenRecorder::setPaused(bool paused)
+{
+    m_isPaused = paused;
+    m_recording->setPaused(paused);
+    m_pauseAction->setText(paused ? tr("继续") : tr("暂停"));
+    m_pauseAction->setIcon(ui::createIcon(paused ? QStringLiteral(":/icons/record-start.svg")
+                                                 : QStringLiteral(":/icons/record-pause.svg")));
+    m_pauseAction->setToolTip(paused ? tr("接着录到同一个文件里") : tr("暂停录制，之后可以接着录"));
+    m_frame->setColor(paused ? kAccent : ui::kPrimaryColor);
+    emit recordingChanged(!paused);
 }
 
 void ScreenRecorder::stopWatching()

@@ -37,6 +37,10 @@ private slots:
     void gifKeepsColors();
     void webmPlaysRecording();
     void recordingTimeIsShown();
+    void recordingCanBePaused();
+    void clicksAndKeysAreIgnoredWhilePaused();
+    void pausedRecordingCanBeEnded_data();
+    void pausedRecordingCanBeEnded();
     void recordingCanBeCopied();
     void recordingIsSaved();
     void recordingIsSavedElsewhereWhenFolderFails();
@@ -477,6 +481,96 @@ void RecordingTest::recordingTimeIsShown()
     QCOMPARE(recordingStatus(), "01:05");
     FakeRecording::send(FakeRecording::blank(), 3'725'000);
     QCOMPARE(recordingStatus(), "1:02:05");
+}
+
+void RecordingTest::recordingCanBePaused()
+{
+    // 边框的颜色，画在录制范围的外面。
+    const auto frameColor = [this] {
+        const QImage image = recordingFrame()->grab().toImage();
+        return image.pixelColor((kSelection.topLeft() + QPoint(kSelection.width() / 4, -2)) * image.devicePixelRatio());
+    };
+    openRecorder();
+    const QColor waiting = frameColor();
+    QSignalSpy changes(m_session.get(), &CaptureSession::recordingChanged);
+    clickButton(recordingBar(), "开始录制");
+    const QColor recording = frameColor();
+    const QString path = FakeRecording::current->options.mp4Path;
+    FakeRecording::send(FakeRecording::blank(), 5'000);
+    QVERIFY(!FakeRecording::current->isPaused);
+    QVERIFY(!buttonIn(recordingBar(), "继续"));
+
+    const QRect place = buttonIn(recordingBar(), "暂停")->geometry();
+    clickButton(recordingBar(), "暂停");
+    QVERIFY(FakeRecording::current->isPaused);
+    // 看得出现在没有在录，录到的时间还在。
+    QCOMPARE(frameColor(), waiting);
+    QCOMPARE(recordingStatus(), "00:05");
+    QVERIFY(!buttonIn(recordingBar(), "暂停"));
+    // 在同一个位置再点一下就继续。
+    QCOMPARE(buttonIn(recordingBar(), "继续")->geometry(), place);
+
+    clickButton(recordingBar(), "继续");
+    QVERIFY(!FakeRecording::current->isPaused);
+    QCOMPARE(frameColor(), recording);
+    QVERIFY(buttonIn(recordingBar(), "暂停"));
+    FakeRecording::send(FakeRecording::blank(), 6'000);
+    QCOMPARE(recordingStatus(), "00:06");
+    // 前后两段在同一个文件里。
+    QCOMPARE(FakeRecording::current->options.mp4Path, path);
+    QCOMPARE(changes, (QList<QVariantList>{{true}, {false}, {true}}));
+    finishRecording();
+    QCOMPARE(savedRecordings().size(), 1);
+}
+
+// 暂停时的点击和按键不属于录屏，继续以后也不补上。
+void RecordingTest::clicksAndKeysAreIgnoredWhilePaused()
+{
+    keyPressesAllowed = true;
+    startRecording({"按键"});
+    const QImage blank = FakeRecording::blank();
+    FakeRecording::send(blank, 0);
+    const auto clickAndPressKey = [] {
+        FakeOutsideClicks::press(Qt::LeftButton, kSelection.center());
+        FakeKeyPresses::current->onPress(Qt::ControlModifier | Qt::Key_C);
+    };
+    clickButton(recordingBar(), "暂停");
+    clickAndPressKey();
+    clickButton(recordingBar(), "继续");
+    FakeRecording::send(blank, 30);
+    QCOMPARE(difference(FakeRecording::send(blank, 130), blank), "");
+    // 继续以后的照常显示。
+    clickAndPressKey();
+    FakeRecording::send(blank, 160);
+    QVERIFY(!changedPixels(blank, FakeRecording::send(blank, 260)).isEmpty());
+}
+
+void RecordingTest::pausedRecordingCanBeEnded_data()
+{
+    QTest::addColumn<QString>("button");
+    QTest::addColumn<int>("saved");
+    QTest::newRow("完成") << "完成" << 1;
+    QTest::newRow("复制") << "复制" << 0;
+    QTest::newRow("放弃") << "放弃" << 0;
+    QTest::newRow("退出 Stasis") << "" << 1;
+}
+
+// 不用先继续，直接就能结束。
+void RecordingTest::pausedRecordingCanBeEnded()
+{
+    QFETCH(QString, button);
+    QFETCH(int, saved);
+    startRecording();
+    FakeRecording::send(FakeRecording::blank(), 0);
+    clickButton(recordingBar(), "暂停");
+    if (button.isEmpty()) {
+        QSignalSpy finished(m_session.get(), &CaptureSession::finished);
+        QVERIFY(m_session->keepRecording());
+        QVERIFY(finished.wait());
+    } else {
+        finishRecording(button);
+    }
+    QCOMPARE(savedRecordings().size(), saved);
 }
 
 void RecordingTest::recordingCanBeCopied()

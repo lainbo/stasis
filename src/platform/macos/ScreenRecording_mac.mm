@@ -1,5 +1,6 @@
 #include "platform/ScreenRecording.h"
 
+#include "platform/RecordingClock.h"
 #include "platform/SoundMixer.h"
 #include "platform/Translation.h"
 #include "platform/macos/ScreenContent.h"
@@ -33,10 +34,17 @@ constexpr int kAacBitRate = 128000;
 constexpr AVAudioFrameCount kOpusPacketFrames = 960;
 // 声音送来得比画面晚，等这么久再混合，单位是秒。
 constexpr double kSoundDelay = 0.5;
+// RecordingClock 用纳秒。
+constexpr CMTimeScale kNanoseconds = NSEC_PER_SEC;
 
-CMTime now()
+qint64 toNanoseconds(CMTime time)
 {
-    return CMClockGetTime(CMClockGetHostTimeClock());
+    return CMTimeConvertScale(time, kNanoseconds, kCMTimeRoundingMethod_Default).value;
+}
+
+qint64 now()
+{
+    return toNanoseconds(CMClockGetTime(CMClockGetHostTimeClock()));
 }
 
 // 混合时用的格式。
@@ -68,9 +76,10 @@ Buffer *convert(AVAudioConverter *converter, AVAudioPCMBuffer *__strong &input, 
     return status == AVAudioConverterOutputStatus_HaveData ? output : nil;
 }
 
-qint64 toMilliseconds(CMTime time)
+// 录屏里的时间 time 是第几个声音样本。
+qint64 toSamples(qint64 time)
 {
-    return qint64(std::llround(CMTimeGetSeconds(time) * 1000));
+    return std::llround(double(time) / kNanoseconds * kSampleRate);
 }
 
 } // namespace
@@ -82,6 +91,7 @@ qint64 toMilliseconds(CMTime time)
 // 以下几个在主线程调用。
 - (void)startWithFilter:(SCContentFilter *)filter source:(CGRect)source;
 - (void)stopWithReason:(QString)reason;
+- (void)setPaused:(BOOL)paused;
 - (void)finish:(std::function<void(const QString &)>)done;
 - (void)cancel;
 @end
@@ -97,12 +107,13 @@ qint64 toMilliseconds(CMTime time)
 
     dispatch_source_t _timer;
     BOOL _isStopped;
+    BOOL _isPaused;
     // 屏幕现在的画面。
     CVPixelBufferRef _screen;
     CVPixelBufferPoolRef _pool;
-    // 第一帧和最后一帧的时间，还没有画面时无效。
-    CMTime _start;
-    CMTime _last;
+    stasis::platform::RecordingClock _clock;
+    // 最后一帧在录屏里的时间。
+    qint64 _last;
 
     // 写 MP4 时才有。
     AVAssetWriter *_writer;
@@ -127,8 +138,6 @@ qint64 toMilliseconds(CMTime time)
     _queue = dispatch_queue_create(
         "com.stasis.recording",
         dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INITIATED, 0));
-    _start = kCMTimeInvalid;
-    _last = kCMTimeInvalid;
     NSDictionary *attributes = @{
         (id)kCVPixelBufferPixelFormatTypeKey : @(kCVPixelFormatType_32BGRA),
         (id)kCVPixelBufferWidthKey : @(options.size.width()),
@@ -269,23 +278,35 @@ qint64 toMilliseconds(CMTime time)
         _handlers.onStopped(reason);
 }
 
+- (void)setPaused:(BOOL)paused
+{
+    dispatch_async(_queue, ^{ self->_isPaused = paused; });
+}
+
 // 把现在的画面复制一份，让 onFrame 在上面画，再写进文件。
 - (void)sendFrame
 {
     if (_isStopped || !_screen)
         return;
-    [self writeSoundUntil:CMTimeSubtract(now(), CMTimeMakeWithSeconds(kSoundDelay, kSampleRate))];
+    // 在该送出画面的时刻暂停和继续，前后两帧的间隔才和平时一样。
+    if (_isPaused) {
+        if (_clock.isRunning())
+            _clock.pause(now());
+        return;
+    }
+    if (_clock.isStarted())
+        [self writeSoundUntil:_clock.at(now() - qint64(kSoundDelay * kNanoseconds))];
     if (_writer && !_videoInput.readyForMoreMediaData)
         return;
     CVPixelBufferRef frame = nullptr;
     if (CVPixelBufferPoolCreatePixelBuffer(nullptr, _pool, &frame) != kCVReturnSuccess)
         return;
-    const CMTime time = now();
-    if (!CMTIME_IS_VALID(_start)) {
-        _start = time;
-        [_writer startSessionAtSourceTime:time];
-    }
-    _last = time;
+    const qint64 systemTime = now();
+    if (!_clock.isStarted())
+        [_writer startSessionAtSourceTime:kCMTimeZero];
+    if (!_clock.isRunning())
+        _clock.start(systemTime);
+    _last = _clock.at(systemTime);
 
     CVPixelBufferLockBaseAddress(_screen, kCVPixelBufferLock_ReadOnly);
     CVPixelBufferLockBaseAddress(frame, 0);
@@ -295,7 +316,7 @@ qint64 toMilliseconds(CMTime time)
     const size_t sourceStride = CVPixelBufferGetBytesPerRow(_screen);
     for (int y = 0; y < image.height(); ++y)
         std::memcpy(image.scanLine(y), source + size_t(y) * sourceStride, size_t(image.width()) * 4);
-    _handlers.onFrame(image, toMilliseconds(CMTimeSubtract(time, _start)));
+    _handlers.onFrame(image, std::llround(double(_last) / NSEC_PER_MSEC));
     CVPixelBufferUnlockBaseAddress(frame, 0);
     CVPixelBufferUnlockBaseAddress(_screen, kCVPixelBufferLock_ReadOnly);
 
@@ -305,7 +326,7 @@ qint64 toMilliseconds(CMTime time)
                           kCVAttachmentMode_ShouldPropagate);
     CVBufferSetAttachment(frame, kCVImageBufferYCbCrMatrixKey, kCVImageBufferYCbCrMatrix_ITU_R_709_2,
                           kCVAttachmentMode_ShouldPropagate);
-    if (_writer && ![_adaptor appendPixelBuffer:frame withPresentationTime:time]) {
+    if (_writer && ![_adaptor appendPixelBuffer:frame withPresentationTime:CMTimeMake(_last, kNanoseconds)]) {
         // 比如磁盘满了。
         _isStopped = YES;
         [self stream:_stream didStopWithError:_writer.error];
@@ -315,18 +336,13 @@ qint64 toMilliseconds(CMTime time)
 
 - (void)addSound:(CMSampleBufferRef)sample isMicrophone:(BOOL)isMicrophone
 {
-    if (_isStopped || !CMTIME_IS_VALID(_start))
+    const qint64 time = toNanoseconds(CMSampleBufferGetPresentationTimeStamp(sample));
+    if (_isStopped || !_clock.isStarted() || _clock.isPausedAt(time))
         return;
     SoundSource &source = isMicrophone ? _microphone : _systemAudio;
     AVAudioPCMBuffer *sound = [self convertSound:sample from:source isMicrophone:isMicrophone];
-    _mixer.add(source.mixed, [self soundPositionAt:CMSampleBufferGetPresentationTimeStamp(sample)], sound.frameLength,
-               sound.floatChannelData[0], sound.floatChannelData[1], 1);
-}
-
-// 从第一帧画面算起，单位是样本。
-- (qint64)soundPositionAt:(CMTime)time
-{
-    return std::llround(CMTimeGetSeconds(CMTimeSubtract(time, _start)) * kSampleRate);
+    _mixer.add(source.mixed, toSamples(_clock.at(time)), sound.frameLength, sound.floatChannelData[0],
+               sound.floatChannelData[1], 1);
 }
 
 - (AVAudioPCMBuffer *)convertSound:(CMSampleBufferRef)sample from:(SoundSource &)source isMicrophone:(BOOL)isMicrophone
@@ -357,14 +373,14 @@ qint64 toMilliseconds(CMTime time)
     return output;
 }
 
-// 把 time 以前混合好的声音写进文件，没有声音的地方是静音。
-- (void)writeSoundUntil:(CMTime)time
+// 把 time 以前混合好的声音写进文件，没有声音的地方是静音。time 是录屏里的时间。
+- (void)writeSoundUntil:(qint64)time
 {
     const bool hasSound = _options.systemAudio || _options.microphone;
-    if (!hasSound || !CMTIME_IS_VALID(_start) || (_writer && !_audioInput.readyForMoreMediaData))
+    if (!hasSound || (_writer && !_audioInput.readyForMoreMediaData))
         return;
-    const CMTime start = CMTimeAdd(_start, CMTimeMake(_mixer.start(), kSampleRate));
-    const qint64 frames = [self soundPositionAt:time] - _mixer.start();
+    const CMTime start = CMTimeMake(_mixer.start(), kSampleRate);
+    const qint64 frames = toSamples(time) - _mixer.start();
     if (frames <= 0)
         return;
     const std::vector<float> samples = _mixer.take(frames);
@@ -429,18 +445,18 @@ qint64 toMilliseconds(CMTime time)
                     done(text);
             });
         };
-        if (!CMTIME_IS_VALID(self->_start)) {
+        if (!self->_clock.isStarted()) {
             report(tr("没有录到画面，请再录一次。"));
             return;
         }
-        const CMTime end = CMTimeAdd(self->_last, CMTimeMake(1, self->_options.framesPerSecond));
+        const qint64 end = self->_last + kNanoseconds / self->_options.framesPerSecond;
         [self writeSoundUntil:end];
         // 不写 MP4，或者写到一半失败了。
         if (self->_writer.status != AVAssetWriterStatusWriting) {
             report(QString::fromNSString(self->_writer.error.localizedDescription));
             return;
         }
-        [self->_writer endSessionAtSourceTime:end];
+        [self->_writer endSessionAtSourceTime:CMTimeMake(end, kNanoseconds)];
         [self->_writer finishWritingWithCompletionHandler:^{
             report(QString::fromNSString(self->_writer.error.localizedDescription));
         }];
@@ -476,6 +492,8 @@ public:
     }
 
     ~DisplayRecording() override { [m_recorder cancel]; }
+
+    void setPaused(bool paused) override { [m_recorder setPaused:paused]; }
 
     void finish(std::function<void(const QString &)> done) override { [m_recorder finish:std::move(done)]; }
 

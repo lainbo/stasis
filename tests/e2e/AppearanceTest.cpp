@@ -106,6 +106,8 @@ void AppearanceTest::panelsFollowAppearance()
         add("录屏", recordingBar());
         clickButton(recordingBar(), "开始录制");
         add("正在录屏", recordingBar());
+        clickButton(recordingBar(), "暂停");
+        add("暂停录屏", recordingBar());
     };
     openAll();
     if (QTest::currentTestFailed())

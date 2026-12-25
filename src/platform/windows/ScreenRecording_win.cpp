@@ -1,5 +1,6 @@
 #include "platform/ScreenRecording.h"
 
+#include "platform/RecordingClock.h"
 #include "platform/Translation.h"
 #include "platform/windows/Displays.h"
 #include "platform/windows/Mp4Writer.h"
@@ -23,6 +24,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cstring>
+#include <deque>
 #include <optional>
 #include <thread>
 #include <utility>
@@ -145,6 +147,7 @@ struct State {
     // 有新画面。停止截取以后可能还会通知。
     winrt::handle arrived{CreateEventW(nullptr, FALSE, FALSE, nullptr)};
     std::atomic<bool> isCanceled = false;
+    std::atomic<bool> isPaused = false;
     // 以下在主线程用。已经调用过 finish() 时不再报告停止。
     bool isEnding = false;
     std::function<void(const QString &)> done;
@@ -180,6 +183,12 @@ public:
         const winrt::handle timer(
             CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS));
         winrt::check_bool(bool(timer));
+        const auto wakeAfter = [&timer](qint64 time) {
+            // 负数表示从现在开始过多久。
+            LARGE_INTEGER delay;
+            delay.QuadPart = -time;
+            winrt::check_bool(SetWaitableTimer(timer.get(), &delay, 0, nullptr, nullptr, FALSE));
+        };
 
         // 等桌面重画一次，画面里才没有本程序的窗口。
         DwmFlush();
@@ -198,15 +207,22 @@ public:
                 continue;
             if (capture.isClosed())
                 throw winrt::hresult_error(E_FAIL, winrt::hstring(tr("这块屏幕找不到了").toStdWString()));
+            // 在该送出画面的时刻暂停和继续，前后两帧的间隔才和平时一样。
+            if (m_state->isPaused) {
+                if (m_clock.isRunning())
+                    m_clock.pause(systemTime());
+                // 暂停时声音还在送来，一直丢掉才不会越积越多。
+                readSounds();
+                wakeAfter(timeOf(1));
+                continue;
+            }
             if (capture.hasFrame())
                 m_screen = reader.read(capture.takeFrame());
             if (m_screen.isNull())
                 continue;
             sendFrame();
-            // 负数表示从现在开始过多久。自动重复的定时器只能隔整数毫秒，画面每隔几秒会卡一下，所以每一帧都重新定时。
-            LARGE_INTEGER delay;
-            delay.QuadPart = std::min(systemTime() - m_start - timeOf(m_lastFrame + 1), qint64(0));
-            winrt::check_bool(SetWaitableTimer(timer.get(), &delay, 0, nullptr, nullptr, FALSE));
+            // 自动重复的定时器只能隔整数毫秒，画面每隔几秒会卡一下，所以每一帧都重新定时。
+            wakeAfter(std::max(timeOf(m_lastFrame + 1) - m_clock.at(systemTime()), qint64(0)));
         }
     }
 
@@ -229,13 +245,13 @@ private:
     void sendFrame()
     {
         const qint64 now = systemTime();
-        if (m_lastFrame < 0)
-            m_start = now;
+        if (!m_clock.isRunning())
+            m_clock.start(now);
         readSounds();
-        writeSoundUntil(now - m_start - kSoundDelay);
+        writeSoundUntil(m_clock.at(now - kSoundDelay));
 
         // 处理得慢时跳过几帧。
-        m_lastFrame = qRound64(double(now - m_start) * m_options.framesPerSecond / kSecond);
+        m_lastFrame = qRound64(double(m_clock.at(now)) * m_options.framesPerSecond / kSecond);
         QImage frame = m_writer ? m_writer->newFrame() : QImage(m_options.size, QImage::Format_RGB32);
         std::memcpy(frame.bits(), m_screen.constBits(), size_t(frame.sizeInBytes()));
         m_state->handlers.onFrame(frame, timeOf(m_lastFrame) / kMillisecond);
@@ -246,7 +262,7 @@ private:
     void readSounds()
     {
         for (SoundCapture &sound : m_sounds)
-            sound.readInto(m_mixer, m_start);
+            sound.readInto(m_mixer, m_clock);
     }
 
     // 把 time 以前混合好的声音写进文件。
@@ -269,12 +285,12 @@ private:
     std::optional<Mp4Writer> m_writer;
     // 不写 MP4、要录声音时才有。
     std::optional<OpusPacketizer> m_opus;
-    std::vector<SoundCapture> m_sounds;
+    std::deque<SoundCapture> m_sounds;
     SoundMixer m_mixer;
     // 屏幕现在的画面。
     QImage m_screen;
-    // 第一帧的时间。
-    qint64 m_start = 0;
+    // 用 systemTime() 的单位。
+    RecordingClock m_clock;
     // 最后一帧是第几帧，还没有画面时是 -1。
     qint64 m_lastFrame = -1;
 };
@@ -293,6 +309,8 @@ public:
         SetEvent(m_state->stop.get());
         m_thread.join();
     }
+
+    void setPaused(bool paused) override { m_state->isPaused = paused; }
 
     void finish(std::function<void(const QString &)> done) override
     {

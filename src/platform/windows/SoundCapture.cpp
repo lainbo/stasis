@@ -1,5 +1,7 @@
 #include "platform/windows/SoundCapture.h"
 
+#include "platform/windows/WorkerCom.h"
+
 #include <QCoreApplication>
 
 // 让下面的头文件定义 DEVINTERFACE_AUDIO_CAPTURE，系统的库里没有。
@@ -10,14 +12,16 @@
 #include <audioclientactivationparams.h>
 #include <mmreg.h>
 
-#include <vector>
+#include <utility>
 
 namespace stasis::platform {
 
 namespace {
 
-// 编码跟不上时，声音最多在系统里等这么久，单位是 100 纳秒。
+// 麦克风的声音最多在系统里等这么久，单位是 100 纳秒。电脑播放的声音不受它影响，系统只存大约 30 毫秒。
 constexpr REFERENCE_TIME kBufferTime = 20'000'000;
+// 每隔多少毫秒取一次声音。
+constexpr DWORD kReadInterval = 10;
 constexpr qint64 kSecond = 10'000'000;
 
 class ActivationHandler
@@ -101,28 +105,72 @@ SoundCapture::SoundCapture(Kind kind)
                              kBufferTime, 0, &format, nullptr));
     winrt::check_hresult(m_client->GetService(IID_PPV_ARGS(m_capture.put())));
     winrt::check_hresult(m_client->Start());
+    // 处理一帧画面可能超过 30 毫秒，在同一个线程里取声音会来不及。
+    m_thread = std::thread([this] {
+        prepareWorkerCom();
+        // 编码会占满处理器，优先级高才能按时取走。
+        SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
+        try {
+            collect();
+        } catch (const winrt::hresult_error &error) {
+            const std::scoped_lock lock(m_mutex);
+            m_error = error.code();
+        }
+    });
 }
 
-void SoundCapture::readInto(SoundMixer &mixer, qint64 start)
+SoundCapture::~SoundCapture()
 {
-    UINT32 frames = 0;
-    while (true) {
-        winrt::check_hresult(m_capture->GetNextPacketSize(&frames));
-        if (frames == 0)
-            return;
-        BYTE *data = nullptr;
-        DWORD flags = 0;
-        UINT64 time = 0;
-        winrt::check_hresult(m_capture->GetBuffer(&data, &frames, &flags, nullptr, &time));
-        // 标为静音时，里面的数据没有意义。
-        const std::vector<float> silence(flags & AUDCLNT_BUFFERFLAGS_SILENT ? size_t(frames) * m_channels : 0);
-        const float *samples = silence.empty() ? reinterpret_cast<const float *>(data) : silence.data();
+    SetEvent(m_stop.get());
+    m_thread.join();
+}
+
+void SoundCapture::collect()
+{
+    while (WaitForSingleObject(m_stop.get(), kReadInterval) == WAIT_TIMEOUT) {
+        UINT32 frames = 0;
+        while (true) {
+            winrt::check_hresult(m_capture->GetNextPacketSize(&frames));
+            if (frames == 0)
+                break;
+            BYTE *data = nullptr;
+            DWORD flags = 0;
+            UINT64 time = 0;
+            winrt::check_hresult(m_capture->GetBuffer(&data, &frames, &flags, nullptr, &time));
+            const auto *samples = reinterpret_cast<const float *>(data);
+            const size_t count = size_t(frames) * m_channels;
+            Packet packet{.time = qint64(time)};
+            // 标为静音时，里面的数据没有意义。
+            if (flags & AUDCLNT_BUFFERFLAGS_SILENT)
+                packet.samples.resize(count);
+            else
+                packet.samples.assign(samples, samples + count);
+            winrt::check_hresult(m_capture->ReleaseBuffer(frames));
+            const std::scoped_lock lock(m_mutex);
+            m_packets.push_back(std::move(packet));
+        }
+    }
+}
+
+void SoundCapture::readInto(SoundMixer &mixer, const RecordingClock &clock)
+{
+    std::vector<Packet> packets;
+    HRESULT error = S_OK;
+    {
+        const std::scoped_lock lock(m_mutex);
+        packets.swap(m_packets);
+        error = m_error;
+    }
+    for (const Packet &packet : packets) {
+        if (!clock.isStarted() || clock.isPausedAt(packet.time))
+            continue;
+        const float *samples = packet.samples.data();
         // 声卡可能有很多个声道，麦克风接在第一个，左右都放它。
         const float *right = m_isMicrophone ? samples : samples + 1;
-        mixer.add(m_source, (qint64(time) - start) * SoundMixer::kSampleRate / kSecond, frames, samples, right,
-                  m_channels);
-        winrt::check_hresult(m_capture->ReleaseBuffer(frames));
+        mixer.add(m_source, clock.at(packet.time) * SoundMixer::kSampleRate / kSecond,
+                  qint64(packet.samples.size() / m_channels), samples, right, m_channels);
     }
+    winrt::check_hresult(error);
 }
 
 qint64 systemTime()

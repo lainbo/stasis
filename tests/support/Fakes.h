@@ -170,6 +170,8 @@ struct FakeRecording : platform::ScreenRecording {
     }
     ~FakeRecording() override { current = nullptr; }
 
+    void setPaused(bool paused) override { isPaused = paused; }
+
     void finish(std::function<void(const QString &)> done) override
     {
         if (QFile file(options.mp4Path); !options.mp4Path.isEmpty() && file.open(QFile::WriteOnly))
@@ -195,6 +197,7 @@ struct FakeRecording : platform::ScreenRecording {
 
     platform::RecordingOptions options;
     platform::RecordingHandlers handlers;
+    bool isPaused = false;
 };
 
 // 正在监听按键。

@@ -47,7 +47,7 @@ public:
     QRect selection() const { return m_selector.rect(); }
 
 signals:
-    // 开始录制，或者不再录了。
+    // 开始录制或继续，或者暂停、不再录了。
     void recordingChanged(bool recording);
     // 录屏已经复制、保存或放弃，窗口可能还在。
     void finished();
@@ -68,6 +68,7 @@ private:
     bool askToOpenSettings(const QString &title, const QString &detail);
 
     void startRecording();
+    void setPaused(bool paused);
     // 不再接收点击和按键。
     void stopWatching();
     // 不再录了，等文件写完。
@@ -97,7 +98,10 @@ private:
     QAction *m_keysAction = nullptr;
     // 正在录制时的按钮，停下以后不能再点。
     QActionGroup *m_recordingActions = nullptr;
+    // 暂停以后变成“继续”。
+    QAction *m_pauseAction = nullptr;
     QAction *m_stopAction = nullptr;
+    bool m_isPaused = false;
     // 录完以后复制，不保存。
     bool m_copies = false;
 

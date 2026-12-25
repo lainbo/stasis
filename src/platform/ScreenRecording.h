@@ -44,6 +44,8 @@ struct RecordingHandlers {
 class ScreenRecording {
 public:
     virtual ~ScreenRecording() = default;
+    // 暂停时没有画面和声音，时间也停下，继续以后接着往下走。
+    virtual void setPaused(bool paused) = 0;
     // 停止录制，写完 MP4 以后调用 done，参数是失败的原因，成功时为空。没有录到画面也算失败。
     // 调用 done 之前 onFrame 和 onSound 已经停下。可以在 done 里销毁这个对象。
     virtual void finish(std::function<void(const QString &error)> done) = 0;
