@@ -9,6 +9,7 @@
 #include "capture/TargetPicker.h"
 #include "capture/ToolState.h"
 
+#include <QColorSpace>
 #include <QFontMetrics>
 #include <QKeyEvent>
 #include <QMouseEvent>
@@ -70,9 +71,10 @@ platform::ImagePatch trimmed(const platform::ImagePatch &patch, const QImage &sc
 CaptureOverlay::CaptureOverlay(const platform::ScreenFrame &frame, const QList<QList<QAction *>> &toolbarItems,
                                ToolState *tools, TargetPicker *picker)
     : AnnotationView(frame.image, tools, Qt::Window | Qt::NoDropShadowWindowHint)
+    , m_desktop(platform::placeOnDesktop(frame))
     , m_pointer(trimmed(frame.pointer, frame.image))
     , m_dimmed(dimmed(frame.image))
-    , m_selector(QRect(QPoint(0, 0), frame.geometry.size()))
+    , m_selector({m_desktop})
     , m_picker(picker)
 {
     setAttribute(Qt::WA_OpaquePaintEvent);
@@ -98,11 +100,78 @@ CaptureOverlay::CaptureOverlay(const platform::ScreenFrame &frame, const QList<Q
 
 CaptureOverlay::~CaptureOverlay() = default;
 
+void CaptureOverlay::setJoined(const QList<CaptureOverlay *> &overlays)
+{
+    m_joined = overlays;
+    std::ranges::sort(m_joined, {}, [](const CaptureOverlay *overlay) {
+        return std::pair(overlay->m_desktop.x(), overlay->m_desktop.y());
+    });
+    QList<QRect> screens;
+    for (const CaptureOverlay *overlay : m_joined)
+        screens.append(overlay->m_desktop);
+    m_selector = RegionSelector(screens);
+    m_textures = std::make_shared<annotation::MosaicTextures>(desktopPictures());
+}
+
+CaptureOverlay *CaptureOverlay::holder() const
+{
+    const auto it = std::ranges::find_if(m_joined, &CaptureOverlay::hasSelection);
+    return it != m_joined.end() ? *it : nullptr;
+}
+
+AnnotationView *CaptureOverlay::annotationHolder()
+{
+    CaptureOverlay *owner = holder();
+    return owner ? owner : this;
+}
+
+QRect CaptureOverlay::shownSelection() const
+{
+    const CaptureOverlay *owner = holder();
+    if (!owner || !owner->m_selector.rect().intersects(m_desktop))
+        return {};
+    return owner->m_selector.rect().translated(-m_desktop.topLeft());
+}
+
+QList<CaptureOverlay *> CaptureOverlay::covered() const
+{
+    QList<CaptureOverlay *> overlays = m_joined;
+    overlays.removeIf([](const CaptureOverlay *overlay) { return overlay->shownSelection().isEmpty(); });
+    return overlays;
+}
+
+const CaptureOverlay *CaptureOverlay::finest() const
+{
+    return std::ranges::max(covered(), {}, &CaptureOverlay::imageScale);
+}
+
+void CaptureOverlay::takeSelection()
+{
+    CaptureOverlay *owner = holder();
+    if (owner == this || shownSelection().isEmpty())
+        return;
+    owner->finishEditing();
+    m_selector.setRect(owner->m_selector.rect());
+    owner->m_selector.clear();
+    swapAnnotations(owner);
+    activateWindow();
+    onSelectionUpdated();
+    updateCursor(mapFromGlobal(QCursor::pos()));
+}
+
+QList<annotation::Picture> CaptureOverlay::desktopPictures() const
+{
+    QList<annotation::Picture> pictures;
+    for (const CaptureOverlay *overlay : m_joined)
+        pictures.append({overlay->m_long ? overlay->m_long->screen : overlay->m_image, overlay->m_desktop.topLeft()});
+    return pictures;
+}
+
 void CaptureOverlay::setSelection(const QRect &selection)
 {
     if (m_long)
         return;
-    m_selector.setRect(selection);
+    m_selector.setRect(selection.translated(m_desktop.topLeft()));
     onSelectionUpdated();
     updateCursor(mapFromGlobal(QCursor::pos()));
 }
@@ -115,9 +184,9 @@ void CaptureOverlay::clearSelection()
     clearAnnotations();
     if (m_long) {
         m_image = m_long->screen;
-        // 原来的可能还用在以前的截图里，不能改。
-        m_textures = std::make_shared<annotation::MosaicTextures>(m_image);
         m_long.reset();
+        // 原来的可能还用在以前的截图里，不能改。
+        m_textures = std::make_shared<annotation::MosaicTextures>(desktopPictures());
         m_preview->hide();
         update();
     }
@@ -129,12 +198,12 @@ void CaptureOverlay::showLongImage(const LongImage &image)
 {
     // 正在编辑的文字放开以后才能移动。
     finishEditing();
-    m_annotations.translate((m_long ? m_long->origin : QPointF()) - image.origin);
+    m_annotations.translate((m_long ? m_long->origin : QPointF(canvasOffset())) - image.origin);
     const QImage screen = m_long ? m_long->screen : m_image;
     m_image = image.image;
     m_long = {image.direction, image.stitcher, image.origin, image.viewStart, screen};
-    m_textures->setSource(m_image);
-    m_selector.setRect(image.selection);
+    m_textures->setPictures({{m_image}});
+    m_selector.setRect(image.selection.translated(m_desktop.topLeft()));
     onSelectionUpdated();
     update();
 }
@@ -149,21 +218,43 @@ void CaptureOverlay::togglePointer()
         std::swap_ranges(line, line + m_pointer.image.width(), shown);
     }
     m_dimmed = dimmed(m_image);
-    m_textures->updateSource(m_image, pointerArea());
+    for (CaptureOverlay *overlay : m_joined) {
+        overlay->updateTextures();
+        overlay->update();
+    }
     updatePanels();
-    update();
+}
+
+void CaptureOverlay::updateTextures()
+{
+    // 长图不是屏幕上的画面。
+    if (m_long)
+        return;
+    QRegion pointers;
+    for (const CaptureOverlay *overlay : m_joined)
+        pointers |= overlay->pointerArea();
+    // 同一次截图改过几回时共用一份纹理，有没有显示指针各不相同。
+    m_textures->updatePictures(desktopPictures(), pointers);
 }
 
 QRect CaptureOverlay::pointerArea() const
 {
     const qreal scale = m_image.devicePixelRatio();
-    return QRectF(QPointF(m_pointer.position) / scale, QSizeF(m_pointer.image.size()) / scale).toAlignedRect();
+    const QRectF area(QPointF(m_pointer.position) / scale, QSizeF(m_pointer.image.size()) / scale);
+    return area.toAlignedRect().translated(m_desktop.topLeft());
 }
 
 CaptureOverlay::Content CaptureOverlay::takeContent()
 {
     finishAnnotating();
-    return {geometry(), m_image, m_textures, m_selector.rect(), m_annotations, m_long, m_pointer};
+    return {.geometry = geometry(),
+            .image = m_image,
+            .textures = m_textures,
+            .selection = selection(),
+            .covered = !shownSelection().isEmpty(),
+            .annotations = m_annotations,
+            .longView = m_long,
+            .pointer = m_pointer};
 }
 
 void CaptureOverlay::showContent(const Content &content)
@@ -171,10 +262,8 @@ void CaptureOverlay::showContent(const Content &content)
     m_long = content.longView;
     m_pointer = content.pointer;
     m_dimmed = dimmed(content.screen());
-    m_selector.setRect(content.selection);
+    m_selector.setRect(content.selection.translated(m_desktop.topLeft()));
     replacePicture(content.image, content.textures, content.annotations);
-    // 同一次截图改过几回时共用一份纹理，有没有显示指针各不相同。
-    m_textures->updateSource(m_image, pointerArea());
     // 有长图时，updatePanels() 会再显示它。
     m_preview->hide();
     onSelectionUpdated();
@@ -182,12 +271,12 @@ void CaptureOverlay::showContent(const Content &content)
     update();
 }
 
-QPoint CaptureOverlay::imageOffset() const
+QPoint CaptureOverlay::canvasOffset() const
 {
     if (!m_long)
-        return {};
+        return -m_desktop.topLeft();
     const QPoint start = m_long->direction == Qt::Vertical ? QPoint(0, m_long->start) : QPoint(m_long->start, 0);
-    return m_selector.rect().topLeft() - start;
+    return selection().topLeft() - start;
 }
 
 QRect CaptureOverlay::exportedArea() const
@@ -226,11 +315,11 @@ void CaptureOverlay::scrollLongImage(const QWheelEvent *event)
 
 void CaptureOverlay::updatePreview(const QRect &panels)
 {
-    const QRect area = previewArea(ScrollPreview::minimumSpace(), m_selector.rect(), panels, m_long->direction, size());
-    const QSize shown = toPixels(m_selector.rect()).size();
+    const QRect area = previewArea(ScrollPreview::minimumSpace(), selection(), panels, m_long->direction, size());
+    const QSize shown = toPixels(selection()).size();
     m_preview->showImage(*m_long->stitcher, m_long->direction, qRound(m_long->start * imageScale()),
                          m_long->direction == Qt::Vertical ? shown.height() : shown.width(), area.size());
-    m_preview->move(previewPosition(m_preview->size(), m_selector.rect(), area));
+    m_preview->move(previewPosition(m_preview->size(), selection(), area));
     m_preview->show();
 }
 
@@ -239,8 +328,8 @@ RegionSelector::Handle CaptureOverlay::selectionHandleAt(const QPoint &pos) cons
     using Handle = RegionSelector::Handle;
     // 长截图的范围在滚动时已经定好，不能再从边上调整。
     if (m_long)
-        return m_selector.rect().contains(pos) ? Handle::Move : Handle::None;
-    return m_selector.handleAt(pos);
+        return selection().contains(pos) ? Handle::Move : Handle::None;
+    return m_selector.handleAt(toDesktop(pos));
 }
 
 bool CaptureOverlay::isFrameEdge(const QPoint &pos) const
@@ -263,12 +352,44 @@ bool CaptureOverlay::isSelectionFixed() const
 
 QImage CaptureOverlay::selectedImage() const
 {
-    QImage image = annotatedImage(toPixels(exportedArea()) & m_image.rect());
+    QImage image = exportedImage(m_annotations);
     // 和系统截图一样按缩放比例写入 DPI，Retina 截图在预览等应用里按屏幕上的大小显示。
-    const int dotsPerMeter = qRound(m_image.devicePixelRatio() * kUnscaledDpi / 0.0254);
+    const int dotsPerMeter = qRound(image.devicePixelRatio() * kUnscaledDpi / 0.0254);
     image.setDotsPerMeterX(dotsPerMeter);
     image.setDotsPerMeterY(dotsPerMeter);
     return image;
+}
+
+QImage CaptureOverlay::exportedImage(const annotation::AnnotationLayer &annotations) const
+{
+    if (isWithinScreen())
+        return AnnotationView::exportedImage(annotations);
+    const QRect area = m_selector.rect();
+    const CaptureOverlay *target = finest();
+    const QRect pixels = target->screenPixels(area);
+    QImage image(pixels.size(), target->m_image.format());
+    image.setColorSpace(target->m_image.colorSpace());
+    image.fill(Qt::black);
+    image.setDevicePixelRatio(target->imageScale());
+    // 没有屏幕的地方也能画标注。
+    target->annotate(image, area.topLeft(), annotations);
+    image.setDevicePixelRatio(1);
+    QPainter painter(&image);
+    for (const CaptureOverlay *overlay : covered()) {
+        const QRect part = area & overlay->m_desktop;
+        QImage picture = overlay->annotatedImage(overlay->imagePixels(part), annotations);
+        picture.applyColorTransform(picture.colorSpace().transformationToColorSpace(image.colorSpace()));
+        painter.drawImage(target->screenPixels(part).translated(-pixels.topLeft()), picture);
+    }
+    painter.end();
+    image.setDevicePixelRatio(target->imageScale());
+    return image;
+}
+
+void CaptureOverlay::updateCanvas(const QRectF &area)
+{
+    for (CaptureOverlay *overlay : m_joined)
+        overlay->AnnotationView::updateCanvas(area);
 }
 
 void CaptureOverlay::paintEvent(QPaintEvent *event)
@@ -276,7 +397,7 @@ void CaptureOverlay::paintEvent(QPaintEvent *event)
     QPainter painter(this);
     const QRect dirty = event->rect();
     painter.drawImage(dirty, m_dimmed, toPixels(dirty));
-    if (hasSelection())
+    if (!shownSelection().isEmpty())
         paintSelection(painter, dirty);
     else if (!m_previewFrame.isEmpty())
         paintPreview(painter, dirty);
@@ -284,14 +405,15 @@ void CaptureOverlay::paintEvent(QPaintEvent *event)
 
 void CaptureOverlay::paintSelection(QPainter &painter, const QRect &dirty)
 {
-    const QRect selection = m_selector.rect();
+    const CaptureOverlay *owner = holder();
+    const QRect selection = shownSelection();
     if (const QRect bright = selection & dirty; !bright.isEmpty()) {
-        const QRect area = bright.translated(-imageOffset());
-        painter.drawImage(bright, m_image, toPixels(area));
+        const QRect area = bright.translated(-canvasOffset());
+        painter.drawImage(bright, m_image, toPixels(area.translated(-imagePosition())));
         painter.save();
         painter.setClipRect(bright);
-        painter.translate(imageOffset());
-        paintAnnotations(painter, area);
+        painter.translate(canvasOffset());
+        paintAnnotations(painter, area, owner->m_annotations);
         painter.restore();
     }
 
@@ -304,9 +426,11 @@ void CaptureOverlay::paintSelection(QPainter &painter, const QRect &dirty)
     if (!m_long)
         paintResizeHandles(painter, selection);
 
-    paintSizeLabel(painter, selection, sizeLabelText());
+    // 铺到几块屏幕时只在第一块上显示。
+    if (covered().first() == this)
+        paintSizeLabel(painter, selection, owner->sizeLabelText());
 
-    paintSkeleton(painter);
+    paintSkeleton(painter, owner->m_annotations);
 }
 
 void CaptureOverlay::paintPreview(QPainter &painter, const QRect &dirty)
@@ -339,14 +463,14 @@ void CaptureOverlay::pressFrame(QMouseEvent *event)
     const QPoint pos = event->position().toPoint();
     if (isSelectionFixed())
         return;
-    if (hasSelection() && m_selector.handleAt(pos) == RegionSelector::Handle::None) {
+    if (hasSelection() && selectionHandleAt(pos) == RegionSelector::Handle::None) {
         m_pressedOutside = true;
         return;
     }
     // 远程控制软件发出的点击可能没有先移动鼠标。
     if (!hasSelection())
         m_picker->pointAt(event->globalPosition().toPoint());
-    pressSelection(pos);
+    pressSelection(toDesktop(pos));
 }
 
 void CaptureOverlay::pressSelection(const QPoint &pos)
@@ -369,7 +493,7 @@ bool CaptureOverlay::dragFrame(QMouseEvent *event)
             return true;
         m_pressedOutside = false;
         if (m_canReselect())
-            pressSelection(m_pressPos.toPoint());
+            pressSelection(toDesktop(m_pressPos + canvasOffset()));
     }
     if (m_selector.isDragging()) {
         if (!m_picker->target().isEmpty()) {
@@ -377,7 +501,7 @@ bool CaptureOverlay::dragFrame(QMouseEvent *event)
                 return true;
             m_picker->clear();
         }
-        m_selector.move(event->position().toPoint());
+        m_selector.move(toDesktop(event->position()));
         onSelectionUpdated();
         return true;
     }
@@ -389,7 +513,7 @@ bool CaptureOverlay::dragFrame(QMouseEvent *event)
 void CaptureOverlay::releaseFrame(QMouseEvent *event)
 {
     if (std::exchange(m_pressedOutside, false)) {
-        m_selector.extendTo(event->position().toPoint());
+        m_selector.extendTo(toDesktop(event->position()));
         updateCursor(event->position());
         onSelectionUpdated();
         return;
@@ -397,7 +521,7 @@ void CaptureOverlay::releaseFrame(QMouseEvent *event)
     if (!m_selector.isDragging())
         return;
     if (const QRect preview = onScreen(m_picker->target()); !preview.isEmpty())
-        m_selector.setRect(preview);
+        m_selector.setRect(preview.translated(m_desktop.topLeft()));
     m_selector.release();
     updateCursor(event->position());
     onSelectionUpdated();
@@ -409,10 +533,20 @@ void CaptureOverlay::mousePressEvent(QMouseEvent *event)
 {
     if (event->button() == Qt::RightButton)
         m_rightPressed = true;
+    else
+        takeSelection();
     if (event->button() == Qt::MiddleButton && hasSelection() && !isOnPanel(event->position()))
         emit pinRequested();
     else
         AnnotationView::mousePressEvent(event);
+}
+
+void CaptureOverlay::mouseMoveEvent(QMouseEvent *event)
+{
+    // 写字时鼠标经过另一块屏幕，不会打断。
+    if (const CaptureOverlay *owner = holder(); owner && !owner->isEditing() && !event->buttons())
+        takeSelection();
+    AnnotationView::mouseMoveEvent(event);
 }
 
 void CaptureOverlay::mouseReleaseEvent(QMouseEvent *event)
@@ -423,13 +557,19 @@ void CaptureOverlay::mouseReleaseEvent(QMouseEvent *event)
         emit backRequested(event->globalPosition().toPoint());
     else
         AnnotationView::mouseReleaseEvent(event);
+    if (event->button() != Qt::LeftButton || !hasSelection() || isEditing())
+        return;
+    // 拖动时事件都发给按下的窗口，松开时鼠标可能已经在另一块屏幕上，这块屏幕也可能不再有选区。
+    const QPoint mouse = toDesktop(event->position());
+    const auto distance = [&mouse](const CaptureOverlay *overlay) { return distanceTo(overlay->m_desktop, mouse); };
+    std::ranges::min(covered(), {}, distance)->takeSelection();
 }
 
 void CaptureOverlay::mouseDoubleClickEvent(QMouseEvent *event)
 {
     // 选中标注工具时双击也是在画标注，双击已有的标注是在选中它。
     if (event->button() == Qt::LeftButton && !isOnPanel(event->position()) && !m_tools->tool()
-        && targetAt(event->position() - imageOffset()) == Target::Canvas
+        && targetAt(event->position() - canvasOffset()) == Target::Canvas
         && selectionHandleAt(event->position().toPoint()) == RegionSelector::Handle::Move)
         emit confirmRequested();
     else
@@ -456,15 +596,18 @@ void CaptureOverlay::keyPressEvent(QKeyEvent *event)
 
 void CaptureOverlay::updatePanels()
 {
-    const bool settled = hasSelection() && !m_selector.isDragging();
-    if (settled) {
-        placePanels(panelPosition(panelsSize(), frame(), size()));
-        m_codes->find(m_image, toPixels(exportedArea()) & m_image.rect());
-    } else {
+    const CaptureOverlay *owner = holder();
+    const bool settled = owner && !owner->m_selector.isDragging();
+    const QRect shown = settled ? shownSelection() : QRect();
+    if (settled && owner == this)
+        placePanels(panelPosition(panelsSize(), shown & rect(), size()));
+    else
         hidePanels();
-    }
+    // 每个窗口找自己屏幕上的二维码。
+    if (!shown.isEmpty())
+        m_codes->find(m_image, imagePixels(owner->exportedArea()));
     // 选了标注工具时不显示，不挡住要画的地方。
-    m_codes->place(imageOffset(), settled && !m_tools->tool() ? frame() : QRect());
+    m_codes->place(canvasOffset() + imagePosition(), m_tools->tool() ? QRect() : shown);
     if (m_long)
         updatePreview(m_tools->tool() ? m_toolbar->geometry() | m_propertyBar->geometry() : m_toolbar->geometry());
 }
@@ -476,7 +619,7 @@ QRect CaptureOverlay::onScreen(const QRect &rect) const
 
 QString CaptureOverlay::sizeLabelText() const
 {
-    const QSize size = m_long ? m_image.size() : toPixels(m_selector.rect()).size();
+    const QSize size = m_long ? m_image.size() : finest()->screenPixels(m_selector.rect()).size();
     return QStringLiteral("%1 × %2").arg(size.width()).arg(size.height());
 }
 
@@ -484,9 +627,10 @@ QString CaptureOverlay::sizeLabelText() const
 QRect CaptureOverlay::sizeLabelRect(const QRect &framed, const QString &text) const
 {
     const QSize size = QFontMetrics(m_labelFont).size(Qt::TextSingleLine, text) + kLabelPadding * 2;
-    QPoint topLeft(framed.x(), framed.y() - kLabelGap - size.height());
+    const QPoint corner = (framed & rect()).topLeft();
+    QPoint topLeft(corner.x(), corner.y() - kLabelGap - size.height());
     if (topLeft.y() < 0)
-        topLeft = framed.topLeft() + QPoint(kLabelGap, kLabelGap);
+        topLeft = corner + QPoint(kLabelGap, kLabelGap);
     topLeft.setX(std::min(topLeft.x(), width() - size.width()));
     return QRect(topLeft, size);
 }
@@ -494,10 +638,11 @@ QRect CaptureOverlay::sizeLabelRect(const QRect &framed, const QString &text) co
 // 选区的边框、把手和尺寸标签占用的范围，选区变化时只重绘这一块。
 QRect CaptureOverlay::decorationBounds() const
 {
-    if (!hasSelection())
+    const QRect selection = shownSelection();
+    if (selection.isEmpty())
         return {};
-    return m_selector.rect().adjusted(-kResizeHandleSize, -kResizeHandleSize, kResizeHandleSize, kResizeHandleSize)
-        | sizeLabelRect(m_selector.rect(), sizeLabelText());
+    return selection.adjusted(-kResizeHandleSize, -kResizeHandleSize, kResizeHandleSize, kResizeHandleSize)
+        | sizeLabelRect(selection, holder()->sizeLabelText());
 }
 
 void CaptureOverlay::onPreviewChanged()
@@ -523,11 +668,17 @@ void CaptureOverlay::onPreviewChanged()
 void CaptureOverlay::onSelectionUpdated()
 {
     m_textures->setSelection(exportedArea());
+    for (CaptureOverlay *overlay : m_joined)
+        overlay->showSelection();
+    emit selectionChanged();
+}
+
+void CaptureOverlay::showSelection()
+{
     const QRect bounds = decorationBounds();
     update(m_decorationBounds | bounds);
     m_decorationBounds = bounds;
     updatePanels();
-    emit selectionChanged();
 }
 
 } // namespace stasis

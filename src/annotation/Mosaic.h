@@ -6,43 +6,57 @@
 #include <QCache>
 #include <QHash>
 #include <QImage>
+#include <QList>
 #include <QRandomGenerator>
+#include <QRegion>
 
 #include <memory>
 #include <utility>
 
 namespace stasis::annotation {
 
-// 同一块屏幕上的矩形和笔迹共用纹理。纹理固定在画布上，画笔只决定露出哪一部分。
+// 画布上的一张画面，position 是它的左上角在画布上的位置。
+struct Picture {
+    QImage image;
+    QPoint position = {};
+};
+
+// 同一张画布上的矩形和笔迹共用纹理。纹理固定在画布上，画笔只决定露出哪一部分。
 // 贴图翻转、旋转或缩放后换成新的，已有的马赛克继续用原来的，颜色不变。
 class MosaicTextures {
 public:
     // Style::variant 的取值。Pixels 的颜色来自截图，知道字体和排版时仍可能比对出原文，盖住敏感内容要用 Noise。
     enum Variant { Pixels = 0, Noise = 1 };
 
-    explicit MosaicTextures(const QImage &source);
+    // pictures 互不重叠，中间可以有空白。
+    explicit MosaicTextures(const QList<Picture> &pictures);
     void setSelection(const QRect &selection);
-    // 换成另一张截图，方格重新取色。
-    void setSource(const QImage &source);
-    // 截图里只有 changed 这一块变了，单位是逻辑像素。受它影响的方格重新取色，其余的不变。
-    void updateSource(const QImage &source, const QRect &changed);
+    // 换成另外的画面，方格重新取色。
+    void setPictures(const QList<Picture> &pictures);
+    // 画面里只有 changed 这些地方变了。受它们影响的方格重新取色，其余的不变。
+    void updatePictures(const QList<Picture> &pictures, const QRegion &changed);
     QBrush brush(const Style &style, const QColorTransform &toTarget) const;
 
 private:
     struct BlockGrid {
         // 每个方格存一个像素，透明表示还没有取过色。取过的不再变，拖动时画面才稳定。
         QImage tiles;
+        // tiles 是哪些方格。
+        QRect extent;
         QRect visible;
     };
 
     QBrush pixelBlocks(int size) const;
+    // 从 sample 里取色，画布上的 block 是方格露出来的部分。
+    QRgb blockColor(const QRect &block, const QRect &sample) const;
 
-    QImage m_source;
+    QList<Picture> m_pictures;
     QRect m_selection;
     // 种子每次截图都不同。固定种子时，别人可以用同样的程序对候选文字打码，再逐一比对。
     mutable QRandomGenerator m_random = QRandomGenerator::securelySeeded();
     mutable QHash<int, BlockGrid> m_blocks;
-    mutable QCache<QRgb, QBrush> m_noise{8};
+    // 按颜色和缩放比例保存。
+    mutable QCache<std::pair<QRgb, qreal>, QBrush> m_noise{8};
 };
 
 class MosaicRectangle : public RectangleAnnotation {

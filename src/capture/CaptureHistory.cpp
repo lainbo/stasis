@@ -44,17 +44,24 @@ QList<CaptureMoment> CaptureHistory::momentsOn(const QList<platform::ScreenFrame
 {
     QList<CaptureMoment> moments;
     for (CaptureMoment moment : m_moments) {
+        const auto isMissing = [&frames](const CaptureOverlay::Content &content) {
+            return content.covered
+                && std::ranges::none_of(
+                       frames, [&](const QRect &screen) { return screen == content.geometry; },
+                       &platform::ScreenFrame::geometry);
+        };
+        if (std::ranges::any_of(moment.screens, isMissing))
+            continue;
         QList<CaptureOverlay::Content> screens;
         for (const platform::ScreenFrame &frame : frames) {
             const auto content = std::ranges::find(moment.screens, frame.geometry, &CaptureOverlay::Content::geometry);
             if (content != moment.screens.end())
                 screens.append(*content);
             else
-                screens.append(
-                    {frame.geometry, frame.image, std::make_shared<annotation::MosaicTextures>(frame.image)});
+                // 画面在 CaptureOverlay::updateTextures() 里交给它。
+                screens.append({frame.geometry, frame.image,
+                                std::make_shared<annotation::MosaicTextures>(QList<annotation::Picture>())});
         }
-        if (std::ranges::all_of(screens, &QRect::isEmpty, &CaptureOverlay::Content::selection))
-            continue;
         moment.screens = screens;
         moments.append(moment);
     }

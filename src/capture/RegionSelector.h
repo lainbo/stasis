@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QList>
 #include <QPoint>
 #include <QRect>
 #include <Qt>
@@ -8,8 +9,11 @@
 
 namespace stasis {
 
-// 一块屏幕上的选区及其鼠标交互：拖出新选区、拖动选区、拖动边和角调整大小。
-// 坐标是覆盖窗口内的逻辑像素，与界面控件无关。
+// pos 离 screen 多远，在里面或者边上时是 0。
+int distanceTo(const QRect &screen, const QPoint &pos);
+
+// 选区及其鼠标交互：拖出新选区、拖动选区、拖动边和角调整大小。选区可以从一块屏幕拖到另一块，至少铺到其中一块。
+// 坐标是逻辑像素，几块屏幕共用一个坐标系，与界面控件无关。
 class RegionSelector {
 public:
     enum class Handle {
@@ -25,7 +29,7 @@ public:
         Left,
     };
 
-    explicit RegionSelector(const QRect &bounds);
+    explicit RegionSelector(const QList<QRect> &screens);
 
     QRect rect() const { return m_rect; }
     void setRect(const QRect &rect) { m_rect = rect; }
@@ -52,8 +56,13 @@ public:
 private:
     enum class Drag { None, Create, Adjust };
 
+    // 屏幕上离 pos 最近的点。
     QPoint clamped(const QPoint &pos) const;
+    // rect 铺到的屏幕合起来的范围，一块也没有铺到时为空。
+    QRect screensUnder(const QRect &rect) const;
 
+    QList<QRect> m_screens;
+    // 全部屏幕合起来的范围。
     QRect m_bounds;
     QRect m_rect;
     Drag m_drag = Drag::None;

@@ -447,6 +447,11 @@ void PropertyBar::setSmartMosaicStatus(const QString &status)
         syncWithStyle();
 }
 
+QString PropertyBar::smartMosaicStatus() const
+{
+    return m_smartMosaicStatus->text();
+}
+
 // 只监听有描边的样式按钮。
 bool PropertyBar::eventFilter(QObject *object, QEvent *event)
 {

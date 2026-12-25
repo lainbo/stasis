@@ -33,7 +33,7 @@ public:
 
     void add(CaptureMoment moment);
     // 从旧到新排列，每次的 screens 依次对应 frames 里的显示器。当时没有的显示器用 frames 里的画面。
-    // 选区所在的显示器已经断开的不包括在内。
+    // 选区铺到的显示器已经断开的不包括在内。
     QList<CaptureMoment> momentsOn(const QList<platform::ScreenFrame> &frames) const;
 
 private:

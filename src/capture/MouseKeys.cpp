@@ -153,8 +153,9 @@ void MouseKeys::stop()
 
 void MouseKeys::repeat()
 {
-    // 窗口关闭或者不再接收按键时，收不到松开的通知。
-    if (!m_window || !m_window->isActiveWindow()) {
+    // 窗口关闭或者不再接收按键时，收不到松开的通知。鼠标移到另一块屏幕时，换成那里的窗口接收按键。
+    const QWidget *active = QApplication::activeWindow();
+    if (!m_window || !active || !active->property(kEnabledProperty).toBool()) {
         stop();
         return;
     }

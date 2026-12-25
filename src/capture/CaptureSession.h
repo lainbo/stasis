@@ -19,7 +19,7 @@ class ScrollCapture;
 class TargetPicker;
 class ToolState;
 
-// 一次截图：每块显示器一个覆盖窗口，同一时间只有一块屏幕上有选区。
+// 一次截图：每块显示器一个覆盖窗口，同一时间只有一个选区。
 // 选区确定后可以画标注，然后复制、保存或固定在屏幕上，结束截图。长截图在滚动截取和画标注之间来回切换。
 // 录屏有自己的界面，录完就结束。
 class CaptureSession : public QObject {
@@ -54,7 +54,7 @@ private:
     const CaptureMoment &keepMoment();
     // 截图界面换成 m_moments 里的第 index 个，超出范围时什么也不做。
     void showMoment(qsizetype index);
-    // 选中 m_lastSelection，只在还没有选区时调用。
+    // 恢复上一次截图的选区，只在还没有选区时调用。
     void restoreSelection();
     // 显示或去掉截图那一刻的鼠标指针。不算标注的一步，不能撤销。
     void togglePointer();
@@ -97,8 +97,9 @@ private:
     // 可以来回切换的截图，从旧到新，最后一个是现在的画面。正在显示的那个，离开时才更新。
     QList<CaptureMoment> m_moments;
     qsizetype m_shown = 0;
-    // 上一次截图的选区，是屏幕上的位置。没有时为空。
+    // 上一次截图的选区，没有时为空，以及它在 m_overlays 里的哪一个上。
     QRect m_lastSelection;
+    qsizetype m_lastScreen = 0;
     std::vector<std::unique_ptr<CaptureOverlay>> m_overlays;
     // 用户关掉放大镜时为空。它是截图窗口的子控件，要先于截图窗口销毁。
     std::unique_ptr<Magnifier> m_magnifier;

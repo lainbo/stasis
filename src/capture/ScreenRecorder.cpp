@@ -168,7 +168,7 @@ private:
 ScreenRecorder::ScreenRecorder(const QRect &screen, const QRect &selection, qreal scale, QAction *recordAction,
                                QAction *leaveAction)
     : m_screen(screen)
-    , m_selector(QRect(QPoint(), screen.size()))
+    , m_selector({QRect(QPoint(), screen.size())})
     , m_scale(scale)
     , m_frame(std::make_unique<Frame>(screen))
     , m_barWindow(createPanelWindow(QStringLiteral("recordingBar"), Qt::Tool))

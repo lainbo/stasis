@@ -108,10 +108,16 @@ QBrush noiseTexture(const QColor &color, const QColorTransform &toTarget, qreal 
     return QBrush(tile);
 }
 
+// picture 在画布上的范围，带小数的边往外取整。
+QRect areaOf(const Picture &picture)
+{
+    return QRectF(picture.position, picture.image.deviceIndependentSize()).toAlignedRect();
+}
+
 } // namespace
 
-MosaicTextures::MosaicTextures(const QImage &source)
-    : m_source(source)
+MosaicTextures::MosaicTextures(const QList<Picture> &pictures)
+    : m_pictures(pictures)
 {
 }
 
@@ -122,72 +128,99 @@ void MosaicTextures::setSelection(const QRect &selection)
         m_blocks.clear();
 }
 
-void MosaicTextures::setSource(const QImage &source)
+void MosaicTextures::setPictures(const QList<Picture> &pictures)
 {
-    m_source = source;
+    m_pictures = pictures;
     m_blocks.clear();
 }
 
-void MosaicTextures::updateSource(const QImage &source, const QRect &changed)
+void MosaicTextures::updatePictures(const QList<Picture> &pictures, const QRegion &changed)
 {
-    if (source.cacheKey() == m_source.cacheKey())
+    const auto key = [](const Picture &picture) { return picture.image.cacheKey(); };
+    if (std::ranges::equal(pictures, m_pictures, {}, key, key))
         return;
-    m_source = source;
+    m_pictures = pictures;
     for (const auto &[size, grid] : m_blocks.asKeyValueRange()) {
-        // 取色框最多伸出方格两格。
-        const int reach = size * 2;
-        const QRectF area = changed.adjusted(-reach, -reach, reach, reach);
         QPainter painter(&grid.tiles);
         painter.setCompositionMode(QPainter::CompositionMode_Clear);
-        painter.fillRect(QTransform::fromScale(1.0 / size, 1.0 / size).mapRect(area).toAlignedRect(), Qt::transparent);
+        painter.translate(-grid.extent.topLeft());
+        // 取色框最多伸出方格两格。
+        const int reach = size * 2;
+        for (const QRect &rect : changed) {
+            const QRectF area = rect.adjusted(-reach, -reach, reach, reach);
+            painter.fillRect(QTransform::fromScale(1.0 / size, 1.0 / size).mapRect(area).toAlignedRect(),
+                             Qt::transparent);
+        }
         grid.visible = {};
     }
 }
 
+QRgb MosaicTextures::blockColor(const QRect &block, const QRect &sample) const
+{
+    for (const Picture &picture : m_pictures) {
+        const QRect area = areaOf(picture);
+        if (!area.intersects(block))
+            continue;
+        const QImage &image = picture.image;
+        const qreal scale = image.devicePixelRatio();
+        // 每块屏幕的色彩空间不同，只从一块取色。
+        const QRect part = (sample & area).translated(-picture.position);
+        const QPoint start = part.topLeft() * scale;
+        const QPoint end = QPoint(part.x() + part.width(), part.y() + part.height()) * scale;
+        return sampledColor(image, QRect(start, end - QPoint(1, 1)) & image.rect(), m_random);
+    }
+    // 没有屏幕的地方是黑色。
+    return qRgb(0, 0, 0);
+}
+
 QBrush MosaicTextures::pixelBlocks(int size) const
 {
-    // 从屏幕原点划分固定方格，选区只决定哪些格子可见。
+    // 从画布的原点划分固定方格，选区只决定哪些格子可见。
     BlockGrid &grid = m_blocks[size];
-    if (grid.tiles.isNull()) {
-        const QSize screen = m_source.deviceIndependentSize().toSize();
-        const QSize count((screen.width() + size - 1) / size, (screen.height() + size - 1) / size);
-        grid.tiles = QImage(count, QImage::Format_ARGB32_Premultiplied);
-        grid.tiles.fill(Qt::transparent);
-    }
-    const auto cell = [size](QPoint point) { return QPoint(point.x() / size, point.y() / size); };
+    const auto cell = [size](const QPoint &point) {
+        return QPoint(int(std::floor(qreal(point.x()) / size)), int(std::floor(qreal(point.y()) / size)));
+    };
     const QRect visible(cell(m_selection.topLeft()), cell(m_selection.bottomRight()));
     if (visible != grid.visible) {
-        const qreal scale = m_source.devicePixelRatio();
+        // 留下取过的颜色，选区缩小再拖大时不变。
+        const QRect extent = grid.extent | visible;
+        QImage tiles(extent.size(), QImage::Format_ARGB32_Premultiplied);
+        tiles.fill(Qt::transparent);
+        QPainter(&tiles).drawImage(grid.extent.topLeft() - extent.topLeft(), grid.tiles);
         // 取色框的边长是方格的两倍，中心对齐，相邻方格的内容会互相混合。
         const QSize sample = QSize(size * 2, size * 2).boundedTo(m_selection.size());
         for (int y = visible.top(); y <= visible.bottom(); ++y) {
             for (int x = visible.left(); x <= visible.right(); ++x) {
-                if (grid.tiles.pixel(x, y) != 0)
+                const QPoint tile = QPoint(x, y) - extent.topLeft();
+                if (tiles.pixel(tile) != 0)
                     continue;
                 // 边缘的取色框向内平移，避免采到选区外的颜色或只采到一条细线。
                 const int left =
                     std::clamp(x * size - size / 2, m_selection.left(), m_selection.right() + 1 - sample.width());
                 const int top =
                     std::clamp(y * size - size / 2, m_selection.top(), m_selection.bottom() + 1 - sample.height());
-                const QPoint start = QPoint(left, top) * scale;
-                const QPoint end = QPoint(left + sample.width(), top + sample.height()) * scale;
-                const QRect pixels(start, end - QPoint(1, 1));
-                grid.tiles.setPixel(x, y, sampledColor(m_source, pixels & m_source.rect(), m_random));
+                const QRect block = QRect(x * size, y * size, size, size) & m_selection;
+                tiles.setPixel(tile, blockColor(block, QRect(QPoint(left, top), sample)));
             }
         }
-        grid.visible = visible;
+        grid = {tiles, extent, visible};
     }
     QBrush brush(grid.tiles);
-    brush.setTransform(QTransform::fromScale(size, size));
+    brush.setTransform(QTransform::fromScale(size, size).translate(grid.extent.x(), grid.extent.y()));
     return brush;
 }
 
 QBrush MosaicTextures::brush(const Style &style, const QColorTransform &toTarget) const
 {
     if (style.variant == Noise) {
-        const QRgb key = toTarget.map(style.color).rgb();
+        // 选区铺到缩放不同的几块屏幕时，按最大的画。
+        const Picture &finest = *std::ranges::max_element(m_pictures, {}, [this](const Picture &picture) {
+            return std::pair(areaOf(picture).intersects(m_selection), picture.image.devicePixelRatio());
+        });
+        const qreal scale = finest.image.devicePixelRatio();
+        const std::pair key(toTarget.map(style.color).rgb(), scale);
         if (!m_noise.contains(key))
-            m_noise.insert(key, new QBrush(noiseTexture(style.color, toTarget, m_source.devicePixelRatio())));
+            m_noise.insert(key, new QBrush(noiseTexture(style.color, toTarget, scale)));
         return *m_noise.object(key);
     }
     return pixelBlocks(style.blockSize);

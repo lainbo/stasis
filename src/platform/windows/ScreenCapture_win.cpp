@@ -196,6 +196,17 @@ void requestScreenCaptureAccess()
 {
 }
 
+QRect placeOnDesktop(const ScreenFrame &frame)
+{
+    // 屏幕左上角的位置是物理像素，大小是逻辑像素。
+    return {(QPointF(frame.geometry.topLeft()) / frame.image.devicePixelRatio()).toPoint(), frame.geometry.size()};
+}
+
+bool canJoin(const ScreenFrame &first, const ScreenFrame &second)
+{
+    return first.image.devicePixelRatio() == second.image.devicePixelRatio();
+}
+
 void captureScreens(const QList<QScreen *> &screens, std::function<void(ScreenCaptureResult)> done)
 {
     QList<Target> targets;

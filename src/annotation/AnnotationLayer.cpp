@@ -281,14 +281,19 @@ void AnnotationLayer::clear()
     m_history.front().nextNumber = m_nextNumber;
     m_current = 0;
     m_textLines.clear();
-    ++m_canvasVersion;
+    m_canvasVersion = newVersion();
 }
 
 void AnnotationLayer::replaceWith(const AnnotationLayer &other)
 {
-    const int version = m_canvasVersion;
     *this = other;
-    m_canvasVersion = version + 1;
+    m_canvasVersion = newVersion();
+}
+
+int AnnotationLayer::newVersion()
+{
+    static int last = 0;
+    return ++last;
 }
 
 bool AnnotationLayer::record(bool merged)
@@ -358,7 +363,7 @@ void AnnotationLayer::translate(const QPointF &offset)
         item->translate(offset);
     for (QRectF &line : m_textLines)
         line.translate(offset);
-    ++m_canvasVersion;
+    m_canvasVersion = newVersion();
 }
 
 void AnnotationLayer::transform(const QTransform &change)
@@ -370,7 +375,7 @@ void AnnotationLayer::transform(const QTransform &change)
         item->transform(change);
     for (QRectF &line : m_textLines)
         line = change.mapRect(line);
-    ++m_canvasVersion;
+    m_canvasVersion = newVersion();
 }
 
 QRegion AnnotationLayer::handleArea() const

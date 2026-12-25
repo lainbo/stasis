@@ -142,6 +142,7 @@ void Fixture::init()
     ui::applySavedColorScheme();
     FakeAppearance::current->changeSystem(Qt::ColorScheme::Light);
     previousAppRestored = false;
+    screensCanJoin = true;
     takenHotkeys.clear();
     FakeRecording::error.clear();
     microphoneAllowed = false;
@@ -276,17 +277,24 @@ QImage Fixture::drawnOnce(const QRect &rect)
 
 bool Fixture::repaintsEverythingChangedBy(const std::function<void()> &action)
 {
-    const QImage before = m_view->grab().toImage();
+    QHash<QWidget *, QImage> before;
+    for (QWidget *window : QApplication::topLevelWidgets()) {
+        if (window->isVisible() && qobject_cast<AnnotationView *>(window))
+            before.insert(window, window->grab().toImage());
+    }
     QCoreApplication::processEvents();
     m_monitor.painted = {};
     action();
     if (!QTest::qWaitFor([this] { return !m_monitor.painted.isEmpty(); }))
         return false;
     QCoreApplication::processEvents();
-    const QRegion painted = m_monitor.painted;
-    const QImage after = m_view->grab().toImage();
-    return std::ranges::all_of(changedPixels(before, after),
-                               [&](const QPoint &pixel) { return painted.contains(pixel); });
+    const auto painted = m_monitor.painted;
+    return std::ranges::all_of(before.asKeyValueRange(), [&](const auto &window) {
+        const QRegion region = painted.value(window.first);
+        const QImage after = window.first->grab().toImage();
+        return std::ranges::all_of(changedPixels(window.second, after),
+                                   [&](const QPoint &pixel) { return region.contains(pixel); });
+    });
 }
 
 QImage Fixture::shown() const

@@ -45,15 +45,23 @@ protected:
     // 只在构造时调用一次。
     void setToolbarItems(const QList<QList<QAction *>> &items);
 
-    // 窗口里显示图片的范围，没有时为空。
+    // 窗口里显示图片的范围，没有时为空。跨屏的选区有一部分在窗口外面。
     virtual QRect frame() const = 0;
-    // 会被导出的画面，坐标从图片的左上角算起。只有长截图时和看得见的画面不同。
+    // 会被导出的画面在画布上的范围。只有长截图时和看得见的画面不同。
     virtual QRect exportedArea() const = 0;
-    // 图片的左上角在窗口里的位置。标注的坐标都从图片的左上角算起。
-    virtual QPoint imageOffset() const = 0;
+    // 画布的原点在窗口里的位置。标注的坐标都是画布上的。
+    virtual QPoint canvasOffset() const = 0;
+    // 图片的左上角在画布上的位置。
+    virtual QPoint imagePosition() const { return {}; }
+    // 会被导出的画面，画上 annotations。
+    virtual QImage exportedImage(const annotation::AnnotationLayer &annotations) const;
+    // 现在拿着这些标注的窗口。跨屏的选区可以交给另一块屏幕的窗口处理。
+    virtual AnnotationView *annotationHolder() { return this; }
+    // 画布上的 area 变了，重绘显示着它的窗口。
+    virtual void updateCanvas(const QRectF &area);
     // pos 是否在图片范围的边上，在那里拖动时调整范围，不画标注。
     virtual bool isFrameEdge(const QPoint &pos) const = 0;
-    // 没有选工具，鼠标也不在标注上时的指针。pos 从图片的左上角算起。
+    // 没有选工具，鼠标也不在标注上时的指针。pos 是画布上的位置。
     virtual QCursor frameCursor(const QPoint &pos) const = 0;
     // 没有操作标注的鼠标左键事件。dragFrame() 返回是否正在拖动。
     virtual void pressFrame(QMouseEvent *event) = 0;
@@ -72,8 +80,8 @@ protected:
     void keyPressEvent(QKeyEvent *event) override;
     void keyReleaseEvent(QKeyEvent *event) override;
 
-    // 看得见的画面，坐标从图片的左上角算起。
-    QRect visibleArea() const { return frame().translated(-imageOffset()); }
+    // 看得见的画面在画布上的范围。
+    QRect visibleArea() const { return frame().translated(-canvasOffset()); }
     // 从 m_pressPos 到 event 只移动了几个像素，可能是点击时手抖。用按键移动的不算。
     bool isJitter(const QMouseEvent *event) const;
     // pos 是否在工具栏或二级菜单上。面板里按钮之间的空白、分隔线和禁用的控件不处理鼠标，
@@ -89,12 +97,16 @@ protected:
     void updateCursor(const QPointF &windowPos);
     // 从逻辑像素换算到图片的像素。
     QRect toPixels(const QRect &rect) const;
-    // 图片的 pixels 范围加上标注，pixels 是图片的像素。
-    QImage annotatedImage(const QRect &pixels) const;
-    // 画 area 里的遮罩和标注。坐标从图片的左上角算起。
-    void paintAnnotations(QPainter &painter, const QRect &area) const;
+    // 画布上的 area 在图片里的像素。
+    QRect imagePixels(const QRect &area) const;
+    // 图片的 pixels 范围画上 annotations，pixels 是图片的像素。
+    QImage annotatedImage(const QRect &pixels, const annotation::AnnotationLayer &annotations) const;
+    // 在 image 上画 annotations，start 是它的左上角在画布上的位置。
+    void annotate(QImage &image, const QPointF &start, const annotation::AnnotationLayer &annotations) const;
+    // 画 annotations 在画布的 area 里的遮罩和标注。
+    void paintAnnotations(QPainter &painter, const QRect &area, const annotation::AnnotationLayer &annotations) const;
     // 画选中标注的骨架和手柄。骨架在图片外也显示，标注的端点落在外面时仍然可以拖动。
-    void paintSkeleton(QPainter &painter) const;
+    void paintSkeleton(QPainter &painter, const annotation::AnnotationLayer &annotations) const;
     // 结束编辑，取消选中，收起工具。
     void finishAnnotating();
     // 删除全部标注，不能撤销。
@@ -102,11 +114,15 @@ protected:
     // 换成另一张图片和画在上面的标注。调用之前要用 finishAnnotating() 结束现在的编辑。
     void replacePicture(const QImage &image, const std::shared_ptr<annotation::MosaicTextures> &textures,
                         const annotation::AnnotationLayer &annotations);
-    // area 里的标注变了，坐标从图片的左上角算起。没有在拖动时，把改动记成可以撤销的一步。
+    // 和 other 互换画布上的标注，包括选中的标注、撤销的步骤和纹理。两边都不能在编辑文字。
+    void swapAnnotations(AnnotationView *other);
+    // 画布上 area 里的标注变了。没有在拖动时，把改动记成可以撤销的一步。
     // 重绘这个范围，正在编辑的文字、手柄和工具栏跟着更新。
     void updateAnnotations(const QRectF &area);
     // 结束编辑，文字仍然选中，没有内容的删掉。没有在编辑时什么也不做。取消选中或删除正在编辑的文字之前都要先调用。
     void finishEditing();
+    // 正在编辑文字。
+    bool isEditing() const;
 
     QImage m_image;
     // 新画的马赛克用的纹理。
@@ -115,7 +131,7 @@ protected:
     ToolState *m_tools = nullptr;
     CaptureToolbar *m_toolbar = nullptr;
     PropertyBar *m_propertyBar = nullptr;
-    // 按下鼠标的位置，从图片的左上角算起。
+    // 按下鼠标时在画布上的位置。
     QPointF m_pressPos;
     ui::WheelSteps m_wheel;
 

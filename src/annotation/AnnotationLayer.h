@@ -91,6 +91,7 @@ public:
     // pos 处那行文字的范围，没有时为空。
     std::optional<QRectF> textLineAt(const QPointF &pos) const;
     // 清空或者换过标注，或者画面移动、翻转、旋转或缩放过，就会变。变了以后，之前算好的坐标不能再用。
+    // 不同的标注层也不会有相同的值。
     int canvasVersion() const { return m_canvasVersion; }
 
     // 有没有聚光灯。有的时候显示遮罩。
@@ -141,6 +142,7 @@ private:
     QRectF restore(size_t index);
     // 现在的标注和记下的每一步里的标注，共用的只算一次。
     QSet<Paintable *> allItems() const;
+    static int newVersion();
 
     // 没有改过的标注和记下的步骤共用。选中的标注可以修改，总是单独的一份。
     Items m_items;
@@ -151,7 +153,7 @@ private:
     // 现在是第几步，后面的是撤销掉的。
     size_t m_current = 0;
     QList<QRectF> m_textLines;
-    int m_canvasVersion = 0;
+    int m_canvasVersion = newVersion();
     MosaicStroke *m_stroke = nullptr;
     bool m_spotlightActive = false;
     Annotation *m_selected = nullptr;

@@ -39,9 +39,10 @@ CaptureSession::CaptureSession(const QList<platform::ScreenFrame> &frames, const
     , m_shown(m_moments.size())
 {
     if (!m_moments.isEmpty()) {
-        const auto screen =
-            std::ranges::find_if_not(m_moments.last().screens, &QRect::isEmpty, &CaptureOverlay::Content::selection);
-        m_lastSelection = screen->selection.translated(screen->geometry.topLeft());
+        const QList<CaptureOverlay::Content> &contents = m_moments.last().screens;
+        const auto content = std::ranges::find_if_not(contents, &QRect::isEmpty, &CaptureOverlay::Content::selection);
+        m_lastSelection = content->selection;
+        m_lastScreen = content - contents.begin();
     }
     m_moments.append(CaptureMoment{.screens = {}, .windows = windows});
     QList<QRect> screens;
@@ -154,6 +155,14 @@ CaptureSession::CaptureSession(const QList<platform::ScreenFrame> &frames, const
         if (m_magnifier)
             m_magnifier->watch(current, frame);
     }
+    for (qsizetype i = 0; i < frames.size(); ++i) {
+        QList<CaptureOverlay *> joined;
+        for (qsizetype j = 0; j < frames.size(); ++j) {
+            if (platform::canJoin(frames[i], frames[j]))
+                joined.append(m_overlays[j].get());
+        }
+        m_overlays[i]->setJoined(joined);
+    }
     updateActions();
 }
 
@@ -207,8 +216,11 @@ void CaptureSession::updateActions()
     m_restoreAction->setEnabled(!hasSelection && !m_lastSelection.isEmpty());
     for (QAction *action : m_selectionActions)
         action->setEnabled(hasSelection);
+    // 滚动截取和录屏只能在一块屏幕里进行。
+    const bool withinScreen = hasSelection && overlay->isWithinScreen();
+    m_recordAction->setEnabled(withinScreen);
     // 以前的画面和现在的页面接不上。
-    m_scrollAction->setEnabled(hasSelection && isCurrent());
+    m_scrollAction->setEnabled(withinScreen && isCurrent());
     // 长图是滚动时拼出来的，没有截图那一刻的指针。
     m_pointerAction->setEnabled(!hasSelection || !overlay->hasLongImage());
 }
@@ -267,6 +279,8 @@ void CaptureSession::showMoment(qsizetype index)
         if (m_magnifier)
             m_magnifier->watch(m_overlays[i].get(), {content.geometry, content.screen()});
     }
+    for (const auto &overlay : m_overlays)
+        overlay->updateTextures();
     // 长截图时收起了其他屏幕的窗口。
     start();
     if (CaptureOverlay *overlay = selectedOverlay())
@@ -275,12 +289,10 @@ void CaptureSession::showMoment(qsizetype index)
 
 void CaptureSession::restoreSelection()
 {
-    const auto it = std::ranges::find_if(
-        m_overlays, [this](const auto &overlay) { return overlay->geometry().contains(m_lastSelection); });
-    CaptureOverlay *overlay = it->get();
+    CaptureOverlay *overlay = m_overlays[m_lastScreen].get();
     // 选区在另一块屏幕上时，也能在这里画出看不见的标注，不能带进恢复的选区。
     overlay->clearSelection();
-    overlay->setSelection(m_lastSelection.translated(-overlay->geometry().topLeft()));
+    overlay->setSelection(m_lastSelection);
     overlay->activateWindow();
 }
 

@@ -37,6 +37,7 @@ public:
     void setSmartMosaicEnabled(bool enabled);
     // 智能打码的结果，或者正在识别的提示。为空时不显示。菜单的大小会变，要重新摆放。
     void setSmartMosaicStatus(const QString &status);
+    QString smartMosaicStatus() const;
 
 signals:
     void smartMosaicRequested();

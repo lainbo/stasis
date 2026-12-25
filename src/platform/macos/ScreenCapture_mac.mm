@@ -262,6 +262,16 @@ void requestScreenCaptureAccess()
         QUrl(QStringLiteral("x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")));
 }
 
+QRect placeOnDesktop(const ScreenFrame &frame)
+{
+    return frame.geometry;
+}
+
+bool canJoin(const ScreenFrame &, const ScreenFrame &)
+{
+    return true;
+}
+
 void captureScreens(const QList<QScreen *> &screens, std::function<void(ScreenCaptureResult)> done)
 {
     // 打字时指针会藏起来，鼠标动了才出现，先让它显示出来才能截到。没有先隐藏过时，取消隐藏不起作用。

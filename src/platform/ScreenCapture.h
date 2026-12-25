@@ -36,6 +36,11 @@ struct ScreenFrame {
     ImagePatch pointer = {};
 };
 
+// 画面在桌面上的位置和大小，单位是逻辑像素。能接在一起的画面，位置和显示器的摆放一致。
+QRect placeOnDesktop(const ScreenFrame &frame);
+// 两块显示器的画面能不能接成一张。Windows 上逻辑像素的大小跟着显示缩放变，缩放不同的两块接不上。
+bool canJoin(const ScreenFrame &first, const ScreenFrame &second);
+
 struct ScreenCaptureResult {
     QList<ScreenFrame> frames;
     // 截图那一刻屏幕上的窗口，和 visibleWindows() 的一样。

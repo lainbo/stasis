@@ -50,7 +50,7 @@ constexpr int kPaintBlock = 8192;
 AnnotationView::AnnotationView(const QImage &image, ToolState *tools, Qt::WindowFlags windowType)
     : QWidget(nullptr, windowType | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint)
     , m_image(image)
-    , m_textures(std::make_shared<annotation::MosaicTextures>(image))
+    , m_textures(std::make_shared<annotation::MosaicTextures>(QList<annotation::Picture>{{image}}))
     , m_tools(tools)
     , m_displayScale(image.devicePixelRatio())
     , m_toDisplay(ui::fromSRgb(image.colorSpace()))
@@ -127,11 +127,11 @@ void AnnotationView::setToolbarItems(const QList<QList<QAction *>> &items)
     m_toolbar->hide();
 }
 
-void AnnotationView::paintSkeleton(QPainter &painter) const
+void AnnotationView::paintSkeleton(QPainter &painter, const annotation::AnnotationLayer &annotations) const
 {
     painter.save();
-    painter.translate(imageOffset());
-    m_annotations.paintSkeleton(painter, kAccent);
+    painter.translate(canvasOffset());
+    annotations.paintSkeleton(painter, kAccent);
     painter.restore();
 }
 
@@ -143,7 +143,7 @@ void AnnotationView::mouseDoubleClickEvent(QMouseEvent *event)
 
 bool AnnotationView::isJitter(const QMouseEvent *event) const
 {
-    const QPointF pos = event->position() - imageOffset();
+    const QPointF pos = event->position() - canvasOffset();
     return event->source() != Qt::MouseEventSynthesizedByApplication
         && (pos - m_pressPos).manhattanLength() < QApplication::startDragDistance();
 }
@@ -159,7 +159,7 @@ AnnotationView::Target AnnotationView::targetAt(const QPointF &pos) const
     if (annotationHandle && annotationHandle->kind != annotation::Handle::Kind::Rotate)
         return Target::AnnotationHandle;
     // 标注可以从别处拖动或旋转，和图片范围的边重叠的地方留给边。
-    if (isFrameEdge(pos.toPoint() + imageOffset()))
+    if (isFrameEdge(pos.toPoint() + canvasOffset()))
         return Target::FrameEdge;
     // 用画笔和涂抹时，从已有的标注上起笔也是画新的一笔。
     if (m_tools->tool() == Tool::Pen || m_tools->isBrush())
@@ -173,7 +173,7 @@ void AnnotationView::mousePressEvent(QMouseEvent *event)
 {
     if (event->button() != Qt::LeftButton || isOnPanel(event->position()))
         return;
-    const QPointF pos = event->position() - imageOffset();
+    const QPointF pos = event->position() - canvasOffset();
     const auto tool = m_tools->tool();
     const Target target = targetAt(pos);
     const bool onSelected = m_annotations.isSelectedAt(pos, visibleArea());
@@ -222,7 +222,7 @@ void AnnotationView::mousePressEvent(QMouseEvent *event)
 void AnnotationView::mouseMoveEvent(QMouseEvent *event)
 {
     platform::refreshCursor();
-    const QPointF pos = event->position() - imageOffset();
+    const QPointF pos = event->position() - canvasOffset();
     if (m_annotations.isDragging()) {
         // 点选中的文字时，手抖了一两个像素不算拖动。
         if (m_editOnRelease && !m_annotations.isDrawing()) {
@@ -249,7 +249,7 @@ void AnnotationView::mouseReleaseEvent(QMouseEvent *event)
         return;
     if (m_annotations.isDragging()) {
         if (m_tools->isBrush())
-            updateAnnotations(m_annotations.dragTo(event->position() - imageOffset(), false));
+            updateAnnotations(m_annotations.dragTo(event->position() - canvasOffset(), false));
         const bool drawing = m_annotations.isDrawing();
         updateAnnotations(m_annotations.finish(visibleArea()));
         if (m_editOnRelease && drawing && m_clickDeselects && m_annotations.selectedText()->hasAutoWidth())
@@ -300,7 +300,7 @@ void AnnotationView::keyReleaseEvent(QKeyEvent *event)
 
 void AnnotationView::updateCursor(const QPointF &windowPos)
 {
-    const QPointF pos = windowPos - imageOffset();
+    const QPointF pos = windowPos - canvasOffset();
     const Target target = targetAt(pos);
     // 选了标注工具时，在图片内外都可以开始画。
     if (target == Target::Canvas && m_tools->tool()) {
@@ -434,6 +434,11 @@ void AnnotationView::finishEditing()
         updateAnnotations({});
 }
 
+bool AnnotationView::isEditing() const
+{
+    return m_editor->isActive();
+}
+
 void AnnotationView::undo()
 {
     if (m_annotations.isDragging())
@@ -491,6 +496,20 @@ void AnnotationView::replacePicture(const QImage &image, const std::shared_ptr<a
     updateAnnotations({});
 }
 
+void AnnotationView::swapAnnotations(AnnotationView *other)
+{
+    std::swap(m_annotations, other->m_annotations);
+    std::swap(m_textures, other->m_textures);
+    const QString status = m_propertyBar->smartMosaicStatus();
+    m_propertyBar->setSmartMosaicStatus(other->m_propertyBar->smartMosaicStatus());
+    other->m_propertyBar->setSmartMosaicStatus(status);
+    for (AnnotationView *view : {this, other}) {
+        // 上一步是在另一个窗口里调整的，接着调整算新的一步。
+        view->m_adjusting.stop();
+        view->refreshAnnotations({});
+    }
+}
+
 void AnnotationView::startSmartMosaic()
 {
     // 盖住的地方要能选中和调整，漏掉的要能点一下补上，用画笔时都做不到。
@@ -499,45 +518,49 @@ void AnnotationView::startSmartMosaic()
     m_propertyBar->setSmartMosaicStatus(tr("正在识别…"));
     updatePanels();
 
-    const QRect pixels = toPixels(exportedArea()) & m_image.rect();
-    const auto showContent = [this, pixels, scale = m_image.devicePixelRatio(), style = m_tools->style(),
+    const QImage image = exportedImage({});
+    const auto showContent = [this, origin = exportedArea().topLeft(), bounds = image.rect(),
+                              scale = image.devicePixelRatio(), style = m_tools->style(),
                               version = m_annotations.canvasVersion()](const PrivateContent &content) {
         m_propertyBar->setSmartMosaicEnabled(true);
-        if (version != m_annotations.canvasVersion()) {
+        // 识别时鼠标可能移到了另一块屏幕。
+        AnnotationView *holder = annotationHolder();
+        annotation::AnnotationLayer &annotations = holder->m_annotations;
+        PropertyBar *bar = holder->m_propertyBar;
+        if (version != annotations.canvasVersion()) {
             m_propertyBar->setSmartMosaicStatus({});
             updatePanels();
             return;
         }
-        const auto toImage = [&](const QRect &found) {
-            const QRect rect = found.translated(pixels.topLeft()) & pixels;
-            return QRectF(QPointF(rect.topLeft()) / scale, QSizeF(rect.size()) / scale);
+        const auto toCanvas = [&](const QRect &found) {
+            const QRect rect = found & bounds;
+            return QRectF(origin + QPointF(rect.topLeft()) / scale, QSizeF(rect.size()) / scale);
         };
         QList<QRectF> lines;
         for (const QRect &line : content.lines)
-            lines.append(toImage(line));
-        m_annotations.setTextLines(lines);
+            lines.append(toCanvas(line));
+        annotations.setTextLines(lines);
         QRectF changed;
         for (const QRect &secret : content.secrets) {
             // 之前已经盖住的不再叠一层。
-            if (const QRectF area = toImage(secret); !m_annotations.hasMosaicAt(area.center()))
-                changed |= m_annotations.add(createMosaic(style, area));
+            if (const QRectF area = toCanvas(secret); !annotations.hasMosaicAt(area.center()))
+                changed |= annotations.add(holder->createMosaic(style, area));
         }
         if (!content.secrets.isEmpty())
-            m_propertyBar->setSmartMosaicStatus(tr("盖住了 %1 处，漏掉的点一下补上").arg(content.secrets.size()));
+            bar->setSmartMosaicStatus(tr("盖住了 %1 处，漏掉的点一下补上").arg(content.secrets.size()));
         else if (!lines.isEmpty())
-            m_propertyBar->setSmartMosaicStatus(tr("没有找到隐私信息，点文字盖住整行"));
+            bar->setSmartMosaicStatus(tr("没有找到隐私信息，点文字盖住整行"));
         else
-            m_propertyBar->setSmartMosaicStatus(tr("没有识别到文字，请手动打码"));
-        updateAnnotations(changed);
-        updatePanels();
+            bar->setSmartMosaicStatus(tr("没有识别到文字，请手动打码"));
+        holder->updateAnnotations(changed);
+        holder->updatePanels();
     };
-    QtConcurrent::run(findPrivateContent, m_image.copy(pixels), mosaicPatterns())
-        .then(this, showContent)
-        .onFailed(this, [this] {
-            m_propertyBar->setSmartMosaicEnabled(true);
-            m_propertyBar->setSmartMosaicStatus(tr("没能识别文字，请手动打码"));
-            updatePanels();
-        });
+    QtConcurrent::run(findPrivateContent, image, mosaicPatterns()).then(this, showContent).onFailed(this, [this] {
+        m_propertyBar->setSmartMosaicEnabled(true);
+        AnnotationView *holder = annotationHolder();
+        holder->m_propertyBar->setSmartMosaicStatus(tr("没能识别文字，请手动打码"));
+        holder->updatePanels();
+    });
 }
 
 void AnnotationView::coverTextLine(const QPointF &pos)
@@ -587,11 +610,11 @@ void AnnotationView::refreshAnnotations(const QRectF &area)
     // 贴图的窗口可能因此改变位置，后面的坐标要在这之后算。
     if (!m_annotations.isDragging())
         handlesChanged();
-    update(area.translated(imageOffset()).toAlignedRect());
+    updateCanvas(area);
     // 正在编辑的文字移动、换行或改了颜色，输入框跟着变。
     if (m_editor->isActive()) {
         const annotation::TextAnnotation *text = m_annotations.selectedText();
-        const QPoint offset = imageOffset();
+        const QPoint offset = canvasOffset();
         m_editor->place(text->textRect(), text->placement() * QTransform::fromTranslate(offset.x(), offset.y()));
         m_editor->setCaretColor(m_toDisplay.map(text->style().color));
     }
@@ -635,10 +658,16 @@ void AnnotationView::onStyleChanged()
         showDrawingCursor();
 }
 
-void AnnotationView::paintAnnotations(QPainter &painter, const QRect &area) const
+void AnnotationView::updateCanvas(const QRectF &area)
 {
-    m_annotations.paintMask(painter, area);
-    m_annotations.paint(painter, m_toDisplay);
+    update(area.translated(canvasOffset()).toAlignedRect());
+}
+
+void AnnotationView::paintAnnotations(QPainter &painter, const QRect &area,
+                                      const annotation::AnnotationLayer &annotations) const
+{
+    annotations.paintMask(painter, area);
+    annotations.paint(painter, m_toDisplay);
 }
 
 void AnnotationView::deleteSelectedAnnotation()
@@ -656,9 +685,25 @@ QRect AnnotationView::toPixels(const QRect &rect) const
     return QRect(left, top, right - left, bottom - top);
 }
 
-QImage AnnotationView::annotatedImage(const QRect &pixels) const
+QRect AnnotationView::imagePixels(const QRect &area) const
+{
+    return toPixels(area.translated(-imagePosition())) & m_image.rect();
+}
+
+QImage AnnotationView::exportedImage(const annotation::AnnotationLayer &annotations) const
+{
+    return annotatedImage(imagePixels(exportedArea()), annotations);
+}
+
+QImage AnnotationView::annotatedImage(const QRect &pixels, const annotation::AnnotationLayer &annotations) const
 {
     QImage image = m_image.copy(pixels);
+    annotate(image, imagePosition() + QPointF(pixels.topLeft()) / image.devicePixelRatio(), annotations);
+    return image;
+}
+
+void AnnotationView::annotate(QImage &image, const QPointF &start, const annotation::AnnotationLayer &annotations) const
+{
     const qreal dpr = image.devicePixelRatio();
     for (int y = 0; y < image.height(); y += kPaintBlock) {
         for (int x = 0; x < image.width(); x += kPaintBlock) {
@@ -666,14 +711,13 @@ QImage AnnotationView::annotatedImage(const QRect &pixels) const
             QImage block(image.scanLine(y) + qsizetype(x) * image.depth() / 8, size.width(), size.height(),
                          image.bytesPerLine(), image.format());
             block.setDevicePixelRatio(dpr);
-            // 这一块从 origin 开始，标注的坐标从图片的左上角算起。
-            const QPointF origin = QPointF(pixels.topLeft() + QPoint(x, y)) / dpr;
+            // 这一块在画布上从 origin 开始。
+            const QPointF origin = start + QPointF(x, y) / dpr;
             QPainter painter(&block);
             painter.translate(-origin);
-            paintAnnotations(painter, QRectF(origin, QSizeF(size) / dpr).toAlignedRect());
+            paintAnnotations(painter, QRectF(origin, QSizeF(size) / dpr).toAlignedRect(), annotations);
         }
     }
-    return image;
 }
 
 } // namespace stasis

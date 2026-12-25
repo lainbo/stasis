@@ -30,11 +30,34 @@ struct Edges {
     }
 };
 
+// screen 里离 pos 最近的点。右边和下边也算在里面，框选时才能选到最后一列和最后一行。
+QPoint nearestPoint(const QRect &screen, const QPoint &pos)
+{
+    const Edges bounds(screen);
+    return QPoint(std::clamp(pos.x(), bounds.left, bounds.right), std::clamp(pos.y(), bounds.top, bounds.bottom));
+}
+
+// 把 rect 移进 area，大小不变。放不下时和 area 的左上角对齐。
+QRect movedInto(QRect rect, const QRect &area)
+{
+    const auto nearest = [](int wanted, int low, int high) { return std::max(low, std::min(wanted, high)); };
+    rect.moveTo(nearest(rect.x(), area.x(), area.x() + area.width() - rect.width()),
+                nearest(rect.y(), area.y(), area.y() + area.height() - rect.height()));
+    return rect;
+}
+
 } // namespace
 
-RegionSelector::RegionSelector(const QRect &bounds)
-    : m_bounds(bounds)
+int distanceTo(const QRect &screen, const QPoint &pos)
 {
+    return (nearestPoint(screen, pos) - pos).manhattanLength();
+}
+
+RegionSelector::RegionSelector(const QList<QRect> &screens)
+    : m_screens(screens)
+{
+    for (const QRect &screen : screens)
+        m_bounds |= screen;
 }
 
 RegionSelector::Handle RegionSelector::handleAt(const QPoint &pos) const
@@ -130,19 +153,20 @@ void RegionSelector::move(const QPoint &pos)
         const QPoint p = clamped(pos);
         m_rect = QRect(QPoint(std::min(p.x(), m_pressPos.x()), std::min(p.y(), m_pressPos.y())),
                        QSize(std::abs(p.x() - m_pressPos.x()), std::abs(p.y() - m_pressPos.y())));
+        // 两块屏幕只有一个角挨着时，中间可能一块也没有铺到。
+        m_rect &= screensUnder(m_rect);
+        return;
+    }
+
+    if (m_handle == Handle::Move) {
+        // 鼠标在屏幕上时，选区一定铺到那块屏幕。
+        const QRect moved = m_pressRect.translated(clamped(pos) - m_pressPos);
+        // 比铺到的屏幕还大的，留在全部屏幕的范围里。
+        m_rect = movedInto(movedInto(moved, screensUnder(moved)), m_bounds);
         return;
     }
 
     const QPoint delta = pos - m_pressPos;
-    if (m_handle == Handle::Move) {
-        QRect moved = m_pressRect.translated(delta);
-        const int maxX = m_bounds.x() + m_bounds.width() - moved.width();
-        const int maxY = m_bounds.y() + m_bounds.height() - moved.height();
-        moved.moveTo(std::clamp(moved.x(), m_bounds.x(), maxX), std::clamp(moved.y(), m_bounds.y(), maxY));
-        m_rect = moved;
-        return;
-    }
-
     const Edges bounds(m_bounds);
     Edges e(m_pressRect);
     const auto adjust = [](int &edge, int offset, int low, int high) { edge = std::clamp(edge + offset, low, high); };
@@ -154,9 +178,10 @@ void RegionSelector::move(const QPoint &pos)
         adjust(e.top, delta.y(), bounds.top, bounds.bottom);
     if (m_handle == Handle::Bottom || m_handle == Handle::BottomLeft || m_handle == Handle::BottomRight)
         adjust(e.bottom, delta.y(), bounds.top, bounds.bottom);
-    // 拖到和对边重合时保留上一个位置，调整选区不会让它消失。
-    if (const QRect adjusted = e.normalized(); !adjusted.isEmpty())
-        m_rect = adjusted;
+    // 拖到和对边重合，或者一块屏幕也没有铺到时，保留上一个位置，调整选区不会让它消失。
+    const QRect adjusted = e.normalized();
+    if (const QRect visible = adjusted & screensUnder(adjusted); !visible.isEmpty())
+        m_rect = visible;
 }
 
 void RegionSelector::release()
@@ -167,7 +192,8 @@ void RegionSelector::release()
 
 void RegionSelector::extendTo(const QPoint &pos)
 {
-    m_rect = m_rect.united(QRect(pos, QSize(1, 1))).intersected(m_bounds);
+    const QRect extended = m_rect.united(QRect(pos, QSize(1, 1)));
+    m_rect = extended & screensUnder(extended);
 }
 
 void RegionSelector::clear()
@@ -178,8 +204,18 @@ void RegionSelector::clear()
 
 QPoint RegionSelector::clamped(const QPoint &pos) const
 {
-    const Edges bounds(m_bounds);
-    return QPoint(std::clamp(pos.x(), bounds.left, bounds.right), std::clamp(pos.y(), bounds.top, bounds.bottom));
+    const auto distance = [&pos](const QRect &screen) { return distanceTo(screen, pos); };
+    return nearestPoint(*std::ranges::min_element(m_screens, {}, distance), pos);
+}
+
+QRect RegionSelector::screensUnder(const QRect &rect) const
+{
+    QRect area;
+    for (const QRect &screen : m_screens) {
+        if (screen.intersects(rect))
+            area |= screen;
+    }
+    return area;
 }
 
 } // namespace stasis

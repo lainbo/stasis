@@ -108,6 +108,21 @@ void Magnifier::setActive(bool active)
     setVisible(active && parentWidget());
 }
 
+void Magnifier::trackMouse(QWidget *receiver, const QPointF &pos)
+{
+    const platform::ScreenFrame &frame = *m_frames.constFind(receiver);
+    const QPointF mouse = pos + platform::placeOnDesktop(frame).topLeft();
+    const QPoint pixel(int(std::floor(mouse.x())), int(std::floor(mouse.y())));
+    for (const auto &[overlay, other] : m_frames.asKeyValueRange()) {
+        const QRect place = platform::placeOnDesktop(other);
+        if (platform::canJoin(frame, other) && place.contains(pixel)) {
+            pointAt(overlay, mouse - place.topLeft());
+            return;
+        }
+    }
+    pointAt(receiver, pos);
+}
+
 void Magnifier::pointAt(QWidget *overlay, const QPointF &pos)
 {
     if (parentWidget() != overlay) {
@@ -135,7 +150,7 @@ bool Magnifier::eventFilter(QObject *object, QEvent *event)
     case QEvent::MouseMove:
     // 远程控制软件发出的点击可能没有先移动鼠标。
     case QEvent::MouseButtonPress:
-        pointAt(static_cast<QWidget *>(object), static_cast<QMouseEvent *>(event)->position());
+        trackMouse(static_cast<QWidget *>(object), static_cast<QMouseEvent *>(event)->position());
         return false;
     case QEvent::KeyPress:
         return isVisible() && pressKey(static_cast<QKeyEvent *>(event));

@@ -171,14 +171,14 @@ void PinnedImage::updatePanels()
 void PinnedImage::paintEvent(QPaintEvent *event)
 {
     QPainter painter(this);
-    const QRect image(imageOffset(), m_place.size());
+    const QRect image(canvasOffset(), m_place.size());
     painter.save();
     painter.setClipRect(image & event->rect());
     m_shown.paint(painter, image);
     painter.translate(image.topLeft());
-    paintAnnotations(painter, (image & event->rect()).translated(-image.topLeft()));
+    paintAnnotations(painter, (image & event->rect()).translated(-image.topLeft()), m_annotations);
     painter.restore();
-    paintSkeleton(painter);
+    paintSkeleton(painter, m_annotations);
 }
 
 AnnotationView::Target PinnedImage::targetAt(const QPointF &pos) const
@@ -190,7 +190,7 @@ AnnotationView::Target PinnedImage::targetAt(const QPointF &pos) const
 bool PinnedImage::isFrameEdge(const QPoint &pos) const
 {
     // 选了工具时，从边上也能开始画。
-    return !m_tools->tool() && edgesAt(pos - imageOffset());
+    return !m_tools->tool() && edgesAt(pos - canvasOffset());
 }
 
 QCursor PinnedImage::frameCursor(const QPoint &pos) const
@@ -366,7 +366,7 @@ void PinnedImage::updateImage()
     // 宽和高取整后比例可能略有不同，取较小的，图片的坐标范围才盖得住整个贴图。
     m_image.setDevicePixelRatio(
         std::min(qreal(m_pixels.width()) / m_place.width(), qreal(m_pixels.height()) / m_place.height()));
-    m_textures = std::make_shared<annotation::MosaicTextures>(m_image);
+    m_textures = std::make_shared<annotation::MosaicTextures>(QList<annotation::Picture>{{m_image}});
     m_textures->setSelection(exportedArea());
 }
 
@@ -471,7 +471,7 @@ void PinnedImage::finish()
 
 QImage PinnedImage::result() const
 {
-    QImage image = annotatedImage(m_image.rect());
+    QImage image = annotatedImage(m_image.rect(), m_annotations);
     image.setDevicePixelRatio(m_original.devicePixelRatio());
     return image;
 }

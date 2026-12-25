@@ -50,11 +50,11 @@ QString nativeKeys(QString text);
 // 让程序不能在文件夹里新建文件，或者恢复。
 void setWritable(const QString &directory, bool writable);
 
-// 记录两件事：没有先设置层级就显示的窗口，以及截图窗口连同里面的控件重绘过的范围。
+// 记录两件事：没有先设置层级就显示的窗口，以及每个截图窗口连同里面的控件重绘过的范围。
 class WindowMonitor : public QObject {
 public:
     QStringList unprepared;
-    QRegion painted;
+    QHash<QWidget *, QRegion> painted;
 
     bool eventFilter(QObject *object, QEvent *event) override
     {
@@ -63,7 +63,7 @@ public:
             return false;
         if (event->type() == QEvent::Paint && qobject_cast<AnnotationView *>(widget->window())) {
             const QPoint offset = widget->mapTo(widget->window(), QPoint());
-            painted |= static_cast<QPaintEvent *>(event)->region().translated(offset);
+            painted[widget->window()] |= static_cast<QPaintEvent *>(event)->region().translated(offset);
         }
         if (event->type() == QEvent::Show && widget->isWindow() && !qobject_cast<QDialog *>(widget)
             && !preparedWindows.remove(widget))
@@ -239,7 +239,7 @@ protected:
     void openShape(Tool tool, int variant, int width = 4);
     // 用现在的工具拖出 rect，返回导出的图片，再删掉它。
     QImage drawnOnce(const QRect &rect);
-    // 执行 action 前后截图窗口里不同的像素都重绘过。漏掉的像素在屏幕上是残影。
+    // 执行 action 前后，每块屏幕的截图窗口里不同的像素都重绘过。漏掉的像素在屏幕上是残影。
     bool repaintsEverythingChangedBy(const std::function<void()> &action);
     // 二级菜单里调聚光灯遮罩深浅的滑块。
     QSlider *dimmingSlider() const { return propertyBar()->findChildren<QSlider *>().last(); }

@@ -39,6 +39,8 @@ protected:
     void paintEvent(QPaintEvent *event) override;
 
 private:
+    // receiver 收到了鼠标在 pos 的事件。拖动时事件都发给按下的窗口，鼠标可能在另一块屏幕上。
+    void trackMouse(QWidget *receiver, const QPointF &pos);
     // 换成放大 frame 里的像素。
     void showFrame(const platform::ScreenFrame &frame);
     // 返回是不是放大镜用的按键。

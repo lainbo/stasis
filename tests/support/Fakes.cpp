@@ -142,6 +142,16 @@ QPointF positionOn(const QPointF &pos, const QScreen *screen)
     return from ? QHighDpi::fromNativePixels(QHighDpi::toNativePixels(pos, from), screen) : pos;
 }
 
+QRect placeOnDesktop(const ScreenFrame &frame)
+{
+    return frame.geometry;
+}
+
+bool canJoin(const ScreenFrame &first, const ScreenFrame &second)
+{
+    return screensCanJoin || first.geometry == second.geometry;
+}
+
 std::unique_ptr<ScreenStream> startScreenStream(const QRect &area, std::function<void(const QImage &)> onFrame,
                                                 std::function<void(const QString &)> onError)
 {

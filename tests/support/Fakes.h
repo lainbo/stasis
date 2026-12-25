@@ -98,6 +98,9 @@ private:
     Qt::ColorScheme m_chosen = Qt::ColorScheme::Unknown;
 };
 
+// 每块屏幕的画面能不能接在一起。
+inline bool screensCanJoin = true;
+
 // 长截图时正在进行的连续截取。
 struct FakeStream : platform::ScreenStream {
     static inline FakeStream *current = nullptr;
