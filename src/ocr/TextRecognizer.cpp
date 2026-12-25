@@ -36,9 +36,9 @@ constexpr int kMinBoxSize = 3;
 constexpr int kLineHeight = 48;
 // 紧贴图片边缘的文字检测不到，检测之前在四周加一圈空白。
 constexpr int kMargin = 32;
-// 检测占用的内存和图片大小成正比，长截图分段检测。这两个值都是 kStride 的倍数。
+// 检测占用的内存和图片大小成正比，太长或太宽时分段检测。这两个值都是 kStride 的倍数。
 // 相邻两段重叠一部分，切口上的文字在其中一段里是完整的。
-constexpr int kPartHeight = 1920;
+constexpr int kPartSize = 1920;
 constexpr int kPartOverlap = 256;
 
 // 颜色归一化的参数，依次是蓝、绿、红。
@@ -97,8 +97,25 @@ Ort::Value run(Ort::Session &session, const QImage &image, const Normalization &
     return std::move(session.Run(Ort::RunOptions(), inputNames, &tensor, 1, outputNames, 1).front());
 }
 
-// 找出相连的文字像素，返回每一块的范围。probabilities 是每个像素属于文字的概率。
-QList<QRect> findBoxes(const float *probabilities, const QSize &size)
+// 返回 image 里每个像素属于文字的概率。一行文字可能比一段还宽，所以左右分段时先拼好概率，再找文字的范围。
+std::vector<float> detectPixels(Ort::Session &session, const QImage &image)
+{
+    std::vector<float> probabilities(size_t(image.width()) * image.height());
+    for (int left = 0, right = 0; right < image.width(); left += kPartSize - kPartOverlap) {
+        right = std::min(left + kPartSize, image.width());
+        const Ort::Value output = run(session, image.copy(left, 0, right - left, image.height()), kDetection);
+        // 重叠的部分，左半用上一段的，右半用这一段的。
+        const int skipped = left > 0 ? kPartOverlap / 2 : 0;
+        const float *line = output.GetTensorData<float>();
+        for (int y = 0; y < image.height(); ++y, line += right - left)
+            std::copy(line + skipped, line + right - left,
+                      probabilities.begin() + qsizetype(y) * image.width() + left + skipped);
+    }
+    return probabilities;
+}
+
+// 找出相连的文字像素，返回每一块的范围。probabilities 来自 detectPixels()。
+QList<QRect> findBoxes(const std::vector<float> &probabilities, const QSize &size)
 {
     const QRect bounds(QPoint(), size);
     std::vector<bool> visited(size_t(size.width()) * size.height());
@@ -148,14 +165,13 @@ QList<Segment> detectSegments(Ort::Session &session, const QImage &image)
     QPainter(&canvas).drawImage(QRect({kMargin, kMargin}, image.size()), image);
 
     QList<Segment> segments;
-    for (int top = 0, bottom = 0; bottom < canvas.height(); top += kPartHeight - kPartOverlap) {
-        bottom = std::min(top + kPartHeight, canvas.height());
+    for (int top = 0, bottom = 0; bottom < canvas.height(); top += kPartSize - kPartOverlap) {
+        bottom = std::min(top + kPartSize, canvas.height());
         const QImage part = canvas.copy(0, top, canvas.width(), bottom - top);
-        const Ort::Value output = run(session, part, kDetection);
         // 重叠的部分，上半归上一段，下半归下一段。
         const int from = top > 0 ? top + kPartOverlap / 2 : 0;
         const int to = bottom < canvas.height() ? bottom - kPartOverlap / 2 : bottom;
-        for (const QRect &found : findBoxes(output.GetTensorData<float>(), part.size())) {
+        for (const QRect &found : findBoxes(detectPixels(session, part), part.size())) {
             const int center = found.center().y() + top;
             const QRect box = found.translated(-kMargin, top - kMargin) & image.rect();
             // 完全落在四周空白里的是误报。

@@ -55,6 +55,7 @@ private slots:
     void clickingTextCoversItsLine();
     void smartMosaicReportsNothingFound_data();
     void smartMosaicReportsNothingFound();
+    void failedSmartMosaicCanBeRetried();
     void smartMosaicWaitsForDrawing();
     void reselectingDiscardsSmartMosaic();
     void smartMosaicCoversWholeLongCapture();
@@ -283,6 +284,22 @@ void SmartMosaicTest::smartMosaicReportsNothingFound()
     runSmartMosaic();
     QCOMPARE(smartMosaicStatus(), status);
     QCOMPARE(difference(exported(), blank), "");
+}
+
+void SmartMosaicTest::failedSmartMosaicCanBeRetried()
+{
+    const QString phone = "13812345678";
+    openWithSelection(textFrame({{{150, 150}, phone}}));
+    const QImage blank = exported();
+    QVERIFY(openTool(toolSpec(Tool::Mosaic)));
+    variantButtons()[1]->click();
+    memoryFull = true;
+    runSmartMosaic();
+    memoryFull = false;
+    QCOMPARE(smartMosaicStatus(), "没能识别文字，请手动打码");
+    QCOMPARE(difference(exported(), blank), "");
+    runSmartMosaic();
+    QVERIFY(isCovered(partOf(exported(), textArea({150, 150}, {}, phone))));
 }
 
 // 识别时可以接着画，画到一半识别完了也不会打断。

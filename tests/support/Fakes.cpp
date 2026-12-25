@@ -12,7 +12,29 @@
 
 #include <private/qhighdpiscaling_p.h>
 
+#include <cstdlib>
 #include <memory>
+#include <new>
+
+// 整个测试程序都用它们申请和释放内存，包括被测试的代码。
+void *operator new(std::size_t size)
+{
+    constexpr std::size_t large = 1 << 20;
+    void *memory = memoryFull && size > large ? nullptr : std::malloc(size);
+    if (!memory)
+        throw std::bad_alloc();
+    return memory;
+}
+
+void operator delete(void *memory) noexcept
+{
+    std::free(memory);
+}
+
+void operator delete(void *memory, std::size_t) noexcept
+{
+    std::free(memory);
+}
 
 namespace stasis::platform {
 

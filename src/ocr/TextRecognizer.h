@@ -19,7 +19,7 @@ struct Segment {
     QRect rangeBox(qsizetype from, qsizetype to) const;
 };
 
-// 识别图片里的文字，不联网。两个函数都可能需要几秒，不要在主线程调用。
+// 识别图片里的文字，不联网。两个函数都可能需要几秒，不要在主线程调用。内存不够等原因识别不了时抛出异常。
 
 // 返回每段文字的位置和内容，没有固定的顺序。
 QList<Segment> recognizeSegments(const QImage &image);

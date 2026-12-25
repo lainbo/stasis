@@ -367,7 +367,7 @@ void CaptureSession::copyText()
     const QImage image = selectedOverlay()->selectedImage();
     hideWindows();
     platform::restorePreviousApp();
-    QtConcurrent::run(ocr::recognizeText, image).then(this, [this](const QString &text) {
+    const auto copy = [this](const QString &text) {
         if (text.isEmpty()) {
             platform::activateApp();
             ui::showWarning(tr("没有识别到文字"),
@@ -375,6 +375,11 @@ void CaptureSession::copyText()
         } else {
             QGuiApplication::clipboard()->setText(text);
         }
+        finish();
+    };
+    QtConcurrent::run(ocr::recognizeText, image).then(this, copy).onFailed(this, [this] {
+        platform::activateApp();
+        ui::showWarning(tr("没能识别文字"), tr("可能是内存不够，把选区缩小后再截一次。剪贴板里的内容没有变。"));
         finish();
     });
 }

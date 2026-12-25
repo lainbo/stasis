@@ -20,6 +20,7 @@
 #include <qpa/qplatformtheme.h>
 #include <qpa/qwindowsysteminterface.h>
 
+#include <atomic>
 #include <functional>
 #include <utility>
 
@@ -218,6 +219,8 @@ inline bool accessSettingsOpened = false;
 inline QImage writtenAvif;
 // 写 AVIF 时磁盘满了，只写进去一部分。
 inline bool diskFull = false;
+// 内存不足，申请不到大块的内存。
+inline std::atomic<bool> memoryFull = false;
 
 // 开机时会不会自动启动。
 inline platform::LoginItem loginItemState = platform::LoginItem::Off;

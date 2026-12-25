@@ -29,7 +29,9 @@ private slots:
     void textAtEdgesCanBeCopied_data();
     void textAtEdgesCanBeCopied();
     void longCaptureTextCanBeCopied();
+    void wideCaptureTextCanBeCopied();
     void blankTextCopyIsReported();
+    void failedTextCopyIsReported();
     void copyAndSave();
     void saveCanBeCanceled();
     void failedSaveCanBeRetried();
@@ -131,6 +133,36 @@ void OutputTest::longCaptureTextCanBeCopied()
     QCOMPARE(QGuiApplication::clipboard()->text().remove(' '), expected.join('\n').remove(' '));
 }
 
+// 横向的长图左右也分段检测，切口上的文字同样不能漏掉或重复。
+void OutputTest::wideCaptureTextCanBeCopied()
+{
+    ScrollingPage page({6000, 1080});
+    page.page.fill(Qt::white);
+    QPainter painter(&page.page);
+    QFont font(kInterfaceFont);
+    font.setPixelSize(28);
+    painter.setFont(font);
+    QStringList expected;
+    for (int y = 140; y < 640; y += 50) {
+        // 一行字连着，从最左边一直到最右边，每一行的切口落在不同的字上。
+        QString line = QString::number(expected.size() + 100);
+        while (painter.fontMetrics().horizontalAdvance(line) < 5000)
+            line += QString("照片%1已经整理好").arg(line.size() * 7 % 90 + 10);
+        expected.append(line);
+        painter.drawText(120, y, line);
+    }
+    painter.end();
+    startLongCapture(page);
+    clickButton(scrollToolbar(), "横向");
+    page.sendFrame();
+    page.scrollTo({4600, 0});
+    QGuiApplication::clipboard()->clear();
+    QSignalSpy finished(m_session.get(), &CaptureSession::finished);
+    clickButton(scrollToolbar(), "OCR 提取文字");
+    QVERIFY(finished.wait(20000));
+    QCOMPARE(QGuiApplication::clipboard()->text().remove(' '), expected.join('\n'));
+}
+
 void OutputTest::blankTextCopyIsReported()
 {
     QGuiApplication::clipboard()->setText("原来的内容");
@@ -155,6 +187,24 @@ void OutputTest::blankTextCopyIsReported()
     QCOMPARE(title, "没有识别到文字");
     QVERIFY(inFront);
     QVERIFY(previousAppRestored);
+    QCOMPARE(QGuiApplication::clipboard()->text(), "原来的内容");
+}
+
+// 识别到一半出错时告诉用户，之后还能继续截图。
+void OutputTest::failedTextCopyIsReported()
+{
+    QGuiApplication::clipboard()->setText("原来的内容");
+    QString warning;
+    answerDialogs({[&](QDialog *dialog) {
+        warning = qobject_cast<QMessageBox *>(dialog)->text();
+        dialog->close();
+    }});
+    QSignalSpy finished(m_session.get(), &CaptureSession::finished);
+    memoryFull = true;
+    clickButton(toolbar(), "OCR 提取文字");
+    QVERIFY(finished.wait());
+    memoryFull = false;
+    QCOMPARE(warning, "没能识别文字");
     QCOMPARE(QGuiApplication::clipboard()->text(), "原来的内容");
 }
 

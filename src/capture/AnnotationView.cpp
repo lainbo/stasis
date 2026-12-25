@@ -531,7 +531,13 @@ void AnnotationView::startSmartMosaic()
         updateAnnotations(changed);
         updatePanels();
     };
-    QtConcurrent::run(findPrivateContent, m_image.copy(pixels), mosaicPatterns()).then(this, showContent);
+    QtConcurrent::run(findPrivateContent, m_image.copy(pixels), mosaicPatterns())
+        .then(this, showContent)
+        .onFailed(this, [this] {
+            m_propertyBar->setSmartMosaicEnabled(true);
+            m_propertyBar->setSmartMosaicStatus(tr("没能识别文字，请手动打码"));
+            updatePanels();
+        });
 }
 
 void AnnotationView::coverTextLine(const QPointF &pos)

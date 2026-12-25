@@ -150,6 +150,7 @@ void Fixture::init()
     accessSettingsOpened = false;
     writtenAvif = {};
     diskFull = false;
+    memoryFull = false;
     loginItemState = platform::LoginItem::Off;
     loginItemDenied = false;
     loginItemError.clear();
