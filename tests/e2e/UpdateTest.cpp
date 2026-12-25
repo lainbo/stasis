@@ -73,6 +73,9 @@ private slots:
     void updatesAreInstalledAutomatically();
     void automaticInstallWaitsUntilUnused();
     void downloadedUpdateCanWaitForUser();
+    void downloadedUpdateIsKept();
+    void newerVersionReplacesDownloadedOne();
+    void withdrawnVersionIsNotInstalled();
     void automaticUpdatesCanBeTurnedOff();
     void failedAutomaticUpdateIsExplained();
     void updateIsInstalledAutomaticallyOnce();
@@ -340,6 +343,74 @@ void UpdateTest::downloadedUpdateCanWaitForUser()
     clickPushButton(m_settings.get(), "更新并重新启动");
     QCOMPARE(FakeInstaller::current->installs, 1);
     QCOMPARE(restart.count(), 1);
+}
+
+// 下载好以后再检查，没有更新的版本就不用再下载一次。
+void UpdateTest::downloadedUpdateIsKept()
+{
+    openUpdates();
+    clickUpdateOption("自动安装更新");
+    FakeHttpRequest::answer(latestRelease("v0.2.0"));
+    finishDownload();
+    const FakeInstaller *installer = FakeInstaller::current;
+    clickPushButton(m_settings.get(), "检查更新");
+    QCOMPARE(updateStatus(), "正在检查…");
+    FakeHttpRequest::answer(latestRelease("v0.2.0"));
+    QVERIFY(!FakeHttpRequest::current);
+    QCOMPARE(updateStatus(), "0.2.0 已经下载好");
+    QCOMPARE(updateProblem(), "");
+
+    clickPushButton(m_settings.get(), "检查更新");
+    FakeHttpRequest::answer({.error = "没有网络"});
+    QCOMPARE(updateStatus(), "0.2.0 已经下载好");
+    QCOMPARE(updateProblem(), "检查失败：没有网络");
+    QCOMPARE(clippedUpdateTexts(), QStringList());
+    clickPushButton(m_settings.get(), "更新并重新启动");
+    QCOMPARE(FakeInstaller::current, installer);
+    QCOMPARE(installer->installs, 1);
+}
+
+// 下载好的还没有安装，又发布了更新的版本。直接换成更新的，不用先装旧的。
+void UpdateTest::newerVersionReplacesDownloadedOne()
+{
+    openUpdates();
+    clickUpdateOption("自动安装更新");
+    FakeHttpRequest::answer(latestRelease("v0.2.0"));
+    // 第一次下载中断，所以一小时后会再检查。
+    FakeHttpRequest::answer({.error = "网络连接已中断。"});
+    clickUpdateOption("自动下载更新");
+    clickUpdateOption("自动下载更新");
+    finishDownload();
+    QCOMPARE(updateStatus(), "0.2.0 已经下载好");
+    passHour();
+    QVERIFY(FakeHttpRequest::current);
+    // 自动检查时照样可以安装下载好的。
+    QCOMPARE(updateStatus(), "0.2.0 已经下载好");
+    FakeHttpRequest::answer(latestRelease("v0.3.0"));
+    QCOMPARE(FakeHttpRequest::current->url, packageUrl("0.3.0"));
+    finishDownload();
+    QCOMPARE(updateStatus(), "0.3.0 已经下载好");
+    clickPushButton(m_settings.get(), "更新并重新启动");
+    QCOMPARE(FakeInstaller::current->version, "0.3.0");
+    QCOMPARE(FakeInstaller::current->installs, 1);
+}
+
+// 下载好的版本有问题，作者把它撤回了。
+void UpdateTest::withdrawnVersionIsNotInstalled()
+{
+    QSignalSpy restart(m_updater.get(), &update::Updater::restartRequested);
+    m_session.reset();
+    FakeHttpRequest::answer(latestRelease("v0.2.0"));
+    finishDownload();
+    openUpdates();
+    clickPushButton(m_settings.get(), "检查更新");
+    FakeHttpRequest::answer(latestRelease("v0.1.0"));
+    QCOMPARE(updateStatus(), "已经是最新版本");
+    QVERIFY(!updateControl<QPushButton>("update"));
+    m_settings->close();
+    passIdleTime();
+    QCOMPARE(restart.count(), 0);
+    QVERIFY(!FakeInstaller::current);
 }
 
 // 没有下载就没有东西可以安装，所以自动安装跟着自动下载关掉。

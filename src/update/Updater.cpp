@@ -71,7 +71,8 @@ Updater::Updater(QObject *parent)
     m_idleTimer->setObjectName("idle");
     m_idleTimer->setInterval(kIdleTime);
     connect(m_idleTimer, &QTimer::timeout, this, [this] {
-        if (installsAutomatically() && !m_isCapturing && !hasOpenWindow())
+        // 又检查过以后，下载好的那个可能已经不用装了。
+        if (m_stage == Stage::Waiting && installsAutomatically() && !m_isCapturing && !hasOpenWindow())
             install();
     });
     checkIfDue();
@@ -125,13 +126,20 @@ void Updater::setInstallsAutomatically(bool automatic)
 void Updater::check()
 {
     enter(Stage::Checking);
-    requestLatest([this](const QString &problem) { fail(tr("检查失败：%1").arg(problem)); });
+    requestLatest([this](const QString &problem) {
+        const QString text = tr("检查失败：%1").arg(problem);
+        // 之前下载好的还能安装。
+        if (m_installer)
+            enter(Stage::Waiting, text);
+        else
+            fail(text);
+    });
 }
 
 void Updater::checkIfDue()
 {
     // 用户正在检查或更新时不打断他。
-    if (m_nextCheck.hasExpired() && m_stage < Stage::Checking)
+    if (m_nextCheck.hasExpired() && canCheck())
         requestLatest([](const QString &) { });
 }
 
@@ -148,8 +156,13 @@ void Updater::requestLatest(std::function<void(const QString &)> onProblem)
             const QJsonObject json = QJsonDocument::fromJson(response.body).object();
             // 标签是 v 加上版本号。
             const QString version = json["tag_name"].toString().mid(1);
+            if (m_installer && version == m_release.version) {
+                installWhenSuitable();
+                return;
+            }
             if (QVersionNumber::fromString(version)
                 <= QVersionNumber::fromString(QCoreApplication::applicationVersion())) {
+                m_installer.reset();
                 m_release = {};
                 enter(Stage::UpToDate);
                 return;
@@ -163,6 +176,7 @@ void Updater::requestLatest(std::function<void(const QString &)> onProblem)
                 return;
             }
             const QJsonObject package = found->toObject();
+            m_installer.reset();
             m_release = {
                 .version = version,
                 .notes = json["body"].toString(),
@@ -189,6 +203,8 @@ void Updater::offer()
 void Updater::update()
 {
     m_isRequested = true;
+    // 可能正在自动检查，用户要的是现在看到的这个版本。
+    m_request.reset();
     if (m_stage == Stage::Waiting)
         installWhenSuitable();
     else

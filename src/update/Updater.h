@@ -59,6 +59,8 @@ public:
     void setInstallsAutomatically(bool automatic);
 
     void check();
+    // 没有在检查或更新。下载好了还没有安装时也能检查，可能又发布了更新的。
+    bool canCheck() const { return m_stage < Stage::Checking || canUpdate(); }
     // 有新版本，并且还没有调用过 update()。正在自动下载时要等它准备好。
     bool canUpdate() const { return m_stage == Stage::Available || (m_stage == Stage::Waiting && !m_isRequested); }
     // 马上下载并安装新版本，canUpdate() 时才能调用。完成后发出 restartRequested()。

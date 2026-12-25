@@ -117,7 +117,7 @@ void UpdatePage::refresh()
 {
     const Updater::Stage stage = m_updater->stage();
     const bool canUpdate = m_updater->canUpdate();
-    m_checkButton->setEnabled(stage < Updater::Stage::Checking);
+    m_checkButton->setEnabled(m_updater->canCheck());
     m_status->setText(statusText());
     m_updateButton->setVisible(canUpdate);
     m_effect->setVisible(canUpdate);
