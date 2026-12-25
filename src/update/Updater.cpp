@@ -71,9 +71,15 @@ Updater::Updater(QObject *parent)
     m_idleTimer->setObjectName("idle");
     m_idleTimer->setInterval(kIdleTime);
     connect(m_idleTimer, &QTimer::timeout, this, [this] {
-        // 又检查过以后，下载好的那个可能已经不用装了。
-        if (m_stage == Stage::Waiting && installsAutomatically() && !m_isCapturing && !hasOpenWindow())
-            install();
+        if (!canInstallAutomatically())
+            return;
+        // 可能等了很久，又发布了更新的。查不到时过几分钟再试。
+        requestLatest(
+            [this] {
+                if (canInstallAutomatically())
+                    install();
+            },
+            [](const QString &) {});
     });
     checkIfDue();
 }
@@ -126,30 +132,32 @@ void Updater::setInstallsAutomatically(bool automatic)
 void Updater::check()
 {
     enter(Stage::Checking);
-    requestLatest([this](const QString &problem) {
-        const QString text = tr("检查失败：%1").arg(problem);
-        // 之前下载好的还能安装。
-        if (m_installer)
-            enter(Stage::Waiting, text);
-        else
-            fail(text);
-    });
+    requestLatest([this] { installWhenSuitable(); },
+                  [this](const QString &problem) {
+                      // 之前下载好的还能安装。
+                      if (m_installer)
+                          enter(Stage::Waiting, problem);
+                      else
+                          fail(problem);
+                  });
 }
 
 void Updater::checkIfDue()
 {
     // 用户正在检查或更新时不打断他。
     if (m_nextCheck.hasExpired() && canCheck())
-        requestLatest([](const QString &) { });
+        requestLatest([this] { installWhenSuitable(); }, [](const QString &) {});
 }
 
-void Updater::requestLatest(std::function<void(const QString &)> onProblem)
+void Updater::requestLatest(std::function<void()> onReady, std::function<void(const QString &)> onProblem)
 {
     m_request = platform::startHttpRequest(
-        QUrl(kLatestRelease), [this, onProblem = std::move(onProblem)](const platform::HttpResponse &response) {
+        QUrl(kLatestRelease),
+        [this, onReady = std::move(onReady), onProblem = std::move(onProblem)](const platform::HttpResponse &response) {
+            const auto explain = [](const QString &problem) { return tr("检查失败：%1").arg(problem); };
             // 还没有发布过任何版本时，状态码是 404，回答里没有版本号。
             if (const QString problem = problemWith(response); response.status != 404 && !problem.isEmpty()) {
-                onProblem(problem);
+                onProblem(explain(problem));
                 return;
             }
             m_nextCheck.setRemainingTime(kCheckInterval);
@@ -157,13 +165,15 @@ void Updater::requestLatest(std::function<void(const QString &)> onProblem)
             // 标签是 v 加上版本号。
             const QString version = json["tag_name"].toString().mid(1);
             if (m_installer && version == m_release.version) {
-                installWhenSuitable();
+                onReady();
                 return;
             }
+            // 之前找到的已经不是最新的，不再安装。
+            m_installer.reset();
+            m_release = {};
             if (QVersionNumber::fromString(version)
                 <= QVersionNumber::fromString(QCoreApplication::applicationVersion())) {
-                m_installer.reset();
-                m_release = {};
+                m_isRequested = false;
                 enter(Stage::UpToDate);
                 return;
             }
@@ -172,11 +182,11 @@ void Updater::requestLatest(std::function<void(const QString &)> onProblem)
                 return asset["name"] == "Stasis-" + version + kPackageEnding && asset["state"] == "uploaded";
             });
             if (found == assets.end()) {
-                onProblem(tr("%1 的安装包还没有准备好，过一会儿再试").arg(version));
+                enter(Stage::Unknown);
+                onProblem(explain(tr("%1 的安装包还没有准备好，过一会儿再试").arg(version)));
                 return;
             }
             const QJsonObject package = found->toObject();
-            m_installer.reset();
             m_release = {
                 .version = version,
                 .notes = json["body"].toString(),
@@ -190,6 +200,10 @@ void Updater::requestLatest(std::function<void(const QString &)> onProblem)
 
 void Updater::offer()
 {
+    if (m_isRequested) {
+        download();
+        return;
+    }
     // Windows 的安装包没有装好时会重新打开旧版本，再自动安装会一次又一次地重新启动。
     if (QSettings().value(kInstalledKey).toString() == m_release.version) {
         fail(tr("已经安装过 %1，但现在运行的还是旧版本，请再试一次").arg(m_release.version));
@@ -203,12 +217,17 @@ void Updater::offer()
 void Updater::update()
 {
     m_isRequested = true;
-    // 可能正在自动检查，用户要的是现在看到的这个版本。
-    m_request.reset();
-    if (m_stage == Stage::Waiting)
-        installWhenSuitable();
-    else
-        download();
+    enter(Stage::Checking);
+    requestLatest([this] { installWhenSuitable(); },
+                  [this](const QString &problem) {
+                      // 不知道有没有更新的，仍然安装已经找到的。
+                      if (m_installer)
+                          installWhenSuitable();
+                      else if (!m_release.version.isEmpty())
+                          download();
+                      else
+                          fail(problem);
+                  });
 }
 
 void Updater::download()
@@ -263,10 +282,20 @@ void Updater::installWhenSuitable()
         m_idleTimer->start();
 }
 
+bool Updater::canInstallAutomatically() const
+{
+    return m_stage == Stage::Waiting && installsAutomatically() && !m_isCapturing && !hasOpenWindow();
+}
+
 void Updater::setCapturing(bool capturing)
 {
     m_isCapturing = capturing;
-    if (m_stage == Stage::Waiting)
+    if (m_stage != Stage::Waiting)
+        return;
+    // 录屏可能很久，这期间可能又发布了更新的。
+    if (m_isRequested && !capturing)
+        update();
+    else
         installWhenSuitable();
 }
 

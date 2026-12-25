@@ -63,7 +63,7 @@ public:
     bool canCheck() const { return m_stage < Stage::Checking || canUpdate(); }
     // 有新版本，并且还没有调用过 update()。正在自动下载时要等它准备好。
     bool canUpdate() const { return m_stage == Stage::Available || (m_stage == Stage::Waiting && !m_isRequested); }
-    // 马上下载并安装新版本，canUpdate() 时才能调用。完成后发出 restartRequested()。
+    // 再查一次，马上下载并安装最新的版本，canUpdate() 时才能调用。完成后发出 restartRequested()。
     void update();
     // 正在截图或录屏时不替换程序，也不重新启动，等它结束。
     void setCapturing(bool capturing);
@@ -88,9 +88,10 @@ private:
     void enter(Stage stage, const QString &problem = {});
     void fail(const QString &problem);
     void checkIfDue();
-    // 查询最新的版本，失败时调用 onProblem，参数是原因。
-    void requestLatest(std::function<void(const QString &)> onProblem);
-    // m_release 是新版本，用户选了自动下载时开始下载。
+    // 查询最新的版本，和准备好的不一样时换成它。准备好的就是最新的时调用 onReady，失败时调用 onProblem，
+    // 参数是给用户看的说明。
+    void requestLatest(std::function<void()> onReady, std::function<void(const QString &)> onProblem);
+    // m_release 是新版本，用户要求更新或者选了自动下载时开始下载。
     void offer();
     void download();
     void setProgress(int percent);
@@ -98,6 +99,8 @@ private:
     void prepare(const platform::HttpResponse &response);
     // 准备好了，现在合适就安装，否则过几分钟再看。
     void installWhenSuitable();
+    // 准备好了，用户没有在用 Stasis，可以自动安装。
+    bool canInstallAutomatically() const;
     void install();
 
     Stage m_stage = Stage::Unknown;
