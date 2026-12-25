@@ -8,6 +8,7 @@
 #include <QScrollBar>
 #include <QSignalSpy>
 #include <QStackedWidget>
+#include <QTextBlock>
 
 namespace {
 
@@ -89,6 +90,7 @@ private slots:
     void failedUpdateIsExplained();
     void updateWaitsForCapture();
     void longReleaseNotesCanBeScrolled();
+    void releaseNotesListsStayNearText();
 
 private:
     // 打开设置窗口里的“更新”。
@@ -765,6 +767,21 @@ void UpdateTest::longReleaseNotesCanBeScrolled()
     QVERIFY(notes->verticalScrollBar()->maximum() > 0);
     QCOMPARE(notes->horizontalScrollBar()->maximum(), 0);
     QVERIFY(m_settings->rect().contains(QRect(notes->mapTo(m_settings.get(), QPoint()), notes->size())));
+}
+
+// 更新说明里的列表只比正文稍微靠右，下一级再靠右同样多。
+void UpdateTest::releaseNotesListsStayNearText()
+{
+    openUpdates();
+    FakeHttpRequest::answer(latestRelease("v0.2.0", "正文\n\n- 一级\n  - 二级\n"));
+    const auto *notes = updateControl<QTextEdit>();
+    QList<int> lefts;
+    for (QTextBlock block = notes->document()->begin(); block.isValid(); block = block.next())
+        lefts.append(notes->cursorRect(QTextCursor(block)).left());
+    QCOMPARE(lefts.size(), 3);
+    const int indent = lefts[1] - lefts[0];
+    QVERIFY2(indent >= 15 && indent <= 20, qPrintable(QString::number(indent)));
+    QCOMPARE(lefts[2] - lefts[1], indent);
 }
 
 static const bool registered = registerTest<UpdateTest>();

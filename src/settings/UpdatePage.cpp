@@ -21,6 +21,8 @@ namespace {
 
 // 更新说明和底板边缘的距离，和其他底板里的文字对齐。
 constexpr qreal kNotesMargin = 12;
+// 更新说明里的每级列表比上一级靠右这么多。
+constexpr qreal kNotesIndent = 18;
 
 } // namespace
 
@@ -74,6 +76,7 @@ UpdatePage::UpdatePage(Updater *updater)
     m_notes->setFrameShape(QFrame::NoFrame);
     m_notes->viewport()->setAutoFillBackground(false);
     m_notes->document()->setDocumentMargin(kNotesMargin);
+    m_notes->document()->setIndentWidth(kNotesIndent);
     m_notes->setOpenExternalLinks(true);
     notesCard->layout()->addWidget(m_notes);
     notesLayout->addWidget(notesCard);
