@@ -1,5 +1,6 @@
 #include "recording/FrameWriter.h"
 
+#include "platform/ScreenRecording.h"
 #include "platform/YuvFrame.h"
 
 #include <QFile>
@@ -22,7 +23,6 @@ namespace {
 constexpr uint32_t kQuality = 42;
 // 数字越小压缩得越好，编码越慢。从 9 开始，编码器不用针对文字和重复图案的压缩方法，滚动的文字会大好几倍。
 constexpr int8_t kSpeed = 8;
-constexpr int kKeyFrameSeconds = 10;
 constexpr qint64 kNanoseconds = 1'000'000;
 // 声音比画面到得晚，等这么久再按时间先后写进文件，单位是毫秒。
 constexpr qint64 kReorderTime = 1000;
@@ -80,7 +80,7 @@ public:
         config.encoder_bit_depth = 8;
         config.enc_mode = kSpeed;
         config.qp = kQuality;
-        config.intra_period_length = kKeyFrameSeconds * framesPerSecond - 1;
+        config.intra_period_length = platform::kKeyFrameSeconds * framesPerSecond - 1;
         // 只参考前面的画面，边录边编码；屏幕上有很多文字和重复的图案。
         config.pred_structure = LOW_DELAY;
         config.rtc = true;

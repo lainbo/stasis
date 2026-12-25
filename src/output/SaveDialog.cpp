@@ -1,8 +1,8 @@
 #include "output/SaveDialog.h"
 
+#include "platform/Translation.h"
 #include "ui/Alerts.h"
 
-#include <QCoreApplication>
 #include <QDir>
 #include <QFileDialog>
 #include <QFileInfo>
@@ -15,10 +15,7 @@ namespace {
 
 constexpr auto kLastSaveDirKey = "output/lastSaveDirectory";
 
-QString tr(const char *text)
-{
-    return QCoreApplication::translate("stasis::output", text);
-}
+using platform::tr;
 
 } // namespace
 

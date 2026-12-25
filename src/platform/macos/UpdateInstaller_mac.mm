@@ -1,7 +1,8 @@
 #include "platform/UpdateInstaller.h"
 
+#include "platform/Translation.h"
+
 #include <QByteArray>
-#include <QCoreApplication>
 #include <QOperatingSystemVersion>
 #include <QVersionNumber>
 
@@ -15,11 +16,6 @@
 namespace stasis::platform {
 
 namespace {
-
-QString tr(const char *text)
-{
-    return QCoreApplication::translate("stasis::platform", text);
-}
 
 bool runHdiutil(NSArray<NSString *> *arguments)
 {

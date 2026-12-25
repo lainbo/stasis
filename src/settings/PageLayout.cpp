@@ -1,9 +1,9 @@
 #include "settings/PageLayout.h"
 
+#include "platform/Translation.h"
 #include "ui/Colors.h"
 
 #include <QCheckBox>
-#include <QCoreApplication>
 #include <QDir>
 #include <QFileDialog>
 #include <QGraphicsOpacityEffect>
@@ -21,10 +21,7 @@ constexpr qreal kCardRadius = 10;
 constexpr int kProblemHeight = 28;
 constexpr int kDirectoryWidth = 230;
 
-QString tr(const char *text)
-{
-    return QCoreApplication::translate("stasis::settings", text);
-}
+using platform::tr;
 
 } // namespace
 

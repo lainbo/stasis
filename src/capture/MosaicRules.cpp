@@ -1,6 +1,7 @@
 #include "capture/MosaicRules.h"
 
-#include <QCoreApplication>
+#include "platform/Translation.h"
+
 #include <QRegularExpression>
 #include <QSettings>
 
@@ -12,10 +13,7 @@ namespace {
 
 constexpr auto kRulesKey = "smartMosaic/rules";
 
-QString tr(const char *text)
-{
-    return QCoreApplication::translate("stasis::MosaicRules", text);
-}
+using platform::tr;
 
 QRegularExpression patternOf(const QString &rule)
 {

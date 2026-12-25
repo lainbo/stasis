@@ -1,10 +1,10 @@
 #include "platform/ScreenRecording.h"
 
 #include "platform/SoundMixer.h"
+#include "platform/Translation.h"
 #include "platform/macos/ScreenContent.h"
 
 #include <QByteArray>
-#include <QCoreApplication>
 #include <QDesktopServices>
 #include <QGuiApplication>
 #include <QImage>
@@ -21,23 +21,18 @@
 
 namespace {
 
+using stasis::platform::kKeyFrameSeconds;
+using stasis::platform::kOpusBitRate;
+using stasis::platform::tr;
+
 // 画质从 0 到 1，再高时文件大很多，看不出更清楚。
 constexpr double kVideoQuality = 0.6;
-// 画面不变时关键帧占大部分体积，间隔越长文件越小，拖动进度条时也仍然够快。
-constexpr int kKeyFrameSeconds = 10;
 constexpr int kSampleRate = stasis::platform::SoundMixer::kSampleRate;
 constexpr int kAacBitRate = 128000;
-// Opus 用一半的码率就有差不多的音质。
-constexpr int kOpusBitRate = 64000;
 // 一个 Opus 数据包有 20 毫秒。
 constexpr AVAudioFrameCount kOpusPacketFrames = 960;
 // 声音送来得比画面晚，等这么久再混合，单位是秒。
 constexpr double kSoundDelay = 0.5;
-
-QString tr(const char *text)
-{
-    return QCoreApplication::translate("stasis::platform", text);
-}
 
 CMTime now()
 {

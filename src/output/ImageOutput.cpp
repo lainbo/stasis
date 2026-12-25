@@ -2,6 +2,7 @@
 
 #include "output/SaveDialog.h"
 #include "platform/ImageWriting.h"
+#include "platform/Translation.h"
 #include "platform/Windowing.h"
 
 #include <QClipboard>
@@ -36,10 +37,7 @@ constexpr int kAvifMaxSide = 8704;
 constexpr int kAvifMaxSide = kUnlimited;
 #endif
 
-QString tr(const char *text)
-{
-    return QCoreApplication::translate("stasis::output", text);
-}
+using platform::tr;
 
 // 后台没能写入的图片。
 struct Unsaved {

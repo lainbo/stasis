@@ -1,9 +1,9 @@
 #include "output/RecordingOutput.h"
 
 #include "output/SaveDialog.h"
+#include "platform/Translation.h"
 
 #include <QClipboard>
-#include <QCoreApplication>
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
@@ -20,10 +20,7 @@ namespace {
 
 constexpr auto kDirectoryKey = "recording/directory";
 
-QString tr(const char *text)
-{
-    return QCoreApplication::translate("stasis::output", text);
-}
+using platform::tr;
 
 } // namespace
 

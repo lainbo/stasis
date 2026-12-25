@@ -12,6 +12,11 @@ class QImage;
 
 namespace stasis::platform {
 
+// 画面不变时关键帧占大部分体积，间隔越长文件越小，拖动进度条时也仍然够快。
+inline constexpr int kKeyFrameSeconds = 10;
+// 每秒多少位。Opus 用 AAC 一半的码率就有差不多的音质。
+inline constexpr int kOpusBitRate = 64000;
+
 struct RecordingOptions {
     // 要录的范围，全局坐标系里的逻辑像素，不能跨显示器。
     QRectF area;

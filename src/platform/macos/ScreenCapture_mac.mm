@@ -1,10 +1,10 @@
 #include "platform/ScreenCapture.h"
 
+#include "platform/Translation.h"
 #include "platform/macos/BackgroundCursor.h"
 #include "platform/macos/ScreenContent.h"
 
 #include <QColorSpace>
-#include <QCoreApplication>
 #include <QCursor>
 #include <QDesktopServices>
 #include <QGuiApplication>
@@ -53,9 +53,6 @@ namespace stasis::platform {
 
 namespace {
 
-// 指针的图案都在鼠标周围这么远以内，单位是逻辑像素。箭头的图案高 40，系统设置里最多放大到 4 倍。
-constexpr int kPointerReach = 256;
-
 struct CaptureJob {
     QRect geometry;
     CGDirectDisplayID displayId = 0;
@@ -70,11 +67,6 @@ struct CaptureJob {
 
 using Jobs = std::shared_ptr<std::vector<CaptureJob>>;
 using Done = std::function<void(ScreenCaptureResult)>;
-
-QString tr(const char *text)
-{
-    return QCoreApplication::translate("stasis::platform", text);
-}
 
 QString captureProblem(NSError *error)
 {

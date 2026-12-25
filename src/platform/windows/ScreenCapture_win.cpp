@@ -1,5 +1,6 @@
 #include "platform/ScreenCapture.h"
 
+#include "platform/Translation.h"
 #include "platform/windows/Displays.h"
 #include "platform/windows/ScreenContent.h"
 #include "platform/windows/WinRtError.h"
@@ -26,19 +27,12 @@ namespace {
 
 // 系统一开始截取就会给出第一帧，超过这么久说明截不到。
 constexpr std::chrono::seconds kFrameTimeout(2);
-// 指针的图案都在鼠标周围这么远以内，单位是逻辑像素。系统设置里放到最大时，指针高 256。
-constexpr int kPointerReach = 256;
 
 struct Target {
     QRect geometry;
     qreal scale;
     HMONITOR monitor;
 };
-
-QString tr(const char *text)
-{
-    return QCoreApplication::translate("stasis::platform", text);
-}
 
 // 有新画面时叫醒等待的线程。停止截取时可能还在通知，所以两边各拿一份。
 using Signal = std::shared_ptr<std::counting_semaphore<>>;

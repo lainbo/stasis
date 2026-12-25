@@ -6,9 +6,8 @@
 #include "annotation/PenAnnotation.h"
 #include "annotation/ShapeAnnotation.h"
 #include "annotation/TextAnnotation.h"
+#include "platform/Translation.h"
 #include "ui/Colors.h"
-
-#include <QCoreApplication>
 
 #include <algorithm>
 #include <utility>
@@ -23,10 +22,7 @@ constexpr int kDefaultHighlighterWidth = 16;
 constexpr int kDefaultFontSize = 20;
 constexpr int kDefaultNumberSize = 18;
 
-QString tr(const char *text)
-{
-    return QCoreApplication::translate("stasis::Tools", text);
-}
+using platform::tr;
 
 } // namespace
 

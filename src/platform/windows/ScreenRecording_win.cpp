@@ -1,5 +1,6 @@
 #include "platform/ScreenRecording.h"
 
+#include "platform/Translation.h"
 #include "platform/windows/Displays.h"
 #include "platform/windows/Mp4Writer.h"
 #include "platform/windows/ScreenContent.h"
@@ -36,16 +37,10 @@ constexpr qint64 kSecond = 10'000'000;
 constexpr qint64 kMillisecond = kSecond / 1000;
 // 声音送来得比画面晚，等这么久再混合。
 constexpr qint64 kSoundDelay = kSecond / 2;
-constexpr int kOpusBitRate = 64000;
 // 一个 Opus 数据包有 20 毫秒。
 constexpr int kOpusPacketFrames = SoundMixer::kSampleRate / 50;
 // 官方文档建议的缓冲大小，比实际的数据包大很多。
 constexpr int kMaxOpusPacketSize = 4000;
-
-QString tr(const char *text)
-{
-    return QCoreApplication::translate("stasis::platform", text);
-}
 
 // 从截到的画面里取出录制的范围，缩放成录制的大小。
 class FrameReader {

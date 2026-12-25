@@ -3,6 +3,7 @@
 #include "capture/CaptureToolbar.h"
 #include "capture/MouseKeys.h"
 #include "capture/Tools.h"
+#include "platform/Translation.h"
 #include "ui/Icon.h"
 
 #include <QAction>
@@ -30,10 +31,7 @@ QString settingsKeyOf(const Command &command)
     return QStringLiteral("%1/%2").arg(QLatin1StringView(kGroup), command.settingsKey);
 }
 
-QString tr(const char *text)
-{
-    return QCoreApplication::translate("stasis::Shortcuts", text);
-}
+using platform::tr;
 
 } // namespace
 

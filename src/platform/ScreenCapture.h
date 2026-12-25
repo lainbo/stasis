@@ -15,6 +15,10 @@ class QScreen;
 
 namespace stasis::platform {
 
+// 指针的图案都在鼠标周围这么远以内，单位是逻辑像素。macOS 的箭头高 40，系统设置里最多放大到 4 倍，
+// Windows 上放到最大时高 256。
+inline constexpr int kPointerReach = 256;
+
 // 画面里的一小块，格式和整个画面相同。
 struct ImagePatch {
     QImage image;

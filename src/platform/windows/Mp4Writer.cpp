@@ -1,5 +1,6 @@
 #include "platform/windows/Mp4Writer.h"
 
+#include "platform/ScreenRecording.h"
 #include "platform/SoundMixer.h"
 
 #include <codecapi.h>
@@ -16,8 +17,6 @@ namespace {
 
 // 画质从 0 到 100，再高时文件大很多，看不出更清楚。
 constexpr UINT32 kVideoQuality = 60;
-// 画面不变时关键帧占大部分体积，间隔越长文件越小，拖动进度条时也仍然够快。
-constexpr UINT32 kKeyFrameSeconds = 10;
 // 显卡的编码器处理不了太小的画面，要到写完时才报错，各家的限制也不一样。这么小时用处理器编码也很快。
 constexpr int kMinHardwareSide = 256;
 constexpr UINT32 kAacBytesPerSecond = 16000;
@@ -126,7 +125,7 @@ void Mp4Writer::addVideo(int framesPerSecond)
     const auto encoder = createAttributes({
         {CODECAPI_AVEncCommonRateControlMode, eAVEncCommonRateControlMode_Quality},
         {CODECAPI_AVEncCommonQuality, kVideoQuality},
-        {CODECAPI_AVEncMPVGOPSize, kKeyFrameSeconds * UINT32(framesPerSecond)},
+        {CODECAPI_AVEncMPVGOPSize, UINT32(kKeyFrameSeconds * framesPerSecond)},
         // 每一帧只参考前面的，否则声音和画面会差一帧。
         {CODECAPI_AVEncMPVDefaultBPictureCount, 0},
     });
