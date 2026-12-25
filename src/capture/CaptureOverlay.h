@@ -187,7 +187,13 @@ private:
     QRect sizeLabelRect(const QRect &framed, const QString &text) const;
     // 导出的图片有多少像素。只在有选区时调用。
     QString sizeLabelText() const;
-    QRect decorationBounds() const;
+    // 窗口里亮着的一块，和画在它四周的边框、把手、尺寸标签占用的范围。
+    struct Highlight {
+        QRect frame;
+        QRegion decoration;
+    };
+    // 亮着的一块从 shown 换成 next，重绘变了的地方。
+    void changeHighlight(Highlight &shown, const Highlight &next);
     // 预览框移动或者换了范围。
     void onPreviewChanged();
     // 指针在桌面上占的范围。
@@ -196,7 +202,7 @@ private:
     void paintPreview(QPainter &painter, const QRect &dirty);
     void paintSizeLabel(QPainter &painter, const QRect &framed, const QString &text) const;
     void onSelectionUpdated();
-    // 选区变了，重绘它在这个窗口里的部分，重新摆放工具栏。
+    // 选区变了，更新它在这个窗口里显示的部分，重新摆放工具栏。
     void showSelection();
 
     // 这块屏幕在桌面上的位置，见 platform::placeOnDesktop()。
@@ -218,12 +224,13 @@ private:
     ScrollPreview *m_preview = nullptr;
     // 选区里的二维码，长截图时是整张长图里的。
     QrCodes *m_codes = nullptr;
-    QRect m_decorationBounds;
+    // 选区在这个窗口里的部分，没有时为空。
+    Highlight m_shownSelection;
+    // 画 m_shownSelection 时，马赛克的纹理用的缩放比例。
+    qreal m_textureScale = 0;
     // 智能窗口识别的预览框，没有时为空。
-    QRect m_previewFrame;
+    Highlight m_shownPreview;
     QString m_previewLabel;
-    // 预览框的边框和尺寸标签占用的范围。
-    QRegion m_previewDecoration;
     // 在这个窗口里按下了右键，还没有松开。
     bool m_rightPressed = false;
 };

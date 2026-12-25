@@ -13,6 +13,8 @@ private slots:
     void selectionCanBeAdjusted_data() { selectionEdges_data(); }
     void selectionCanBeAdjusted();
     void selectionStaysOnScreen();
+    void movingRepaintsOnlyChanges_data() { everyVariant_data(); }
+    void movingRepaintsOnlyChanges();
     void windowCannotBeResized();
     void toolbarStaysVisible_data();
     void toolbarStaysVisible();
@@ -72,6 +74,36 @@ void SelectionTest::selectionStaysOnScreen()
     const int middle = corner.y() + kSelection.height() / 2;
     drag(m_overlay, {corner.x(), middle}, {kScreenSize.width(), middle});
     QVERIFY(m_overlay->hasSelection());
+}
+
+// 选区很大时，每帧都重绘整个选区会跟不上屏幕的刷新。
+void SelectionTest::movingRepaintsOnlyChanges()
+{
+    QFETCH(int, tool);
+    QFETCH(int, variant);
+    const ToolSpec &spec = toolSpecs()[tool];
+    openWithSelection(gradientFrame());
+    QVERIFY(openTool(spec));
+    variantButtons()[variant]->click();
+    // 一部分在选区外面，拖动时会露出来或者被裁掉。
+    draw(spec, {300, 180}, {630, 300});
+    const auto follows = [this](const QPoint &from, const QPoint &to) {
+        QTest::mousePress(m_overlay, Qt::LeftButton, {}, from);
+        const bool clean = repaintsEverythingChangedBy([&] { QTest::mouseMove(m_overlay, (from + to) / 2); });
+        QCoreApplication::processEvents();
+        m_monitor.painted = {};
+        QTest::mouseMove(m_overlay, to);
+        const bool painted = QTest::qWaitFor([this] { return !m_monitor.painted.isEmpty(); });
+        const QRegion region = m_monitor.painted.value(m_overlay);
+        QTest::mouseRelease(m_overlay, Qt::LeftButton, {}, to);
+        return clean && painted && !region.intersects(QRect(200, 150, 300, 150));
+    };
+    // 选了工具时拖动右边，标注还选中着。
+    const QPoint edge(kSelection.x() + kSelection.width(), 350);
+    QVERIFY(follows(edge, edge + QPoint(40, 0)));
+    closeTool();
+    QVERIFY(follows({150, 350}, {180, 370}));
+    QCOMPARE(m_overlay->selection(), kSelection.adjusted(30, 20, 70, 20));
 }
 
 void SelectionTest::windowCannotBeResized()

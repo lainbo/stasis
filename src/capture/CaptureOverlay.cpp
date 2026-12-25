@@ -399,7 +399,7 @@ void CaptureOverlay::paintEvent(QPaintEvent *event)
     painter.drawImage(dirty, m_dimmed, toPixels(dirty));
     if (!shownSelection().isEmpty())
         paintSelection(painter, dirty);
-    else if (!m_previewFrame.isEmpty())
+    else if (!m_shownPreview.frame.isEmpty())
         paintPreview(painter, dirty);
 }
 
@@ -435,15 +435,15 @@ void CaptureOverlay::paintSelection(QPainter &painter, const QRect &dirty)
 
 void CaptureOverlay::paintPreview(QPainter &painter, const QRect &dirty)
 {
-    if (const QRect bright = m_previewFrame & dirty; !bright.isEmpty())
+    if (const QRect bright = m_shownPreview.frame & dirty; !bright.isEmpty())
         painter.drawImage(bright, m_image, toPixels(bright));
     // 边框画在内侧，窗口铺满屏幕时也看得到。
     QPen pen(kAccent, kPreviewBorder);
     pen.setJoinStyle(Qt::MiterJoin);
     painter.setPen(pen);
     constexpr qreal inset = kPreviewBorder / 2.0;
-    painter.drawRect(QRectF(m_previewFrame).adjusted(inset, inset, -inset, -inset));
-    paintSizeLabel(painter, m_previewFrame, m_previewLabel);
+    painter.drawRect(QRectF(m_shownPreview.frame).adjusted(inset, inset, -inset, -inset));
+    paintSizeLabel(painter, m_shownPreview.frame, m_previewLabel);
 }
 
 void CaptureOverlay::paintSizeLabel(QPainter &painter, const QRect &framed, const QString &text) const
@@ -635,20 +635,17 @@ QRect CaptureOverlay::sizeLabelRect(const QRect &framed, const QString &text) co
     return QRect(topLeft, size);
 }
 
-// 选区的边框、把手和尺寸标签占用的范围，选区变化时只重绘这一块。
-QRect CaptureOverlay::decorationBounds() const
+void CaptureOverlay::changeHighlight(Highlight &shown, const Highlight &next)
 {
-    const QRect selection = shownSelection();
-    if (selection.isEmpty())
-        return {};
-    return selection.adjusted(-kResizeHandleSize, -kResizeHandleSize, kResizeHandleSize, kResizeHandleSize)
-        | sizeLabelRect(selection, holder()->sizeLabelText());
+    // 移动时每帧都会到这里。明暗没变的地方不重绘，范围很大时也跟得上刷新。
+    update((QRegion(shown.frame) ^ next.frame) | shown.decoration | next.decoration);
+    shown = next;
 }
 
 void CaptureOverlay::onPreviewChanged()
 {
     const QRect frame = onScreen(m_picker->shown());
-    QRegion decoration;
+    Highlight next{frame, {}};
     if (!frame.isEmpty()) {
         const QRect pixels = toPixels(onScreen(m_picker->framed()));
         m_previewLabel = QStringLiteral("(%1, %2)  %3 × %4")
@@ -656,13 +653,11 @@ void CaptureOverlay::onPreviewChanged()
                              .arg(pixels.y())
                              .arg(pixels.width())
                              .arg(pixels.height());
-        decoration = QRegion(frame) - frame.adjusted(kPreviewBorder, kPreviewBorder, -kPreviewBorder, -kPreviewBorder);
-        decoration |= sizeLabelRect(frame, m_previewLabel);
+        next.decoration =
+            QRegion(frame) - frame.adjusted(kPreviewBorder, kPreviewBorder, -kPreviewBorder, -kPreviewBorder);
+        next.decoration |= sizeLabelRect(frame, m_previewLabel);
     }
-    // 移动时每帧都会到这里。明暗没变的地方不重绘，框住整块屏幕时也跟得上刷新。
-    update((QRegion(m_previewFrame) ^ frame) | m_previewDecoration | decoration);
-    m_previewFrame = frame;
-    m_previewDecoration = decoration;
+    changeHighlight(m_shownPreview, next);
 }
 
 void CaptureOverlay::onSelectionUpdated()
@@ -675,9 +670,18 @@ void CaptureOverlay::onSelectionUpdated()
 
 void CaptureOverlay::showSelection()
 {
-    const QRect bounds = decorationBounds();
-    update(m_decorationBounds | bounds);
-    m_decorationBounds = bounds;
+    const QRect selection = shownSelection();
+    Highlight next{selection, {}};
+    if (!selection.isEmpty()) {
+        constexpr int reach = kResizeHandleSize;
+        next.decoration = QRegion(selection.adjusted(-reach, -reach, reach, reach))
+            - selection.adjusted(reach, reach, -reach, -reach);
+        next.decoration |= sizeLabelRect(selection, holder()->sizeLabelText());
+        // 马赛克的纹理按选区铺到的最清晰的屏幕画，换了屏幕时整个选区都要重绘。
+        if (const qreal scale = finest()->imageScale(); std::exchange(m_textureScale, scale) != scale)
+            update(selection);
+    }
+    changeHighlight(m_shownSelection, next);
     updatePanels();
 }
 
