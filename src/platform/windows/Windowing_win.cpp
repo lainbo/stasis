@@ -137,6 +137,7 @@ void restorePreviousApp()
 void showInFront(QWidget *window)
 {
     previousWindow = nullptr;
+    SetPropW(nativeWindow(window), kNormalProperty, HANDLE(1));
     window->setWindowState(window->windowState() & ~Qt::WindowMinimized);
     window->show();
     window->raise();

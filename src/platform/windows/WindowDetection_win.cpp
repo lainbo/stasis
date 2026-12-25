@@ -197,7 +197,7 @@ QList<ScreenWindow> visibleWindows()
             DWORD processId = 0;
             GetWindowThreadProcessId(window, &processId);
             if (processId == GetCurrentProcessId()) {
-                if (!GetPropW(window, kPinnedProperty))
+                if (!GetPropW(window, kPinnedProperty) && !GetPropW(window, kNormalProperty))
                     return TRUE;
                 processId = 0;
             }

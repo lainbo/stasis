@@ -517,7 +517,7 @@ std::unique_ptr<ScreenRecording> startScreenRecording(const RecordingOptions &op
                                  completionHandler:^(SCShareableContent *content, NSError *error) {
                                      dispatch_async(dispatch_get_main_queue(), ^{
                                          SCContentFilter *filter =
-                                             content ? displayFilter(content, displayId, pinnedWindows(content)) : nil;
+                                             content ? displayFilter(content, displayId, true) : nil;
                                          if (filter)
                                              [weakRecorder startWithFilter:filter source:source];
                                          else

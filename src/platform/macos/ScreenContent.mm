@@ -19,18 +19,7 @@ CGDirectDisplayID displayIdOf(NSScreen *screen)
     return [screen.deviceDescription[@"NSScreenNumber"] unsignedIntValue];
 }
 
-NSArray<SCWindow *> *pinnedWindows(SCShareableContent *content)
-{
-    NSMutableArray<SCWindow *> *pinned = [NSMutableArray array];
-    for (SCWindow *window in content.windows) {
-        if (window.owningApplication.processID == getpid() && window.windowLayer == kPinnedLevel)
-            [pinned addObject:window];
-    }
-    return pinned;
-}
-
-SCContentFilter *displayFilter(SCShareableContent *content, CGDirectDisplayID displayId,
-                               NSArray<SCWindow *> *ownWindows)
+SCContentFilter *displayFilter(SCShareableContent *content, CGDirectDisplayID displayId, bool showsPinned)
 {
     const pid_t pid = getpid();
     NSMutableArray<SCRunningApplication *> *ownApp = [NSMutableArray array];
@@ -38,11 +27,18 @@ SCContentFilter *displayFilter(SCShareableContent *content, CGDirectDisplayID di
         if (app.processID == pid)
             [ownApp addObject:app];
     }
+    NSMutableArray<SCWindow *> *shown = [NSMutableArray array];
+    for (SCWindow *window in content.windows) {
+        const NSInteger level = window.windowLayer;
+        if (window.owningApplication.processID == pid
+            && (level == NSNormalWindowLevel || (showsPinned && level == kPinnedLevel)))
+            [shown addObject:window];
+    }
     for (SCDisplay *display in content.displays) {
         if (display.displayID == displayId)
             return [[SCContentFilter alloc] initWithDisplay:display
                                       excludingApplications:ownApp
-                                           exceptingWindows:ownWindows];
+                                           exceptingWindows:shown];
     }
     return nil;
 }

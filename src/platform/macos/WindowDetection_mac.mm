@@ -163,7 +163,7 @@ QList<ScreenWindow> visibleWindows()
         CGRect bounds = CGRectZero;
         CGRectMakeWithDictionaryRepresentation((__bridge CFDictionaryRef)info[(__bridge id)kCGWindowBounds], &bounds);
         if (pid == getpid()) {
-            if (layer == kPinnedLevel)
+            if (layer == kPinnedLevel || layer == kCGNormalWindowLevel)
                 windows.append({QRectF::fromCGRect(bounds).toAlignedRect()});
             continue;
         }

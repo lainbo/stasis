@@ -55,7 +55,7 @@ bool hasScreenCaptureAccess();
 // 向系统申请截屏权限，并打开系统设置里对应的权限页面。
 void requestScreenCaptureAccess();
 
-// 截取给定的每块显示器，本程序的窗口里只截取贴图。截图在后台完成，done 在主线程调用。
+// 截取给定的每块显示器，本程序的窗口里只截取贴图和设置这类普通窗口。截图在后台完成，done 在主线程调用。
 void captureScreens(const QList<QScreen *> &screens, std::function<void(ScreenCaptureResult)> done);
 
 // 正在进行的连续截取，销毁时停止，之后不再调用回调。
@@ -64,7 +64,7 @@ public:
     virtual ~ScreenStream() = default;
 };
 
-// 连续截取屏幕上的一块范围，排除本程序自己的窗口。贴图不跟着页面滚动，所以也排除。
+// 连续截取屏幕上的一块范围，本程序的窗口里只截取设置这类普通窗口。贴图不跟着页面滚动，所以也排除。
 // area 是全局坐标系里的逻辑像素，不能跨显示器。
 // 开始时和每次画面有变化时调用 onFrame，图片和 ScreenFrame::image 一样是带缩放比例和色彩空间的物理像素。
 // 截取失败或者被系统停止时调用 onError，参数是原因。两个回调都在主线程调用。

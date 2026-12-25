@@ -16,7 +16,7 @@
 
 namespace stasis::platform {
 
-// 截图、长截图和录屏共用：截取一块显示器，排除本程序自己的窗口。
+// 截图、长截图和录屏共用：截取一块显示器，排除本程序的工具栏等界面。
 
 // 截到的一帧画面，在显存里。留着它时，系统少一块内存放新的画面。
 using CapturedFrame = winrt::Windows::Graphics::Capture::Direct3D11CaptureFrame;
@@ -54,12 +54,12 @@ winrt::com_ptr<ID3D11Texture2D> textureOf(const CapturedFrame &frame);
 // 从显存里读出 texture 的 area 这一块，单位是物理像素。
 QImage readPixels(const winrt::com_ptr<ID3D11Texture2D> &texture, const QRect &area);
 
-// 让截到的画面里没有本程序的窗口，返回处理过的窗口。贴图可以留着。
+// 让截到的画面里没有本程序的窗口，返回处理过的窗口。设置这类普通窗口留着，贴图可以留着。
 // 这期间别的截屏、录屏和远程控制程序也看不到这些窗口。
 std::vector<HWND> hideOwnWindows(bool includesPinned);
 void showInCapture(const std::vector<HWND> &windows);
 
-// 连续截取时让画面里没有本程序的窗口，包括之后才显示的。
+// 连续截取时和 hideOwnWindows() 一样处理本程序的窗口，包括之后才显示的。
 class OwnWindowHider : public QObject {
 public:
     explicit OwnWindowHider(bool includesPinned);

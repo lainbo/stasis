@@ -32,7 +32,7 @@ constexpr UINT kRowsPerCopy = 256;
 // 不让截图里出现这个窗口。
 bool hideFromCapture(HWND window, bool includesPinned)
 {
-    return (includesPinned || !GetPropW(window, kPinnedProperty))
+    return !GetPropW(window, kNormalProperty) && (includesPinned || !GetPropW(window, kPinnedProperty))
         && SetWindowDisplayAffinity(window, WDA_EXCLUDEFROMCAPTURE);
 }
 

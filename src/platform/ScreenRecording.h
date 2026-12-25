@@ -51,7 +51,7 @@ public:
     virtual void finish(std::function<void(const QString &error)> done) = 0;
 };
 
-// 录下屏幕上的一块范围，排除本程序自己的窗口，贴图除外。
+// 录下屏幕上的一块范围，本程序的窗口里只录贴图和设置这类普通窗口。
 std::unique_ptr<ScreenRecording> startScreenRecording(const RecordingOptions &options, RecordingHandlers handlers);
 
 bool hasMicrophoneAccess();

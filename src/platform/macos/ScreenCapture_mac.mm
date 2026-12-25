@@ -147,10 +147,9 @@ void finish(const Jobs &jobs, const QList<ScreenWindow> &windows, const Done &do
 void captureDisplays(SCShareableContent *content, Jobs jobs, Done done)
 {
     const QList<ScreenWindow> windows = visibleWindows();
-    NSArray<SCWindow *> *pinned = pinnedWindows(content);
     dispatch_group_t group = dispatch_group_create();
     for (CaptureJob &job : *jobs) {
-        SCContentFilter *filter = displayFilter(content, job.displayId, pinned);
+        SCContentFilter *filter = displayFilter(content, job.displayId, true);
         if (!filter) {
             job.error = tr("有一块屏幕找不到了，可能刚断开连接。请再截一次。");
             continue;
@@ -343,7 +342,7 @@ std::unique_ptr<ScreenStream> startScreenStream(const QRect &area, std::function
                                      dispatch_async(dispatch_get_main_queue(), ^{
                                          if (receiver.stopped)
                                              return;
-                                         if (SCContentFilter *filter = displayFilter(content, displayId, @[]))
+                                         if (SCContentFilter *filter = displayFilter(content, displayId, false))
                                              startStream(receiver, filter, source);
                                          else
                                              receiver.errorHandler(tr("这块屏幕找不到了").toNSString());
