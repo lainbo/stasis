@@ -13,6 +13,7 @@
 
 #include <memory>
 #include <optional>
+#include <random>
 #include <utility>
 
 namespace stasis::annotation {
@@ -77,7 +78,7 @@ private:
     // changed 里的画面变了，受影响的方格重新取色。
     void clearBlocks(const QRegion &changed);
     // 画布上的 block 是方格露出来的部分。没有文字的地方用 sample 里 count 个像素的平均色，有文字的地方用随机的颜色。
-    QRgb blockColor(const QRect &block, const QRect &sample, int count) const;
+    QRgb blockColor(const QRect &block, const QRect &sample, int count, std::minstd_rand &random) const;
 
     QList<Picture> m_pictures;
     int m_version = 0;
@@ -88,7 +89,7 @@ private:
     // m_lines 占的全部范围。
     QRegion m_text;
     // 种子每次截图都不同。固定种子时，别人可以用同样的程序对候选文字打码，再逐一比对。
-    mutable QRandomGenerator m_random = QRandomGenerator::securelySeeded();
+    size_t m_seed = size_t(QRandomGenerator::securelySeeded().generate64());
     mutable QHash<int, BlockGrid> m_blocks;
     // 按颜色和缩放比例保存。
     mutable QCache<std::pair<QRgb, qreal>, QBrush> m_noise{8};

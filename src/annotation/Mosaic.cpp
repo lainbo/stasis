@@ -26,7 +26,7 @@ int sampleCount(int size)
 }
 
 // 盖住文字的方块里，笔画的颜色最多占这么多。看起来和直接取色时的深浅接近。
-constexpr double kMostInk = 0.45;
+constexpr float kMostInk = 0.45F;
 
 // region 的面积。
 int sizeOf(const QRegion &region)
@@ -36,12 +36,12 @@ int sizeOf(const QRegion &region)
 }
 
 // 在 region 里随机取 count 个像素求平均。单位是像素，截图是 32 位不透明像素。
-QVector3D sampledColor(const QImage &source, const QRegion &region, int count, QRandomGenerator &random)
+QVector3D sampledColor(const QImage &source, const QRegion &region, int count, std::minstd_rand &random)
 {
-    const int total = sizeOf(region);
+    std::uniform_int_distribution<int> anyIndex(0, sizeOf(region) - 1);
     QVector3D sum;
     for (int i = 0; i < count; ++i) {
-        int index = random.bounded(total);
+        int index = anyIndex(random);
         const QRect *rect = region.begin();
         for (; index >= rect->width() * rect->height(); ++rect)
             index -= rect->width() * rect->height();
@@ -260,8 +260,9 @@ void MosaicTextures::setText(const QRect &area, const QList<QRect> &lines)
     clearBlocks(added);
 }
 
-QRgb MosaicTextures::blockColor(const QRect &block, const QRect &sample, int count) const
+QRgb MosaicTextures::blockColor(const QRect &block, const QRect &sample, int count, std::minstd_rand &random) const
 {
+    std::uniform_real_distribution<float> anyRatio(0, kMostInk);
     for (const Picture &picture : m_pictures) {
         // 每块屏幕的色彩空间不同，只从一块取色。
         QRegion rest = block & areaOf(picture);
@@ -275,15 +276,14 @@ QRgb MosaicTextures::blockColor(const QRect &block, const QRect &sample, int cou
                 continue;
             const QPointF middle = QRectF(part.boundingRect()).center() - QRectF(line.area).center();
             const QVector3D background = line.background.at(middle);
-            const float ratio = float(kMostInk * m_random.generateDouble());
-            color += (background + (line.ink - background) * ratio) * sizeOf(part) / whole;
+            color += (background + (line.ink - background) * anyRatio(random)) * sizeOf(part) / whole;
             rest -= part;
         }
         if (!rest.isEmpty()) {
             QRegion pixels;
             for (const QRect &rect : QRegion(sample & areaOf(picture)) - m_text)
                 pixels += pixelsOf(picture, rect);
-            color += sampledColor(picture.image, pixels, count, m_random) * sizeOf(rest) / whole;
+            color += sampledColor(picture.image, pixels, count, random) * sizeOf(rest) / whole;
         }
         return toRgb(color);
     }
@@ -318,7 +318,9 @@ QBrush MosaicTextures::pixelBlocks(int size) const
                 const int top =
                     std::clamp(y * size - size / 2, m_selection.top(), m_selection.bottom() + 1 - sample.height());
                 const QRect block = QRect(x * size, y * size, size, size) & m_selection;
-                tiles.setPixel(tile, blockColor(block, QRect(QPoint(left, top), sample), sampleCount(size)));
+                // 每个方格的随机数由它的位置决定，旁边新认出文字要重新取色时，已经盖住的方格颜色不变。
+                std::minstd_rand random(uint(qHashMulti(m_seed, size, x, y)));
+                tiles.setPixel(tile, blockColor(block, QRect(QPoint(left, top), sample), sampleCount(size), random));
             }
         }
         grid = {tiles, extent, visible};

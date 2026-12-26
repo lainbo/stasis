@@ -55,6 +55,7 @@ private slots:
     void screenUpdatesAfterReading();
     void otherContentKeepsItsColors();
     void colorsStayAfterwards();
+    void linesCoveredOneByOne();
     void movedMosaicReadsAgain();
     void failedReadingKeepsMosaic();
     void readsDuringSmartMosaic();
@@ -252,6 +253,22 @@ void CoveredTextTest::colorsStayAfterwards()
     QCOMPARE(difference(exported(), covered.copy(QRect(QPoint(), exported().size()))), "");
     drag(m_overlay, corner - QPoint(200, 100), corner);
     QCOMPARE(difference(exported(), covered), "");
+}
+
+// 一行一行地盖住。盖下一行时，上一行的颜色不变。
+void CoveredTextTest::linesCoveredOneByOne()
+{
+    openWithSelection(denseFrame());
+    openPixels();
+    const QRect line(120, 124, 470, 60);
+    const QRect text(kDense, QSize(kHalf.width() * 2, kHalf.height()));
+    drag(m_overlay, line.topLeft(), line.bottomRight());
+    const QImage first = exported();
+    const QRect next = line.translated(0, kPitch);
+    // 左上角挨着上一个矩形的手柄，从右下角开始拖。
+    drag(m_overlay, next.bottomRight(), next.topLeft());
+    QVERIFY(partOf(exported(), text.translated(0, kPitch)) != partOf(first, text.translated(0, kPitch)));
+    QCOMPARE(difference(partOf(exported(), text), partOf(first, text)), "");
 }
 
 // 先画在空白的地方，再拖到文字上。
