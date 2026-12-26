@@ -83,7 +83,9 @@ void PinAnnotationTest::pinCanBeAnnotated()
         const QRect covered(QPoint(100, 120) * kScale, QSize(220, 60) * kScale);
         for (const QPoint &pixel : changedPixels(blank, annotated))
             QVERIFY(covered.contains(pixel));
-        QVERIFY(changedPixels(blank, annotated).size() > covered.width() * covered.height() * 9 / 10);
+        // 条形码的条纹之间接上了背景，和原来几乎一样，只数条纹。
+        const int least = variant == kBarcode ? 4 : 9;
+        QVERIFY(changedPixels(blank, annotated).size() > covered.width() * covered.height() * least / 10);
     } else {
         QVERIFY(looksSame(annotated, expected));
     }
@@ -297,7 +299,7 @@ void PinAnnotationTest::brushedMosaicFollowsTransforms()
     PinnedImage *pin = pinSelection(gradientFrame());
     annotatePin(pin);
     QVERIFY(openTool(toolSpec(Tool::Mosaic)));
-    variantButtons().last()->click();
+    variantButtons()[1]->click();
     draw(toolSpec(Tool::Mosaic), {200, 200}, {420, 260});
     clickButton(toolbar(), "完成标注");
     const QImage image = copiedPin(pin);

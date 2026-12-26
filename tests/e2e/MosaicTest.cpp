@@ -138,6 +138,8 @@ void MosaicTest::mosaicBrush()
     QTest::mouseClick(m_overlay, Qt::LeftButton, {}, {280, 200});
     QTest::keyClick(m_overlay, Qt::Key_Delete);
     QCOMPARE(exported(), painted);
+    // 其他工具换样式，马赛克仍然用画笔。
+    variantButtons()[1]->click();
     QVERIFY(openTool(toolSpec(Tool::Mosaic)));
     QVERIFY(brush->isChecked());
     auto *rectangle = propertyBar()->findChild<QToolButton *>("rectangle");

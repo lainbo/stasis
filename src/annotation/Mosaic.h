@@ -11,6 +11,7 @@
 #include <QRegion>
 
 #include <memory>
+#include <optional>
 #include <utility>
 
 namespace stasis::annotation {
@@ -25,8 +26,10 @@ struct Picture {
 // 贴图翻转、旋转或缩放后换成新的，已有的马赛克继续用原来的，颜色不变。
 class MosaicTextures {
 public:
-    // Style::variant 的取值。Pixels 的颜色来自截图，知道字体和排版时仍可能比对出原文，盖住敏感内容要用 Noise。
-    enum Variant { Pixels = 0, Noise = 1 };
+    // Style::variant 的取值。用户设置里存的就是这些数字，已有的不能改。
+    // Pixels 的颜色来自截图，知道字体和排版时仍可能比对出原文，盖住敏感内容要用 Noise 或 Barcode。
+    // Barcode 的条纹跟着矩形走，由 MosaicRectangle 自己画，没有笔迹。
+    enum Variant { Pixels = 0, Noise = 1, Barcode = 2 };
 
     // pictures 互不重叠，中间可以有空白。
     explicit MosaicTextures(const QList<Picture> &pictures);
@@ -35,7 +38,14 @@ public:
     void setPictures(const QList<Picture> &pictures);
     // 画面里只有 changed 这些地方变了。受它们影响的方格重新取色，其余的不变。
     void updatePictures(const QList<Picture> &pictures, const QRegion &changed);
+    // Pixels 和 Noise 的纹理。
     QBrush brush(const Style &style, const QColorTransform &toTarget) const;
+    // 画布上 pos 处的颜色，选区外面和没有画面的地方为空。
+    std::optional<QRgb> colorAt(const QPointF &pos) const;
+    // 纹理里一个逻辑像素画成几个像素。
+    qreal scale() const;
+    // 换过几次画面。
+    int version() const { return m_version; }
 
 private:
     struct BlockGrid {
@@ -51,6 +61,7 @@ private:
     QRgb blockColor(const QRect &block, const QRect &sample) const;
 
     QList<Picture> m_pictures;
+    int m_version = 0;
     QRect m_selection;
     // 种子每次截图都不同。固定种子时，别人可以用同样的程序对候选文字打码，再逐一比对。
     mutable QRandomGenerator m_random = QRandomGenerator::securelySeeded();
@@ -74,7 +85,21 @@ protected:
     QPainterPath area() const override { return outerArea(); }
 
 private:
+    struct BarcodeImage {
+        QRectF box;
+        QTransform toCanvas;
+        qreal scale = 0;
+        int version = 0;
+        QImage image;
+    };
+
+    QBrush barcodeBrush() const;
+
     std::shared_ptr<const MosaicTextures> m_textures;
+    // 每个条形码的条纹都不同，移动和改大小时不变。
+    quint32 m_seed = QRandomGenerator::global()->generate();
+    // 矩形和画面都没变时一直用同一张。选区变了也不重新取色，拖动时画面才稳定。
+    mutable BarcodeImage m_barcode;
 };
 
 // 一次按下到松开是一笔。保留路径和当时的样式，不参与选中和编辑。

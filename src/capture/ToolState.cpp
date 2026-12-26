@@ -243,6 +243,13 @@ void ToolState::setVariant(int variant)
     annotation::Style style = this->style();
     style.variant = variant;
     setStyle(style);
+    if (isBrush() && !canBrush())
+        setBrush(false);
+}
+
+bool ToolState::canBrush() const
+{
+    return m_tool == Tool::Mosaic && style().variant != annotation::MosaicTextures::Barcode;
 }
 
 bool ToolState::hasColor() const

@@ -52,7 +52,7 @@ void StyleTest::savedStylesStayReadable()
         {"rectangle", {":/icons/rectangle.svg", ":/icons/rectangle-filled.svg"}},
         {"ellipse", {":/icons/ellipse.svg", ":/icons/ellipse-filled.svg"}},
         {"spotlight", {":/icons/rectangle.svg", ":/icons/ellipse.svg"}},
-        {"mosaic", {":/icons/mosaic.svg", ":/icons/noise.svg"}},
+        {"mosaic", {":/icons/mosaic.svg", ":/icons/noise.svg", ":/icons/barcode.svg"}},
         {"text", {":/icons/text-outlined.svg", ":/icons/text-plain.svg"}},
         {"number",
          {":/icons/number-filled.svg", ":/icons/number-ringed.svg", ":/icons/number-outlined.svg",
@@ -634,6 +634,7 @@ void StyleTest::shapesUseCrosshair()
     }
     // 涂抹和画线要看到笔触的大小，用准星。换回形状后又是十字。
     QVERIFY(openTool(toolSpec(Tool::Mosaic)));
+    variantButtons()[0]->click();
     auto *rectangle = propertyBar()->findChild<QToolButton *>("rectangle");
     auto *brush = propertyBar()->findChild<QToolButton *>("brush");
     QTest::mouseClick(brush, Qt::LeftButton);

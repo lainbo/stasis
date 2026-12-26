@@ -115,6 +115,8 @@ bool hasWidth(const ToolSpec &spec);
 // 空心和实心在二级菜单里的位置。
 inline constexpr int kOutlined = 0;
 inline constexpr int kFilled = 1;
+// 条形码在马赛克的二级菜单里的位置。
+inline constexpr int kBarcode = 2;
 
 // 在主屏幕右边接上第二块屏幕，缩放是 200%，主屏幕是 100%。和 Windows 一样，每块屏幕的坐标从自己的左上角开始，
 // 单位跟着缩放变。

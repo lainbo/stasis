@@ -14,6 +14,7 @@ private slots:
     void pointerCanBeShownBeforeSelecting();
     void pointerIsPartOfPicture();
     void mosaicFollowsPointer();
+    void barcodeDoesNotDependOnContent();
     void pointerStaysOnItsScreen();
     void magnifierShowsPointer();
     void earlierCapturesKeepPointer();
@@ -229,6 +230,23 @@ void PointerTest::mosaicFollowsPointer()
         togglePointer();
         QCOMPARE(difference(exported(), white), "");
     }
+}
+
+// 条形码下面多了或少了指针，画出来的一模一样，所以看不出盖住的是什么。旁边的指针也不影响它。
+void PointerTest::barcodeDoesNotDependOnContent()
+{
+    const QPoint position(420, 400);
+    openWithSelection(withPointer(gradientFrame(), position));
+    QVERIFY(openTool(toolSpec(Tool::Mosaic)));
+    variantButtons()[kBarcode]->click();
+    const QRect pointer(position / kScale, kPointerSize / kScale);
+    drag(m_overlay, pointer.topLeft() - QPoint(30, 4), pointer.bottomRight() + QPoint(30, 5));
+    closeTool();
+    const QImage covered = exported();
+    togglePointer();
+    QCOMPARE(difference(exported(), covered), "");
+    togglePointer();
+    QCOMPARE(difference(exported(), covered), "");
 }
 
 void PointerTest::pointerStaysOnItsScreen()

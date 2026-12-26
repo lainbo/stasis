@@ -151,8 +151,11 @@ const QList<ToolSpec> &toolSpecs()
             .icon = QStringLiteral(":/icons/mosaic.svg"),
             .settingsKey = QStringLiteral("mosaic"),
             .defaultShortcut = Qt::Key_9,
+            // 顺序和 MosaicTextures::Variant 一致。
             .variants = {{tr("像素马赛克"), QStringLiteral(":/icons/mosaic.svg"), false},
-                         {tr("噪点色块：完全盖住原来的内容"), QStringLiteral(":/icons/noise.svg"), false}},
+                         {tr("噪点色块：完全盖住原来的内容"), QStringLiteral(":/icons/noise.svg"), false},
+                         {tr("条形码：完全盖住原来的内容，背景和周围接上"), QStringLiteral(":/icons/barcode.svg"),
+                          false}},
             .defaultStyle = {ui::kBlue, 28, annotation::MosaicTextures::Pixels},
             .isShape = true,
             .hasCornerRadius = true,

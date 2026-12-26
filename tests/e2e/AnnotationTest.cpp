@@ -40,6 +40,13 @@ private slots:
 private:
     // 拖动画出来、之后可以拖端点或对角的工具的每种样式。
     void draggedVariants_data();
+    // 两张图片画的标注一样。条形码每次画的条纹都不同，只比较画出来的范围。
+    static bool isSameDrawing(const ToolSpec &spec, int variant, const QImage &blank, const QImage &a, const QImage &b)
+    {
+        if (spec.tool == Tool::Mosaic && variant == kBarcode)
+            return changedArea(blank, a) == changedArea(blank, b);
+        return a == b;
+    }
     // 停一会儿，之后再调样式算新的一步。
     void pauseAdjusting() const { QTest::qWait(600); }
 };
@@ -61,9 +68,11 @@ void AnnotationTest::everyVariantCanBeDrawnAndEdited()
 {
     QFETCH(int, tool);
     QFETCH(int, variant);
-    if (toolSpecs()[tool].tool == Tool::Mosaic)
-        openWithSelection(gradientFrame());
     const ToolSpec &spec = toolSpecs()[tool];
+    // 条形码的条纹跟着矩形移动，和别的工具一样检查。
+    const bool hasFixedTexture = spec.tool == Tool::Mosaic && variant != kBarcode;
+    if (hasFixedTexture)
+        openWithSelection(gradientFrame());
     const QImage blank = exported();
     QVERIFY2(openTool(spec), "工具栏里打不开这个工具");
     QCOMPARE(variantButtons().size(), spec.variants.size());
@@ -104,7 +113,7 @@ void AnnotationTest::everyVariantCanBeDrawnAndEdited()
         QCOMPARE(propertyBar()->findChild<QSlider *>()->value(), annotation::kMaxWidth);
 
     // 马赛克的纹理固定在画布上，平移区域后应该和直接在新位置绘制一样。
-    if (spec.tool == Tool::Mosaic) {
+    if (hasFixedTexture) {
         const QImage moved = exported();
         QTest::keyClick(m_overlay, Qt::Key_Backspace);
         QCOMPARE(exported(), blank);
@@ -533,6 +542,7 @@ void AnnotationTest::selectedAnnotationCanBeChanged()
     if (toolSpecs()[tool].tool == Tool::Mosaic)
         openWithSelection(gradientFrame());
     const ToolSpec &spec = toolSpecs()[tool];
+    const QImage blank = exported();
     QVERIFY(openTool(spec));
     auto *slider = propertyBar()->findChild<QSlider *>();
     variantButtons()[variant]->click();
@@ -552,7 +562,7 @@ void AnnotationTest::selectedAnnotationCanBeChanged()
     drag(m_overlay, {150, 180}, {200, 150});
     variantButtons()[variant]->click();
     slider->setValue(9);
-    QCOMPARE(exported(), expected);
+    QVERIFY(isSameDrawing(spec, variant, blank, exported(), expected));
 }
 
 void AnnotationTest::annotationOutsideSelectionCanBeMoved()
@@ -698,6 +708,10 @@ void AnnotationTest::shiftCanChangeWhileDragging()
         openWithSelection(gradientFrame());
     const QPoint start(200, 200);
     const QPoint pos(400, 230);
+    const QImage blank = exported();
+    const auto looksLike = [&](const QImage &expected) {
+        return isSameDrawing(toolSpecs()[tool], variant, blank, exported(), expected);
+    };
     QVERIFY(openTool(toolSpecs()[tool]));
     variantButtons()[variant]->click();
     drag(m_overlay, start, pos);
@@ -713,16 +727,16 @@ void AnnotationTest::shiftCanChangeWhileDragging()
     QTest::mousePress(m_overlay, Qt::LeftButton, {}, start);
     QTest::mouseMove(m_overlay, pos);
     QTest::keyPress(m_overlay, Qt::Key_Shift);
-    QCOMPARE(exported(), constrained);
+    QVERIFY(looksLike(constrained));
     QTest::keyRelease(m_overlay, Qt::Key_Shift);
-    QCOMPARE(exported(), free);
+    QVERIFY(looksLike(free));
     QTest::keyPress(m_overlay, Qt::Key_Shift);
     QTest::mouseRelease(m_overlay, Qt::LeftButton, Qt::ShiftModifier, pos);
     // 松开鼠标后画完了，再松开 Shift 不影响它。
     QTest::keyRelease(m_overlay, Qt::Key_Shift);
-    QCOMPARE(exported(), constrained);
+    QVERIFY(looksLike(constrained));
     QTest::keyClick(m_overlay, Qt::Key_Shift);
-    QCOMPARE(exported(), constrained);
+    QVERIFY(looksLike(constrained));
 }
 
 void AnnotationTest::clickDrawsNothing()

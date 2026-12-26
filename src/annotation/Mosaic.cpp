@@ -1,5 +1,7 @@
 #include "annotation/Mosaic.h"
 
+#include "annotation/Barcode.h"
+
 #include <QColorTransform>
 #include <QPainter>
 #include <QRandomGenerator>
@@ -84,8 +86,6 @@ QBrush noiseTexture(const QColor &color, const QColorTransform &toTarget, qreal 
     constexpr double contrast = 0.04;
     // 比这更暗时，屏幕上分不清相邻方格的明暗。
     constexpr double darkest = 0.17;
-    // 缩小的贴图上，一个逻辑像素可能对应几十个图片的像素，纹理不用画得那么细。
-    scale = std::min(scale, 4.0);
     // 太暗或太亮的底色先移进来一点，两个方向都留出变化的余地。
     OkLab base = toOkLab(color);
     base.lightness = std::clamp(base.lightness, darkest + contrast, 1.0 - contrast);
@@ -131,6 +131,7 @@ void MosaicTextures::setSelection(const QRect &selection)
 void MosaicTextures::setPictures(const QList<Picture> &pictures)
 {
     m_pictures = pictures;
+    ++m_version;
     m_blocks.clear();
 }
 
@@ -140,6 +141,7 @@ void MosaicTextures::updatePictures(const QList<Picture> &pictures, const QRegio
     if (std::ranges::equal(pictures, m_pictures, {}, key, key))
         return;
     m_pictures = pictures;
+    ++m_version;
     for (const auto &[size, grid] : m_blocks.asKeyValueRange()) {
         QPainter painter(&grid.tiles);
         painter.setCompositionMode(QPainter::CompositionMode_Clear);
@@ -213,17 +215,54 @@ QBrush MosaicTextures::pixelBlocks(int size) const
 QBrush MosaicTextures::brush(const Style &style, const QColorTransform &toTarget) const
 {
     if (style.variant == Noise) {
-        // 选区铺到缩放不同的几块屏幕时，按最大的画。
-        const Picture &finest = *std::ranges::max_element(m_pictures, {}, [this](const Picture &picture) {
-            return std::pair(areaOf(picture).intersects(m_selection), picture.image.devicePixelRatio());
-        });
-        const qreal scale = finest.image.devicePixelRatio();
-        const std::pair key(toTarget.map(style.color).rgb(), scale);
+        const std::pair key(toTarget.map(style.color).rgb(), scale());
         if (!m_noise.contains(key))
-            m_noise.insert(key, new QBrush(noiseTexture(style.color, toTarget, scale)));
+            m_noise.insert(key, new QBrush(noiseTexture(style.color, toTarget, scale())));
         return *m_noise.object(key);
     }
     return pixelBlocks(style.blockSize);
+}
+
+std::optional<QRgb> MosaicTextures::colorAt(const QPointF &pos) const
+{
+    if (!m_selection.contains(QPoint(int(std::floor(pos.x())), int(std::floor(pos.y())))))
+        return std::nullopt;
+    for (const Picture &picture : m_pictures) {
+        const QPointF inside = (pos - picture.position) * picture.image.devicePixelRatio();
+        const QPoint pixel(int(std::floor(inside.x())), int(std::floor(inside.y())));
+        if (picture.image.rect().contains(pixel))
+            return picture.image.pixel(pixel);
+    }
+    return std::nullopt;
+}
+
+qreal MosaicTextures::scale() const
+{
+    // 选区铺到缩放不同的几块屏幕时，按最大的画。
+    const Picture &finest = *std::ranges::max_element(m_pictures, {}, [this](const Picture &picture) {
+        return std::pair(areaOf(picture).intersects(m_selection), picture.image.devicePixelRatio());
+    });
+    // 缩小的贴图上，一个逻辑像素可能对应几十个图片的像素，纹理不用画得那么细。
+    return std::min(finest.image.devicePixelRatio(), 4.0);
+}
+
+QBrush MosaicRectangle::barcodeBrush() const
+{
+    const QRectF box = this->box();
+    const QTransform toCanvas = this->toCanvas();
+    const qreal scale = m_textures->scale();
+    const int version = m_textures->version();
+    if (m_barcode.image.isNull() || m_barcode.box != box || m_barcode.toCanvas != toCanvas || m_barcode.scale != scale
+        || m_barcode.version != version) {
+        const QImage image = barcode(box.size(), scale, m_seed, [&](const QPointF &pos) {
+            return m_textures->colorAt(toCanvas.map(box.topLeft() + pos));
+        });
+        m_barcode = {box, toCanvas, scale, version, image};
+    }
+    QBrush brush(m_barcode.image);
+    brush.setTransform(QTransform::fromScale(1 / scale, 1 / scale) * QTransform::fromTranslate(box.x(), box.y())
+                       * toCanvas);
+    return brush;
 }
 
 void MosaicRectangle::paint(QPainter &painter, const QColorTransform &toTarget) const
@@ -231,7 +270,10 @@ void MosaicRectangle::paint(QPainter &painter, const QColorTransform &toTarget) 
     // 覆盖边缘也只取原图或纹理中的一种颜色，不混入被遮挡的像素。
     painter.save();
     painter.setRenderHint(QPainter::Antialiasing, false);
-    painter.fillPath(toCanvas().map(area()), m_textures->brush(style(), toTarget));
+    const bool isBarcode = style().variant == MosaicTextures::Barcode;
+    // 矩形旋转后，斜着的条纹边缘才平滑。
+    painter.setRenderHint(QPainter::SmoothPixmapTransform, isBarcode);
+    painter.fillPath(toCanvas().map(area()), isBarcode ? barcodeBrush() : m_textures->brush(style(), toTarget));
     painter.restore();
 }
 

@@ -53,6 +53,8 @@ public:
     void setNumbering(int numbering);
     void setCornerRadius(int radius);
     void setVariant(int variant);
+    // 能不能用画笔涂抹。条形码要从上到下贯穿矩形，不能涂抹。
+    bool canBrush() const;
     bool isBrush() const { return m_tool == Tool::Mosaic && m_brush; }
     // 接下来画的是不是形状。马赛克用画笔涂抹时不是。
     bool drawsShape() const { return toolSpec(*m_tool).isShape && !isBrush(); }

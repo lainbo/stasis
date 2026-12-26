@@ -195,7 +195,8 @@ PropertyBar::PropertyBar(ToolState *tools, const QColorTransform &toDisplay, QWi
     , m_color(new ui::ColorControl(toDisplay, this))
     , m_blockGroup(new QWidget(this))
     , m_blockSize(new Slider(annotation::kMinBlockSize, annotation::kMaxBlockSize,
-                             tr("色块越大越看不清。像素马赛克有可能被还原，密码、证件号请用“噪点色块”"), m_blockGroup))
+                             tr("色块越大越看不清。像素马赛克有可能被还原，密码、证件号请用“噪点色块”或“条形码”"),
+                             m_blockGroup))
     , m_blockLabel(createValueLabel(annotation::kMaxBlockSize, m_blockGroup))
     , m_dimmingGroup(new QWidget(this))
     , m_dimming(new Slider(0, annotation::kMaxDimming,
@@ -222,7 +223,7 @@ PropertyBar::PropertyBar(ToolState *tools, const QColorTransform &toDisplay, QWi
     };
     addMode(0, QStringLiteral("rectangle"), QStringLiteral(":/icons/rectangle-filled.svg"), tr("用矩形打码"));
     addMode(1, QStringLiteral("brush"), QStringLiteral(":/icons/brush.svg"),
-            tr("用画笔打码。滚轮调粗细，画完不能修改，只能撤销"));
+            tr("用画笔打码。滚轮调粗细，画完不能修改，只能撤销。条形码只能用矩形"));
     m_smartMosaic->setObjectName(QStringLiteral("smartMosaic"));
     m_smartMosaic->setIcon(ui::createIcon(QStringLiteral(":/icons/smart-mosaic.svg")));
     m_smartMosaic->setToolTip(tr("智能打码：自动盖住手机号、邮箱、证件号、银行卡号、地址、密码和二维码。"
@@ -381,6 +382,7 @@ void PropertyBar::syncWithStyle()
     const ToolSpec &spec = toolSpec(*m_tools->tool());
     const bool brush = m_tools->isBrush();
     m_modeButtons->button(brush ? 1 : 0)->setChecked(true);
+    m_modeButtons->button(1)->setEnabled(m_tools->canBrush());
     // 提示说的是点文字补上，用画笔时点一下是画一个点。
     m_smartMosaicStatus->setVisible(!brush && !m_smartMosaicStatus->text().isEmpty());
     const bool text = spec.tool == Tool::Text;
