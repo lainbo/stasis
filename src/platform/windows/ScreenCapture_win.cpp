@@ -198,6 +198,13 @@ void requestScreenCaptureAccess()
 
 void prepareScreenCapture()
 {
+    QThreadPool::globalInstance()->start([] {
+        try {
+            graphicsDevice();
+        } catch (const winrt::hresult_error &) {
+            // 截图时会再创建一次，还是不行时告诉用户原因。
+        }
+    });
 }
 
 QRect placeOnDesktop(const ScreenFrame &frame)

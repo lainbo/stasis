@@ -46,7 +46,7 @@ private:
     CapturedFrame m_frame{nullptr};
 };
 
-// 创建一次要几十毫秒，所以一直留着，更新显卡驱动以后重新创建。可以在任何线程调用。
+// 创建一次可能要两三百毫秒，所以一直留着，更新显卡驱动以后重新创建。可以在任何线程调用。
 winrt::com_ptr<ID3D11Device> graphicsDevice();
 
 winrt::com_ptr<ID3D11Texture2D> textureOf(const CapturedFrame &frame);
