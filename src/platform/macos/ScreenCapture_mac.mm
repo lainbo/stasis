@@ -15,8 +15,11 @@
 #import <ScreenCaptureKit/ScreenCaptureKit.h>
 #import <VideoToolbox/VideoToolbox.h>
 
+#include <algorithm>
 #include <memory>
 #include <vector>
+
+#include <unistd.h>
 
 // 接收连续截取的画面。stopped 只在主线程读写，停止以后不再调用回调。
 @interface StasisStreamReceiver : NSObject <SCStreamOutput, SCStreamDelegate>
@@ -56,10 +59,11 @@ namespace {
 struct CaptureJob {
     QRect geometry;
     CGDirectDisplayID displayId = 0;
+    qreal scale = 1;
     NSColorSpace *colorSpace = nil;
     // 鼠标周围的一块在显示器里的位置，单位是逻辑像素。鼠标离这块屏幕很远时为空。
     QRect pointerArea;
-    CGImageRef image = nullptr;
+    QImage image;
     // pointerArea 里的指针，背景透明。没有显示指针时为空。
     CGImageRef pointer = nullptr;
     QString error;
@@ -67,6 +71,66 @@ struct CaptureJob {
 
 using Jobs = std::shared_ptr<std::vector<CaptureJob>>;
 using Done = std::function<void(ScreenCaptureResult)>;
+// 每块显示器的截取条件，用显示器的编号查找。
+using Filters = NSDictionary<NSNumber *, SCContentFilter *>;
+
+// 上一次查询到的截取条件。查询一次要十几毫秒，屏幕和本程序的窗口都没有变化时接着用。只在主线程读写。
+Filters *lastFilters = nil;
+// 那时屏幕上本程序的窗口。条件里只保留了其中的贴图和普通窗口；一个窗口也没有时，系统给的程序列表里
+// 没有本程序，条件里也就没有排除它。
+NSSet<NSNumber *> *lastOwnWindows = nil;
+
+NSSet<NSNumber *> *ownWindowsOnScreen()
+{
+    NSArray<NSDictionary *> *infos = CFBridgingRelease(CGWindowListCopyWindowInfo(
+        kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements, kCGNullWindowID));
+    NSMutableSet<NSNumber *> *windows = [NSMutableSet set];
+    for (NSDictionary *info in infos) {
+        if ([info[(__bridge id)kCGWindowOwnerPID] intValue] == getpid())
+            [windows addObject:info[(__bridge id)kCGWindowNumber]];
+    }
+    return windows;
+}
+
+bool canReuseFilters(const std::vector<CaptureJob> &jobs)
+{
+    return std::ranges::all_of(jobs,
+                               [](const CaptureJob &job) {
+                                   SCContentFilter *filter = lastFilters[@(job.displayId)];
+                                   return filter && filter.pointPixelScale == job.scale
+                                       && CGRectEqualToRect(filter.includedDisplays.firstObject.frame,
+                                                            CGDisplayBounds(job.displayId));
+                               })
+        && [ownWindowsOnScreen() isEqualToSet:lastOwnWindows];
+}
+
+// 查询现在的截取条件，记下来给以后用。done 在后台调用，查询失败时 filters 为 nil。
+void queryFilters(void (^done)(Filters *filters, NSError *error))
+{
+    [SCShareableContent getShareableContentExcludingDesktopWindows:YES
+                                               onScreenWindowsOnly:YES
+                                                 completionHandler:^(SCShareableContent *content, NSError *error) {
+                                                     if (!content) {
+                                                         done(nil, error);
+                                                         return;
+                                                     }
+                                                     NSMutableDictionary<NSNumber *, SCContentFilter *> *filters =
+                                                         [NSMutableDictionary dictionary];
+                                                     for (SCDisplay *display in content.displays)
+                                                         filters[@(display.displayID)] =
+                                                             displayFilter(content, display.displayID, true);
+                                                     NSMutableSet<NSNumber *> *ownWindows = [NSMutableSet set];
+                                                     for (SCWindow *window in content.windows) {
+                                                         if (window.owningApplication.processID == getpid())
+                                                             [ownWindows addObject:@(window.windowID)];
+                                                     }
+                                                     dispatch_async(dispatch_get_main_queue(), ^{
+                                                         lastFilters = filters;
+                                                         lastOwnWindows = ownWindows;
+                                                     });
+                                                     done(filters, nil);
+                                                 }];
+}
 
 QString captureProblem(NSError *error)
 {
@@ -126,30 +190,27 @@ void finish(const Jobs &jobs, const QList<ScreenWindow> &windows, const Done &do
 {
     ScreenCaptureResult result;
     result.windows = windows;
-    for (CaptureJob &job : *jobs) {
-        if (job.image) {
-            const QImage image = toQImage(job.image, job.colorSpace, job.geometry);
-            if (image.isNull())
-                job.error = tr("没能读出屏幕画面，请再截一次。");
-            else
-                result.frames.append({job.geometry, image, job.pointer ? withPointer(job, image) : ImagePatch()});
-        }
-        CGImageRelease(job.image);
+    for (const CaptureJob &job : *jobs) {
+        if (!job.image.isNull())
+            result.frames.append({job.geometry, job.image, job.pointer ? withPointer(job, job.image) : ImagePatch()});
         CGImageRelease(job.pointer);
         if (result.error.isEmpty())
             result.error = job.error;
     }
-    if (!result.error.isEmpty())
+    if (!result.error.isEmpty()) {
         result.frames.clear();
+        // 再截一次时重新查询。
+        lastFilters = nil;
+    }
     done(std::move(result));
 }
 
-void captureDisplays(SCShareableContent *content, Jobs jobs, Done done)
+void captureDisplays(Filters *filters, Jobs jobs, Done done)
 {
     const QList<ScreenWindow> windows = visibleWindows();
     dispatch_group_t group = dispatch_group_create();
     for (CaptureJob &job : *jobs) {
-        SCContentFilter *filter = displayFilter(content, job.displayId, true);
+        SCContentFilter *filter = filters[@(job.displayId)];
         if (!filter) {
             job.error = tr("有一块屏幕找不到了，可能刚断开连接。请再截一次。");
             continue;
@@ -168,10 +229,14 @@ void captureDisplays(SCShareableContent *content, Jobs jobs, Done done)
         [SCScreenshotManager captureImageWithFilter:filter
                                       configuration:config
                                   completionHandler:^(CGImageRef image, NSError *error) {
-                                      if (image)
-                                          target->image = CGImageRetain(image);
-                                      else
+                                      // 指针的图晚到十毫秒左右，正好在这段时间里转换画面。
+                                      if (image) {
+                                          target->image = toQImage(image, target->colorSpace, target->geometry);
+                                          if (target->image.isNull())
+                                              target->error = tr("没能读出屏幕画面，请再截一次。");
+                                      } else {
                                           target->error = captureProblem(error);
+                                      }
                                       dispatch_group_leave(group);
                                   }];
         if (job.pointerArea.isEmpty())
@@ -271,6 +336,17 @@ bool canJoin(const ScreenFrame &, const ScreenFrame &)
     return true;
 }
 
+void prepareScreenCapture()
+{
+    queryFilters(^(Filters *filters, NSError *) {
+        // 程序里第一次创建 SCStream 时，系统要准备音频和摄像头，花几十毫秒。这里只创建，不截取。
+        if (SCContentFilter *filter = filters.allValues.firstObject)
+            (void)[[SCStream alloc] initWithFilter:filter
+                                     configuration:[[SCStreamConfiguration alloc] init]
+                                          delegate:nil];
+    });
+}
+
 void captureScreens(const QList<QScreen *> &screens, std::function<void(ScreenCaptureResult)> done)
 {
     // 打字时指针会藏起来，鼠标动了才出现，先让它显示出来才能截到。没有先隐藏过时，取消隐藏不起作用。
@@ -286,21 +362,22 @@ void captureScreens(const QList<QScreen *> &screens, std::function<void(ScreenCa
         jobs->push_back({
             .geometry = geometry,
             .displayId = displayIdOf(nsScreen),
+            .scale = nsScreen.backingScaleFactor,
             .colorSpace = nsScreen.colorSpace,
             .pointerArea = (pointerArea & geometry).translated(-geometry.topLeft()),
         });
     }
 
-    [SCShareableContent getShareableContentExcludingDesktopWindows:YES
-                                               onScreenWindowsOnly:YES
-                                                 completionHandler:^(SCShareableContent *content, NSError *error) {
-                                                     if (content) {
-                                                         captureDisplays(content, jobs, done);
-                                                         return;
-                                                     }
-                                                     dispatch_async(dispatch_get_main_queue(),
-                                                                    ^{ done({.error = captureProblem(error)}); });
-                                                 }];
+    if (canReuseFilters(*jobs)) {
+        captureDisplays(lastFilters, jobs, done);
+        return;
+    }
+    queryFilters(^(Filters *filters, NSError *error) {
+        if (filters)
+            captureDisplays(filters, jobs, done);
+        else
+            dispatch_async(dispatch_get_main_queue(), ^{ done({.error = captureProblem(error)}); });
+    });
 }
 
 std::unique_ptr<ScreenStream> startScreenStream(const QRect &area, std::function<void(const QImage &)> onFrame,

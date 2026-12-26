@@ -41,6 +41,8 @@ private:
     bool exitAfterRecording(int exitCode);
     void pinCopied();
     void openSettings();
+    // 启动以后先完成第一次截图才需要的初始化，不显示任何窗口。
+    void prepareCapture();
     void setCapturing(bool capturing);
     // 换菜单栏图标，看得出是不是正在录屏。
     void showRecording(bool recording);

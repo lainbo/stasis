@@ -18,8 +18,10 @@
 
 #include <QAction>
 #include <QApplication>
+#include <QColorSpace>
 #include <QEvent>
 #include <QGuiApplication>
+#include <QImage>
 #include <QScopedValueRollback>
 
 namespace stasis {
@@ -90,6 +92,7 @@ Application::Application(QObject *parent)
     // 事件循环开始以后再提示，提示框开着时才能退出和重启。
     if (!problems.isEmpty())
         QMetaObject::invokeMethod(this, [this, problems] { showShortcutProblems(problems); }, Qt::QueuedConnection);
+    QMetaObject::invokeMethod(this, &Application::prepareCapture, Qt::QueuedConnection);
 }
 
 Application::~Application()
@@ -129,6 +132,18 @@ void Application::openSettings()
     if (!m_settings)
         m_settings = new settings::SettingsWindow(m_globalShortcuts, m_history, m_updater);
     platform::showInFront(m_settings);
+}
+
+void Application::prepareCapture()
+{
+    // 没有权限时，查询屏幕内容会让系统弹出申请权限的提示。
+    if (platform::hasScreenCaptureAccess())
+        platform::prepareScreenCapture();
+    // 第一次创建截图界面时要加载字体和图标，用一块很小的画面先创建一次。
+    QImage image(1, 1, QImage::Format_RGB32);
+    image.fill(Qt::black);
+    image.setColorSpace(QColorSpace::SRgb);
+    CaptureSession({{.geometry = image.rect(), .image = image}}, {}, m_history);
 }
 
 void Application::setCapturing(bool capturing)

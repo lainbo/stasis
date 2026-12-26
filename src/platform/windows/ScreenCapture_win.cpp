@@ -196,6 +196,10 @@ void requestScreenCaptureAccess()
 {
 }
 
+void prepareScreenCapture()
+{
+}
+
 QRect placeOnDesktop(const ScreenFrame &frame)
 {
     // 屏幕左上角的位置是物理像素，大小是逻辑像素。

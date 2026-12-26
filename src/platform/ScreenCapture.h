@@ -55,6 +55,9 @@ bool hasScreenCaptureAccess();
 // 向系统申请截屏权限，并打开系统设置里对应的权限页面。
 void requestScreenCaptureAccess();
 
+// 提前完成第一次截图才需要的准备，让它少等一会儿。有截屏权限时才能调用。
+void prepareScreenCapture();
+
 // 截取给定的每块显示器，本程序的窗口里只截取贴图和设置这类普通窗口。截图在后台完成，done 在主线程调用。
 void captureScreens(const QList<QScreen *> &screens, std::function<void(ScreenCaptureResult)> done);
 
