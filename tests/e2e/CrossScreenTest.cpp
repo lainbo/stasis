@@ -810,8 +810,9 @@ void CrossScreenTest::pointerIsShownOnBothScreens()
         patch.fill(Qt::red);
         frame->pointer = {patch, pixels.topLeft()};
     };
-    addPointer(&left, {1580, 400, 20, 60});
-    addPointer(&second, {0, 300, 10, 30});
+    // 像素马赛克的每一格随机取 48 个点，指针要够大，才不会一个点也取不到。
+    addPointer(&left, {1560, 400, 40, 120});
+    addPointer(&second, {0, 300, 20, 60});
     const auto drawn = [](platform::ScreenFrame frame) {
         frame.image.setDevicePixelRatio(1);
         frame.pointer.image.setDevicePixelRatio(1);
