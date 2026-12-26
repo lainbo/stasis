@@ -203,7 +203,12 @@ QImage copiedImage()
         if (const QImage image = reader.read(); !image.isNull())
             return image;
     }
-    return {};
+    // 微信复制图片时，同时放图片和它自己文件夹里的文件，macOS 不让其他程序读这个文件，这时用图片。
+    const bool isDenied = std::ranges::any_of(urls, [](const QUrl &url) {
+        const QFileInfo file(url.toLocalFile());
+        return file.exists() && !file.isReadable();
+    });
+    return isDenied ? qvariant_cast<QImage>(data->imageData()) : QImage();
 }
 
 const QList<ImageFormat> &imageFormats()

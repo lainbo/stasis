@@ -92,6 +92,9 @@ private slots:
     void transparentImageFromBrowserKeepsItsColors();
 #endif
     void copiedFileIsPinned();
+#ifdef Q_OS_MACOS
+    void imageIsPinnedWhenItsFileIsPrivate();
+#endif
     void rotatedPhotoIsUpright();
     void imageCanBeAnnotated();
     void secretsOnTransparentImageAreCovered();
@@ -299,6 +302,25 @@ void CopiedImageTest::copiedFileIsPinned()
     QVERIFY(pin);
     QVERIFY(looksExactly(seen(pin), picture()));
 }
+
+#ifdef Q_OS_MACOS
+// 微信复制图片时，同时放图片和它自己文件夹里的文件，macOS 不让其他程序读这个文件。
+void CopiedImageTest::imageIsPinnedWhenItsFileIsPrivate()
+{
+    const QTemporaryDir directory;
+    const QString path = directory.filePath("图片.jpg");
+    QVERIFY(picture().save(path));
+    QVERIFY(QFile::setPermissions(path, {}));
+    auto *data = new QMimeData;
+    data->setUrls({QUrl::fromLocalFile(path)});
+    data->setImageData(picture());
+    QGuiApplication::clipboard()->setMimeData(data);
+    QCursor::setPos(kMouse);
+    PinnedImage *pin = pinCopied();
+    QVERIFY(pin);
+    QVERIFY(looksExactly(seen(pin), picture()));
+}
+#endif
 
 // 手机拍的照片常常是横着存的，在文件里写明要转多少度。
 void CopiedImageTest::rotatedPhotoIsUpright()
