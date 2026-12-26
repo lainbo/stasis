@@ -218,6 +218,11 @@ bool canJoin(const ScreenFrame &first, const ScreenFrame &second)
     return first.image.devicePixelRatio() == second.image.devicePixelRatio();
 }
 
+QColorSpace screenColorSpace(QScreen *)
+{
+    return QColorSpace::SRgb;
+}
+
 void captureScreens(const QList<QScreen *> &screens, std::function<void(ScreenCaptureResult)> done)
 {
     QList<Target> targets;

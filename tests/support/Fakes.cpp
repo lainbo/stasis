@@ -6,6 +6,7 @@
 #include "platform/ImageWriting.h"
 #include "platform/Windowing.h"
 
+#include <QColorSpace>
 #include <QCursor>
 #include <QHash>
 #include <QScreen>
@@ -135,6 +136,11 @@ QPointF positionOn(const QPointF &pos, const QScreen *screen)
 {
     const QScreen *from = QGuiApplication::screenAt({qFloor(pos.x()), qFloor(pos.y())});
     return from ? QHighDpi::fromNativePixels(QHighDpi::toNativePixels(pos, from), screen) : pos;
+}
+
+QColorSpace screenColorSpace(QScreen *)
+{
+    return QColorSpace::DisplayP3;
 }
 
 QRect placeOnDesktop(const ScreenFrame &frame)

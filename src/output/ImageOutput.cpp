@@ -13,9 +13,12 @@
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QImage>
+#include <QImageReader>
 #include <QImageWriter>
+#include <QMimeData>
 #include <QSettings>
 #include <QStandardPaths>
+#include <QUrl>
 #include <QtConcurrentRun>
 
 #include <algorithm>
@@ -175,6 +178,32 @@ void saveInBackground(const QImage &image)
 void copyImage(const QImage &image)
 {
     QGuiApplication::clipboard()->setImage(image);
+}
+
+QImage copiedImage()
+{
+    const QMimeData *data = QGuiApplication::clipboard()->mimeData();
+    // 剪贴板清空以后可能没有数据。
+    if (!data)
+        return {};
+    const QList<QUrl> urls = data->urls();
+    // 从网页复制图片时可能带着网址，复制文件时剪贴板里的图片是文件的图标。
+    if (std::ranges::none_of(urls, &QUrl::isLocalFile)) {
+#ifdef Q_OS_WIN
+        // Chrome 同时放 PNG 和位图。位图里半透明的颜色已经乘过透明度，Qt 优先读位图，会再乘一次，颜色变暗。
+        const QByteArray png = data->data(QStringLiteral("application/x-qt-windows-mime;value=\"PNG\""));
+        if (const QImage image = QImage::fromData(png, "PNG"); !image.isNull())
+            return image;
+#endif
+        return qvariant_cast<QImage>(data->imageData());
+    }
+    for (const QUrl &url : urls) {
+        QImageReader reader(url.toLocalFile());
+        reader.setAutoTransform(true);
+        if (const QImage image = reader.read(); !image.isNull())
+            return image;
+    }
+    return {};
 }
 
 const QList<ImageFormat> &imageFormats()

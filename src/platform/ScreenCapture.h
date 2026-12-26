@@ -11,6 +11,7 @@
 #include <functional>
 #include <memory>
 
+class QColorSpace;
 class QScreen;
 
 namespace stasis::platform {
@@ -57,6 +58,9 @@ void requestScreenCaptureAccess();
 
 // 提前完成第一次截图才需要的准备，让它少等一会儿。有截屏权限时才能调用。
 void prepareScreenCapture();
+
+// screen 的截图使用的色彩空间。显示在 screen 上的图片要先转换成它，颜色才对。
+QColorSpace screenColorSpace(QScreen *screen);
 
 // 截取给定的每块显示器，本程序的窗口里只截取贴图和设置这类普通窗口。截图在后台完成，done 在主线程调用。
 void captureScreens(const QList<QScreen *> &screens, std::function<void(ScreenCaptureResult)> done);

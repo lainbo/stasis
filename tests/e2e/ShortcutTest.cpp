@@ -274,8 +274,8 @@ void ShortcutTest::unusableShortcutsAreExplained_data()
     // 单独一个字母会让用户在别的程序里打不出这个字母。
     add("截图只有字母", "截图", Qt::Key_X, {}, "要加上 ⌘、⌃ 或 ⌥，否则会影响打字");
     add("截图只加 Shift", "截图", Qt::Key_X, Qt::ShiftModifier, "要加上 ⌘、⌃ 或 ⌥，否则会影响打字");
-    add("固定上次复制的截图只有字母", "固定上次复制的截图", Qt::Key_X, {}, "要加上 ⌘、⌃ 或 ⌥，否则会影响打字");
-    add("两个全局快捷键相同", "固定上次复制的截图", Qt::Key_A, global, "⌃ ⌥ A 已用于“截图”，请换一个");
+    add("固定上次复制的图片只有字母", "固定上次复制的图片", Qt::Key_X, {}, "要加上 ⌘、⌃ 或 ⌥，否则会影响打字");
+    add("两个全局快捷键相同", "固定上次复制的图片", Qt::Key_A, global, "⌃ ⌥ A 已用于“截图”，请换一个");
     add("截图被占用", "截图", Qt::Key_X, Qt::ControlModifier, "⌘ X 不能用，可能被其他程序占用了，请换一个");
 }
 
@@ -384,7 +384,7 @@ void ShortcutTest::captureShortcutCanBeChanged()
 {
     openSettings();
     QCOMPARE(shownShortcut("截图"), nativeKeys("⌃ ⌥ A"));
-    QCOMPARE(shownShortcut("固定上次复制的截图"), nativeKeys("⌃ ⌥ V"));
+    QCOMPARE(shownShortcut("固定上次复制的图片"), nativeKeys("⌃ ⌥ V"));
     startChanging("截图");
     // 等用户按键时全部停用，否则按下现在的快捷键会开始截图，也录不到。
     QCOMPARE(registeredShortcut(captureCommand()), QKeySequence());
@@ -457,13 +457,13 @@ void ShortcutTest::swappedGlobalShortcutsCanBeRestored()
     const QKeySequence capture = captureCommand().defaultShortcut;
     const QKeySequence pin = pinCopiedCommand().defaultShortcut;
     changeShortcut("截图", Qt::Key_F1);
-    changeShortcut("固定上次复制的截图", capture[0].key(), capture[0].keyboardModifiers());
+    changeShortcut("固定上次复制的图片", capture[0].key(), capture[0].keyboardModifiers());
     changeShortcut("截图", pin[0].key(), pin[0].keyboardModifiers());
     QCOMPARE(registeredShortcut(captureCommand()), pin);
     QCOMPARE(registeredShortcut(pinCopiedCommand()), capture);
     restoreDefaultShortcuts("恢复默认");
     QCOMPARE(shortcutProblem("截图"), "");
-    QCOMPARE(shortcutProblem("固定上次复制的截图"), "");
+    QCOMPARE(shortcutProblem("固定上次复制的图片"), "");
     QCOMPARE(registeredShortcut(captureCommand()), capture);
     QCOMPARE(registeredShortcut(pinCopiedCommand()), pin);
 }
@@ -479,7 +479,7 @@ void ShortcutTest::takenDefaultGlobalShortcutIsReported()
     // 刚才在“标注”里，切回来才看得到原因。
     QCOMPARE(shownShortcut("截图"), nativeKeys("⌃ ⌥ A"));
     QCOMPARE(shortcutProblem("截图"), nativeKeys("⌃ ⌥ A 不能用，可能被其他程序占用了，请换一个"));
-    QCOMPARE(shortcutProblem("固定上次复制的截图"), "");
+    QCOMPARE(shortcutProblem("固定上次复制的图片"), "");
     QCOMPARE(registeredShortcut(captureCommand()), QKeySequence());
     changeShortcut("截图", Qt::Key_F1);
     QCOMPARE(shortcutProblem("截图"), "");

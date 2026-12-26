@@ -6,6 +6,7 @@
 
 #include <QBitArray>
 #include <QImage>
+#include <QPainter>
 #include <QRegularExpression>
 #include <QString>
 
@@ -99,12 +100,25 @@ bool isCertain(const ocr::Segment &segment)
     return segment.confidence > (segment.text.size() > 1 ? 0.85F : 0.95F);
 }
 
+// 其他程序里复制的图片可能背景透明，上面多数是深色的文字，垫上白色才认得出来。
+QImage onWhite(const QImage &image)
+{
+    if (!image.hasAlphaChannel())
+        return image;
+    QImage opaque(image.size(), QImage::Format_RGB32);
+    opaque.setDevicePixelRatio(image.devicePixelRatio());
+    opaque.fill(Qt::white);
+    QPainter(&opaque).drawImage(QPoint(), image);
+    return opaque;
+}
+
 } // namespace
 
 PrivateContent findPrivateContent(const QImage &image, const QList<QRegularExpression> &ownPatterns)
 {
+    const QImage opaque = onWhite(image);
     PrivateContent content;
-    for (const ocr::Segment &segment : ocr::recognizeSegments(image)) {
+    for (const ocr::Segment &segment : ocr::recognizeSegments(opaque)) {
         content.lines.append(withMargin(segment.box));
         const QBitArray secret = secretCharacters(segment.text, ownPatterns);
         if (isCertain(segment) || secret.count(true) > 0)
@@ -117,7 +131,7 @@ PrivateContent findPrivateContent(const QImage &image, const QList<QRegularExpre
                 content.secrets.append(withMargin(segment.rangeBox(from, to)));
         }
     }
-    for (const auto &[area, text] : ocr::findQrCodes(image)) {
+    for (const auto &[area, text] : ocr::findQrCodes(opaque)) {
         const int margin = area.width() / kCodeMarginRatio + 1;
         content.secrets.append(area.adjusted(-margin, -margin, margin, margin));
     }
@@ -127,7 +141,7 @@ PrivateContent findPrivateContent(const QImage &image, const QList<QRegularExpre
 QList<QRect> findTextLines(const QImage &image)
 try {
     QList<QRect> lines;
-    for (const ocr::Segment &segment : ocr::recognizeSegments(image)) {
+    for (const ocr::Segment &segment : ocr::recognizeSegments(onWhite(image))) {
         if (isCertain(segment))
             lines.append(withMargin(segment.box));
     }

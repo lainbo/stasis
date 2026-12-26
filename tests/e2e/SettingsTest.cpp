@@ -273,7 +273,7 @@ void SettingsTest::settingsAreGrouped()
     const QSize size = m_settings->size();
     const auto shows = [this](bool capture, bool tools) {
         return std::ranges::all_of(
-                   QStringList{"截图", "固定上次复制的截图", "长截图", "固定在屏幕", "OCR 提取文字", "保存", "复制"},
+                   QStringList{"截图", "固定上次复制的图片", "长截图", "固定在屏幕", "OCR 提取文字", "保存", "复制"},
                    [&](const QString &name) { return showsShortcut(name) == capture; })
             && std::ranges::all_of(toolSpecs(),
                                    [&](const ToolSpec &spec) { return showsShortcut(spec.name) == tools; });

@@ -153,6 +153,16 @@ bool draw(CGImageRef cgImage, QImage &image, CGColorSpaceRef colorSpace)
     return true;
 }
 
+QColorSpace toQColorSpace(CGColorSpaceRef colorSpace)
+{
+    CFDataRef icc = CGColorSpaceCopyICCData(colorSpace);
+    if (!icc)
+        return {};
+    const QByteArray data = QByteArray::fromCFData(icc);
+    CFRelease(icc);
+    return QColorSpace::fromIccProfile(data);
+}
+
 // 把截图转换到显示器自己的色彩空间。Qt 绘制窗口时按显示器的色彩空间解释像素，
 // 这样冻结画面和真实屏幕完全一致，导出的图片也带着同样的色彩配置。
 QImage toQImage(CGImageRef cgImage, NSColorSpace *colorSpace, const QRect &geometry)
@@ -168,10 +178,7 @@ QImage toQImage(CGImageRef cgImage, NSColorSpace *colorSpace, const QRect &geome
     // 截屏画面不透明，按不透明格式处理，绘制时可以直接复制像素。
     image.reinterpretAsFormat(QImage::Format_RGB32);
     image.setDevicePixelRatio(qreal(width) / geometry.width());
-    if (CFDataRef icc = CGColorSpaceCopyICCData(cgColorSpace)) {
-        image.setColorSpace(QColorSpace::fromIccProfile(QByteArray::fromCFData(icc)));
-        CFRelease(icc);
-    }
+    image.setColorSpace(toQColorSpace(cgColorSpace));
     return image;
 }
 
@@ -345,6 +352,13 @@ void prepareScreenCapture()
                                      configuration:[[SCStreamConfiguration alloc] init]
                                           delegate:nil];
     });
+}
+
+QColorSpace screenColorSpace(QScreen *screen)
+{
+    const QColorSpace colorSpace = toQColorSpace(nativeScreen(screen).colorSpace.CGColorSpace);
+    // Qt 不能把颜色转换到某些显示器校准软件生成的色彩配置。
+    return colorSpace.isValidTarget() ? colorSpace : QColorSpace::SRgb;
 }
 
 void captureScreens(const QList<QScreen *> &screens, std::function<void(ScreenCaptureResult)> done)

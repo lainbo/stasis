@@ -9,6 +9,9 @@ namespace stasis::output {
 
 void copyImage(const QImage &image);
 
+// 剪贴板里的图片。复制的是文件时，读取其中第一个图片文件。没有图片时为空。
+QImage copiedImage();
+
 // 截图可以保存成的格式。
 struct ImageFormat {
     // 文件的扩展名，也是保存设置时用的名字。

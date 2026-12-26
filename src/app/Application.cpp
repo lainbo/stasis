@@ -121,10 +121,8 @@ void Application::pinCopied()
 {
     if (m_capturing || m_prompting)
         return;
-    if (hasCopiedScreenshot())
-        pinCopiedScreenshot();
-    else
-        showWarning(tr("还没有复制过截图"), tr("先截图并复制，再固定在屏幕上。重启 Stasis 后要重新复制。"));
+    if (!pinCopiedImage())
+        showWarning(tr("没有可以固定的图片"), tr("先截图并复制，或者在其他程序里复制一张图片。"));
 }
 
 void Application::openSettings()

@@ -527,11 +527,10 @@ void PinTest::copiedScreenshotCanBePinnedLater()
     const QImage expected = exported();
     clickButton(toolbar(), "复制");
     QVERIFY(!m_overlay->isVisible());
-    QVERIFY(hasCopiedScreenshot());
     QVERIFY(pins().isEmpty());
     // 中间又复制了别的内容，固定的仍然是截图，剪贴板不变。
     QGuiApplication::clipboard()->setText("别的内容");
-    pinCopiedScreenshot();
+    QVERIFY(pinCopiedImage());
     QCOMPARE(pins().size(), 1);
     PinnedImage *pin = pins().first();
     QVERIFY(pin->isVisible());
@@ -540,12 +539,12 @@ void PinTest::copiedScreenshotCanBePinnedLater()
     QCOMPARE(QGuiApplication::clipboard()->text(), "别的内容");
 
     // 已经固定着时，再按一次不会在同一个位置多叠一张。
-    pinCopiedScreenshot();
+    QVERIFY(pinCopiedImage());
     QCOMPARE(pins(), QList{pin});
     // 关掉以后可以再固定。
     doubleClick(pin, {200, 100});
     QVERIFY(QTest::qWaitFor([&] { return pins().isEmpty(); }));
-    pinCopiedScreenshot();
+    QVERIFY(pinCopiedImage());
     QCOMPARE(pins().size(), 1);
     pin = pins().first();
     QCOMPARE(pin->geometry(), kSelection);
@@ -555,7 +554,7 @@ void PinTest::copiedScreenshotCanBePinnedLater()
     open({plainFrame()});
     drag(m_overlay, selection.topLeft(), selection.topLeft() + QPoint(selection.width(), selection.height()));
     QTest::keyClick(m_overlay, Qt::Key_Return);
-    pinCopiedScreenshot();
+    QVERIFY(pinCopiedImage());
     QCOMPARE(pins().size(), 2);
     QVERIFY(std::ranges::any_of(pins(), [&](const PinnedImage *other) { return other->geometry() == selection; }));
     QCOMPARE(pin->geometry(), kSelection);
@@ -569,11 +568,11 @@ void PinTest::copiedPinCanBePinnedAgain()
     QCOMPARE(pin->pos(), QPoint(-60, 180));
     const QImage image = copiedPin(pin);
     // 它自己还在屏幕上，不用再固定一张。
-    pinCopiedScreenshot();
+    QVERIFY(pinCopiedImage());
     QCOMPARE(pins(), QList{pin});
     doubleClick(pin, {100, 50});
     QVERIFY(QTest::qWaitFor([&] { return pins().isEmpty(); }));
-    pinCopiedScreenshot();
+    QVERIFY(pinCopiedImage());
     QCOMPARE(pins().size(), 1);
     // 整张都在屏幕里。
     QCOMPARE(pins().first()->geometry(), QRect(0, 180, 200, 100));
@@ -586,7 +585,7 @@ void PinTest::copiedScreenshotOutlivesItsScreen()
     open({plainFrame({5000, 0})});
     drag(m_overlay, {100, 100}, {300, 200});
     QTest::keyClick(m_overlay, Qt::Key_Return);
-    pinCopiedScreenshot();
+    QVERIFY(pinCopiedImage());
     QCOMPARE(pins().size(), 1);
     QCOMPARE(pins().first()->size(), QSize(200, 100));
     QVERIFY(QGuiApplication::primaryScreen()->geometry().contains(pins().first()->geometry()));
