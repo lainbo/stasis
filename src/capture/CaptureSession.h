@@ -18,6 +18,7 @@ class ScreenRecorder;
 class ScrollCapture;
 class TargetPicker;
 class ToolState;
+enum class RecordingState;
 
 // 一次截图：每块显示器一个覆盖窗口，同一时间只有一个选区。
 // 选区确定后可以画标注，然后复制、保存或固定在屏幕上，结束截图。长截图在滚动截取和画标注之间来回切换。
@@ -38,8 +39,8 @@ public:
 signals:
     // 截图界面已经关闭，可以销毁这个对象。
     void finished();
-    // 开始录屏，或者不再录了。
-    void recordingChanged(bool recording);
+    // 开始录屏、暂停、继续，或者不再录了。
+    void recordingChanged(RecordingState state);
 
 private:
     CaptureOverlay *selectedOverlay() const;

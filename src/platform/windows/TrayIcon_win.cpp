@@ -4,6 +4,8 @@
 #include <QPainter>
 #include <QPixmap>
 #include <QPointer>
+#include <QResource>
+#include <QSvgRenderer>
 #include <QSystemTrayIcon>
 #include <QWinEventNotifier>
 
@@ -49,26 +51,25 @@ QWinEventNotifier *watchTaskbar(QObject *parent, std::function<void()> changed)
     return notifier;
 }
 
+// 黑色换成白色，其他颜色不变。
 QIcon whiteIcon(const QString &path)
 {
-    QPixmap pixmap = QIcon(path).pixmap(kLargestIcon, kLargestIcon);
+    QByteArray svg = QResource(path).uncompressedData();
+    svg.replace("black", "white");
+    QPixmap pixmap(kLargestIcon, kLargestIcon);
+    pixmap.fill(Qt::transparent);
     QPainter painter(&pixmap);
-    painter.setCompositionMode(QPainter::CompositionMode_SourceIn);
-    painter.fillRect(pixmap.rect(), Qt::white);
+    QSvgRenderer(svg).render(&painter);
     painter.end();
     return pixmap;
 }
 
 } // namespace
 
-void setTrayIcon(QSystemTrayIcon *tray, const QString &path, bool isMask)
+void setTrayIcon(QSystemTrayIcon *tray, const QString &path, bool /*isMask*/)
 {
     static QPointer<QWinEventNotifier> watcher;
     delete watcher;
-    if (!isMask) {
-        tray->setIcon(QIcon(path));
-        return;
-    }
     const auto show = [tray, path] { tray->setIcon(isTaskbarLight() ? QIcon(path) : whiteIcon(path)); };
     watcher = watchTaskbar(tray, show);
     show();

@@ -488,14 +488,14 @@ void ScreenRecorder::setPaused(bool paused)
                                                  : QStringLiteral(":/icons/record-pause.svg")));
     m_pauseAction->setToolTip(paused ? tr("接着录到同一个文件里") : tr("暂停录制，之后可以接着录"));
     m_frame->setColor(paused ? kAccent : ui::kPrimaryColor);
-    emit recordingChanged(!paused);
+    emit recordingChanged(paused ? RecordingState::Paused : RecordingState::Recording);
 }
 
 void ScreenRecorder::stopWatching()
 {
     m_clicks.reset();
     m_keys.reset();
-    emit recordingChanged(false);
+    emit recordingChanged(RecordingState::Stopped);
 }
 
 void ScreenRecorder::stopRecording()

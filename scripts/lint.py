@@ -38,9 +38,11 @@ DOC_SUFFIXES = {".md", ".mdc", ".mdx", ".txt", ".rst", ".adoc"}
 # 测试随着功能一直增加，放在一个文件里会越来越难读，改一行也要全部重新编译。
 MAX_TEST_LINES = 1000
 
-# 面板里的图标按这几个颜色替换成深色外观的颜色，写成别的值不会跟着变。菜单栏图标不经过替换，颜色不检查。
+# 面板里的图标按这几个颜色替换成深色外观的颜色，写成别的值不会跟着变。
 ICON_COLORS = {"none", "#3a3a3c", "#fff"}
-MENU_BAR_ICONS = {"tray.svg", "tray-recording.svg"}
+# 菜单栏图标里的 black 换成在菜单栏或任务栏上看得清的颜色，红点和蓝点不变。
+MENU_BAR_ICONS = {"tray.svg", "tray-recording.svg", "tray-paused.svg"}
+MENU_BAR_COLORS = {"none", "black", "#ff3b30", "#0a84ff"}
 # QtSvg 对滤镜、遮罩和样式表的支持不完整，<text> 会跟着电脑上的字体变。
 ICON_ELEMENTS = {"path", "rect", "circle", "ellipse"}
 
@@ -150,6 +152,9 @@ def check_icon(path, primary_color):
         if element is not root and name not in ICON_ELEMENTS:
             errors.append(f"{path}: 不能用 <{name}>，只用 {'、'.join(sorted(ICON_ELEMENTS))}")
         if path.name in MENU_BAR_ICONS:
+            for key in ("fill", "stroke"):
+                if element.get(key, "none") not in MENU_BAR_COLORS:
+                    errors.append(f"{path}: {key} 不能用 {element.get(key)}，菜单栏图标只用 {'、'.join(sorted(MENU_BAR_COLORS))}")
             continue
         for key in ("fill", "stroke"):
             color = element.get(key, "none")

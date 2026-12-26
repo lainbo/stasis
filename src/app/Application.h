@@ -12,6 +12,7 @@ namespace stasis {
 
 class CaptureSession;
 class GlobalShortcuts;
+enum class RecordingState;
 
 namespace settings {
 class SettingsWindow;
@@ -44,8 +45,8 @@ private:
     // 启动以后先完成第一次截图才需要的初始化，不显示任何窗口。
     void prepareCapture();
     void setCapturing(bool capturing);
-    // 换菜单栏图标，看得出是不是正在录屏。
-    void showRecording(bool recording);
+    // 换菜单栏图标，看得出是正在录屏、暂停了，还是没有在录。
+    void showRecording(RecordingState state);
     void showPermissionHelp();
     // problems 是没能注册的快捷键。
     void showShortcutProblems(const QStringList &problems);

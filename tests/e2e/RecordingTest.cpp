@@ -1,5 +1,7 @@
 #include "support/Fixture.h"
 
+#include "capture/ScreenRecorder.h"
+
 #include <QApplication>
 #include <QClipboard>
 #include <QImageReader>
@@ -67,6 +69,8 @@ private:
     bool isRecordingOptionOn(const QString &text) const;
     // 剪贴板里的文件。
     QString copiedFile() const;
+    // changes 记下的 recordingChanged 信号依次通知了哪些状态。
+    static QList<RecordingState> states(const QSignalSpy &changes);
 };
 
 void RecordingTest::startRecording(const QStringList &options, const QRect &selection)
@@ -101,6 +105,14 @@ bool RecordingTest::isRecordingOptionOn(const QString &text) const
 QString RecordingTest::copiedFile() const
 {
     return QGuiApplication::clipboard()->mimeData()->urls().value(0).toLocalFile();
+}
+
+QList<RecordingState> RecordingTest::states(const QSignalSpy &changes)
+{
+    QList<RecordingState> states;
+    for (const QVariantList &arguments : changes)
+        states.append(arguments.first().value<RecordingState>());
+    return states;
 }
 
 void RecordingTest::clicksAreShownInRecording_data()
@@ -518,7 +530,7 @@ void RecordingTest::recordingCanBePaused()
     QCOMPARE(recordingStatus(), "00:06");
     // 前后两段在同一个文件里。
     QCOMPARE(FakeRecording::current->options.mp4Path, path);
-    QCOMPARE(changes, (QList<QVariantList>{{true}, {false}, {true}}));
+    QCOMPARE(states(changes), (QList{RecordingState::Recording, RecordingState::Paused, RecordingState::Recording}));
     finishRecording();
     QCOMPARE(savedRecordings().size(), 1);
 }
@@ -703,16 +715,16 @@ void RecordingTest::recordingCanBeDiscarded()
     QCOMPARE(savedRecordings(), QStringList());
 }
 
-// 菜单栏图标只在录制时变化，由 Application 按这个信号更换。
+// 菜单栏图标在录制和暂停时变化，由 Application 按这个信号更换。
 void RecordingTest::menuBarIconShowsRecording()
 {
     for (const QString &button : {"完成", "复制", "放弃"}) {
         openRecorder();
         QSignalSpy changes(m_session.get(), &CaptureSession::recordingChanged);
         clickButton(recordingBar(), "开始录制");
-        QCOMPARE(changes, QList<QVariantList>{{true}});
+        QCOMPARE(states(changes), QList{RecordingState::Recording});
         finishRecording(button);
-        QCOMPARE(changes, (QList<QVariantList>{{true}, {false}}));
+        QCOMPARE(states(changes), (QList{RecordingState::Recording, RecordingState::Stopped}));
     }
 }
 

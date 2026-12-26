@@ -3,6 +3,7 @@
 #include "capture/CaptureSession.h"
 #include "capture/CopiedScreenshot.h"
 #include "capture/GlobalShortcuts.h"
+#include "capture/ScreenRecorder.h"
 #include "capture/Shortcuts.h"
 #include "output/ImageOutput.h"
 #include "platform/GlobalHotkey.h"
@@ -73,7 +74,7 @@ Application::Application(QObject *parent)
     m_menu.addAction(tr("退出 Stasis"), qApp, &QApplication::quit);
     qApp->installEventFilter(this);
 
-    showRecording(false);
+    showRecording(RecordingState::Stopped);
     m_trayIcon.setContextMenu(&m_menu);
 #ifdef Q_OS_WIN
     // Windows 上只有右键打开菜单。
@@ -151,13 +152,20 @@ void Application::setCapturing(bool capturing)
     output::setCapturing(capturing);
 }
 
-void Application::showRecording(bool recording)
+void Application::showRecording(RecordingState state)
 {
-    // 录制时保留图标自己的红色。
-    platform::setTrayIcon(&m_trayIcon,
-                          recording ? QStringLiteral(":/icons/tray-recording.svg") : QStringLiteral(":/icons/tray.svg"),
-                          !recording);
-    m_trayIcon.setToolTip(recording ? tr("Stasis 正在录屏") : QStringLiteral("Stasis"));
+    switch (state) {
+    case RecordingState::Stopped:
+        platform::setTrayIcon(&m_trayIcon, QStringLiteral(":/icons/tray.svg"), true);
+        break;
+    case RecordingState::Recording:
+        platform::setTrayIcon(&m_trayIcon, QStringLiteral(":/icons/tray-recording.svg"), false);
+        break;
+    case RecordingState::Paused:
+        platform::setTrayIcon(&m_trayIcon, QStringLiteral(":/icons/tray-paused.svg"), false);
+        break;
+    }
+    m_trayIcon.setToolTip(state == RecordingState::Recording ? tr("Stasis 正在录屏") : QStringLiteral("Stasis"));
 }
 
 void Application::startCapture()

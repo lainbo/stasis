@@ -28,6 +28,8 @@ namespace stasis {
 
 class CaptureToolbar;
 
+enum class RecordingState { Stopped, Recording, Paused };
+
 // 录屏的过程。截图窗口收起，露出真实的画面，屏幕上只有一圈边框标出录制的范围，和它旁边的工具栏。
 // 先调整范围，选录什么、录成什么格式，再开始录，录完自动保存或者复制。录好的画面里没有这些窗口。
 class ScreenRecorder : public QObject {
@@ -50,7 +52,7 @@ public:
 
 signals:
     // 开始录制或继续，或者暂停、不再录了。
-    void recordingChanged(bool recording);
+    void recordingChanged(RecordingState state);
     // 录屏已经复制、保存或放弃，窗口可能还在。
     void finished();
 
