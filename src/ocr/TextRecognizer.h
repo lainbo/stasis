@@ -14,6 +14,8 @@ struct Segment {
     QString text;
     // text 里每个字符的中心到 box 左边的距离。
     QList<int> centers;
+    // 识别模型对每个字符的平均把握，从 0 到 1。照片里被当成文字的图案，把握通常很低。
+    float confidence = 0;
 
     // 从第 from 个到第 to 个字符的范围，不包括第 to 个。
     QRect rangeBox(qsizetype from, qsizetype to) const;

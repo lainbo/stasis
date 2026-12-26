@@ -8,29 +8,48 @@
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
+#include <numeric>
 
 namespace stasis::annotation {
 
 namespace {
 
-// 在 area 里随机取一些像素求平均。截图是 32 位不透明像素。
-QRgb sampledColor(const QImage &source, const QRect &area, QRandomGenerator &random)
+// 边长为 size 的方格取多少个像素。
+int sampleCount(int size)
 {
     // 取得越少越难推断原文，但相邻方块的深浅也越乱。
-    constexpr int count = 48;
-    int red = 0;
-    int green = 0;
-    int blue = 0;
+    constexpr int most = 48;
+    constexpr int fullSize = 32;
+    // 方格越小，盖住同一个字的方格越多。按面积少取，取的像素总数不增加。
+    return std::min(most, most * size * size / (fullSize * fullSize));
+}
+
+// 盖住文字的方块里，笔画的颜色最多占这么多。看起来和直接取色时的深浅接近。
+constexpr double kMostInk = 0.45;
+
+// region 的面积。
+int sizeOf(const QRegion &region)
+{
+    return std::accumulate(region.begin(), region.end(), 0,
+                           [](int sum, const QRect &rect) { return sum + rect.width() * rect.height(); });
+}
+
+// 在 region 里随机取 count 个像素求平均。单位是像素，截图是 32 位不透明像素。
+QVector3D sampledColor(const QImage &source, const QRegion &region, int count, QRandomGenerator &random)
+{
+    const int total = sizeOf(region);
+    QVector3D sum;
     for (int i = 0; i < count; ++i) {
-        const int x = random.bounded(area.left(), area.right() + 1);
-        const int y = random.bounded(area.top(), area.bottom() + 1);
-        const QRgb pixel = reinterpret_cast<const QRgb *>(source.constScanLine(y))[x];
-        red += qRed(pixel);
-        green += qGreen(pixel);
-        blue += qBlue(pixel);
+        int index = random.bounded(total);
+        const QRect *rect = region.begin();
+        for (; index >= rect->width() * rect->height(); ++rect)
+            index -= rect->width() * rect->height();
+        const int x = rect->x() + index % rect->width();
+        const int y = rect->y() + index / rect->width();
+        sum += toVector(reinterpret_cast<const QRgb *>(source.constScanLine(y))[x]);
     }
-    const auto mean = [](int sum) { return (sum + count / 2) / count; };
-    return qRgb(mean(red), mean(green), mean(blue));
+    return sum / count;
 }
 
 // OKLab 颜色，lightness 从 0 到 1。lightness 相差同样多时，不同颜色看起来的明暗差别也接近。
@@ -114,7 +133,51 @@ QRect areaOf(const Picture &picture)
     return QRectF(picture.position, picture.image.deviceIndependentSize()).toAlignedRect();
 }
 
+// 画布上 pos 处的颜色，在 picture 外面时取最近的像素。
+QRgb nearestPixel(const Picture &picture, const QPointF &pos)
+{
+    const QPointF inside = (pos - picture.position) * picture.image.devicePixelRatio();
+    return picture.image.pixel(std::clamp(int(std::floor(inside.x())), 0, picture.image.width() - 1),
+                               std::clamp(int(std::floor(inside.y())), 0, picture.image.height() - 1));
+}
+
+// 画布上的 area 是 picture 的哪些像素，至少有一个。area 不能超出 picture。
+QRect pixelsOf(const Picture &picture, const QRect &area)
+{
+    const qreal scale = picture.image.devicePixelRatio();
+    const QRect rect = area.translated(-picture.position);
+    const QPoint start = rect.topLeft() * scale;
+    const QPoint end = QPoint(rect.x() + rect.width(), rect.y() + rect.height()) * scale;
+    const QPoint last(picture.image.width() - 1, picture.image.height() - 1);
+    const QPoint first(std::min(start.x(), last.x()), std::min(start.y(), last.y()));
+    return {first, QPoint(std::clamp(end.x() - 1, first.x(), last.x()), std::clamp(end.y() - 1, first.y(), last.y()))};
+}
+
 } // namespace
+
+MosaicTextures::TextLine::TextLine(const Picture &picture, const QRect &area)
+    : area(area)
+    // 画面里可能只有这行文字，四周没有地方取色，就用边上的颜色。
+    , background(*Background::around(area.size(), picture.image.devicePixelRatio(), [&](const QPointF &pos) {
+        return nearestPixel(picture, QRectF(area).center() + pos);
+    }))
+{
+    // 和背景差得最多的一小部分像素，就是笔画的颜色。
+    constexpr qreal enough = 1000;
+    const qreal step = std::max(1 / picture.image.devicePixelRatio(), std::sqrt(area.width() * area.height() / enough));
+    QList<std::pair<float, QVector3D>> pixels;
+    for (qreal y = 0; y < area.height(); y += step) {
+        for (qreal x = 0; x < area.width(); x += step) {
+            const QPointF pos = area.topLeft() + QPointF(x, y);
+            const QVector3D color = toVector(nearestPixel(picture, pos));
+            pixels.append({(color - background.at(pos - QRectF(area).center())).lengthSquared(), color});
+        }
+    }
+    const qsizetype count = pixels.size() / 20 + 1;
+    std::ranges::nth_element(pixels, pixels.begin() + count - 1, std::greater(), &std::pair<float, QVector3D>::first);
+    for (const auto &[difference, color] : pixels.first(count))
+        ink += color / count;
+}
 
 MosaicTextures::MosaicTextures(const QList<Picture> &pictures)
     : m_pictures(pictures)
@@ -133,6 +196,9 @@ void MosaicTextures::setPictures(const QList<Picture> &pictures)
     m_pictures = pictures;
     ++m_version;
     m_blocks.clear();
+    m_read = {};
+    m_lines.clear();
+    m_text = {};
 }
 
 void MosaicTextures::updatePictures(const QList<Picture> &pictures, const QRegion &changed)
@@ -142,6 +208,11 @@ void MosaicTextures::updatePictures(const QList<Picture> &pictures, const QRegio
         return;
     m_pictures = pictures;
     ++m_version;
+    clearBlocks(changed);
+}
+
+void MosaicTextures::clearBlocks(const QRegion &changed)
+{
     for (const auto &[size, grid] : m_blocks.asKeyValueRange()) {
         QPainter painter(&grid.tiles);
         painter.setCompositionMode(QPainter::CompositionMode_Clear);
@@ -157,19 +228,64 @@ void MosaicTextures::updatePictures(const QList<Picture> &pictures, const QRegio
     }
 }
 
-QRgb MosaicTextures::blockColor(const QRect &block, const QRect &sample) const
+QList<Picture> MosaicTextures::picturesIn(const QRect &area) const
+{
+    QList<Picture> pictures;
+    for (const Picture &picture : m_pictures) {
+        const QRect part = area & areaOf(picture);
+        if (part.isEmpty())
+            continue;
+        pictures.append({picture.image.copy(pixelsOf(picture, part)), part.topLeft()});
+    }
+    return pictures;
+}
+
+void MosaicTextures::setText(const QRect &area, const QList<QRect> &lines)
+{
+    if (isRead(area))
+        return;
+    m_read += area;
+    QRegion added;
+    for (const Picture &picture : std::as_const(m_pictures)) {
+        for (const QRect &line : lines) {
+            const QRect part = line & areaOf(picture);
+            // 同一行再识别一次，范围会差几个像素，已经换过的颜色不用再变。
+            if (4 * sizeOf(QRegion(part) - m_text) <= sizeOf(part))
+                continue;
+            m_lines.append(TextLine(picture, part));
+            m_text += part;
+            added += part;
+        }
+    }
+    clearBlocks(added);
+}
+
+QRgb MosaicTextures::blockColor(const QRect &block, const QRect &sample, int count) const
 {
     for (const Picture &picture : m_pictures) {
-        const QRect area = areaOf(picture);
-        if (!area.intersects(block))
-            continue;
-        const QImage &image = picture.image;
-        const qreal scale = image.devicePixelRatio();
         // 每块屏幕的色彩空间不同，只从一块取色。
-        const QRect part = (sample & area).translated(-picture.position);
-        const QPoint start = part.topLeft() * scale;
-        const QPoint end = QPoint(part.x() + part.width(), part.y() + part.height()) * scale;
-        return sampledColor(image, QRect(start, end - QPoint(1, 1)) & image.rect(), m_random);
+        QRegion rest = block & areaOf(picture);
+        if (rest.isEmpty())
+            continue;
+        const int whole = sizeOf(rest);
+        QVector3D color;
+        for (const TextLine &line : m_lines) {
+            const QRegion part = line.area.intersects(block) ? rest & line.area : QRegion();
+            if (part.isEmpty())
+                continue;
+            const QPointF middle = QRectF(part.boundingRect()).center() - QRectF(line.area).center();
+            const QVector3D background = line.background.at(middle);
+            const float ratio = float(kMostInk * m_random.generateDouble());
+            color += (background + (line.ink - background) * ratio) * sizeOf(part) / whole;
+            rest -= part;
+        }
+        if (!rest.isEmpty()) {
+            QRegion pixels;
+            for (const QRect &rect : QRegion(sample & areaOf(picture)) - m_text)
+                pixels += pixelsOf(picture, rect);
+            color += sampledColor(picture.image, pixels, count, m_random) * sizeOf(rest) / whole;
+        }
+        return toRgb(color);
     }
     // 没有屏幕的地方是黑色。
     return qRgb(0, 0, 0);
@@ -202,7 +318,7 @@ QBrush MosaicTextures::pixelBlocks(int size) const
                 const int top =
                     std::clamp(y * size - size / 2, m_selection.top(), m_selection.bottom() + 1 - sample.height());
                 const QRect block = QRect(x * size, y * size, size, size) & m_selection;
-                tiles.setPixel(tile, blockColor(block, QRect(QPoint(left, top), sample)));
+                tiles.setPixel(tile, blockColor(block, QRect(QPoint(left, top), sample), sampleCount(size)));
             }
         }
         grid = {tiles, extent, visible};
@@ -265,6 +381,11 @@ QBrush MosaicRectangle::barcodeBrush() const
     return brush;
 }
 
+QRect MosaicRectangle::pixelArea() const
+{
+    return style().variant == MosaicTextures::Pixels ? bounds().toAlignedRect() : QRect();
+}
+
 void MosaicRectangle::paint(QPainter &painter, const QColorTransform &toTarget) const
 {
     // 覆盖边缘也只取原图或纹理中的一种颜色，不混入被遮挡的像素。
@@ -297,20 +418,31 @@ void MosaicStroke::translate(const QPointF &offset)
     }
 }
 
-QPainterPath MosaicStroke::outline(const QPainterPath &path) const
+QRect MosaicStroke::pixelArea() const
 {
-    QPainterPath area;
-    if (path.isEmpty()) {
+    QRectF area;
+    if (m_style.variant == MosaicTextures::Pixels) {
+        for (const Part &part : m_parts)
+            area |= outline(part).controlPointRect();
+    }
+    return area.toAlignedRect();
+}
+
+const QPainterPath &MosaicStroke::outline(const Part &part) const
+{
+    if (!part.area.isEmpty())
+        return part.area;
+    if (part.path.isEmpty()) {
         const qreal radius = m_style.width / 2.0;
-        area.addEllipse(path.currentPosition(), radius, radius);
+        part.area.addEllipse(part.path.currentPosition(), radius, radius);
     } else {
         QPainterPathStroker stroker;
         stroker.setWidth(m_style.width);
         stroker.setCapStyle(Qt::RoundCap);
         stroker.setJoinStyle(Qt::RoundJoin);
-        area = stroker.createStroke(path);
+        part.area = stroker.createStroke(part.path);
     }
-    return area;
+    return part.area;
 }
 
 void MosaicStroke::paint(QPainter &painter, const QColorTransform &toTarget) const
@@ -320,10 +452,9 @@ void MosaicStroke::paint(QPainter &painter, const QColorTransform &toTarget) con
     const QRectF clip = painter.clipBoundingRect();
     const QBrush brush = m_textures->brush(m_style, toTarget);
     for (const Part &part : m_parts) {
-        if (part.area.isEmpty())
-            part.area = outline(part.path);
-        if (!painter.hasClipping() || clip.intersects(part.area.controlPointRect()))
-            painter.fillPath(part.area, brush);
+        const QPainterPath &area = outline(part);
+        if (!painter.hasClipping() || clip.intersects(area.controlPointRect()))
+            painter.fillPath(area, brush);
     }
     painter.restore();
 }

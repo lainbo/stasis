@@ -7,6 +7,7 @@
 #include <QSettings>
 
 #include <array>
+#include <cmath>
 
 // 手动画的马赛克。
 class MosaicTest : public Fixture {
@@ -23,6 +24,7 @@ private slots:
     void continuousMosaicStroke();
     void mosaicModeAfterReselecting();
     void mosaicSuppressesFineDetail();
+    void smallBlocksVaryMore();
     void mosaicKeepsMutedColors();
     void mosaicStaysPutWhenCropping();
     void mosaicSamplesSurroundings();
@@ -222,23 +224,51 @@ void MosaicTest::mosaicSuppressesFineDetail()
     QCOMPARE(blocks->value(), 16);
     drag(m_overlay, {85, 65}, {315, 195});
     const QImage covered = exported();
-    // 等宽黑白细线混成深浅略有不同的中灰，选区外的红色不能混入边缘。
+    // 等宽黑白细线混成深浅不同的灰色，选区外的红色不能混入边缘。
     // 取色是随机的，这里的范围是理论波动的 5 倍以上，正常情况不会超出。
     qint64 sum = 0;
+    int extreme = 0;
     for (int y = 0; y < covered.height(); ++y) {
         for (int x = 0; x < covered.width(); ++x) {
             const QRgb pixel = covered.pixel(x, y);
             QCOMPARE(qRed(pixel), qGreen(pixel));
             QCOMPARE(qGreen(pixel), qBlue(pixel));
-            QVERIFY(std::abs(qRed(pixel) - 128) < 115);
+            extreme += std::abs(qRed(pixel) - 128) > 115;
             sum += qRed(pixel);
         }
     }
-    QVERIFY(std::abs(sum / (covered.width() * covered.height()) - 128) < 15);
+    const int area = covered.width() * covered.height();
+    QVERIFY(extreme < area / 20);
+    QVERIFY(std::abs(sum / area - 128) < 22);
     blocks->setValue(52);
     openWithSelection();
     QVERIFY(openTool(toolSpec(Tool::Mosaic)));
     QCOMPARE(propertyBar()->findChild<QSlider *>("blockSize")->value(), 52);
+}
+
+void MosaicTest::smallBlocksVaryMore()
+{
+    auto frame = plainFrame();
+    for (int y = 0; y < frame.image.height(); ++y)
+        for (int x = 0; x < frame.image.width(); ++x)
+            frame.image.setPixel(x, y, x % 2 ? qRgb(255, 255, 255) : qRgb(0, 0, 0));
+    openWithSelection(frame);
+    QVERIFY(openTool(toolSpec(Tool::Mosaic)));
+    auto *blocks = propertyBar()->findChild<QSlider *>("blockSize");
+    QVERIFY(blocks);
+    drag(m_overlay, {90, 70}, {630, 390});
+    // 整片图案相同，方块之间的深浅差别全部来自随机取色。
+    const auto spread = [&](int size) {
+        blocks->setValue(size);
+        const QImage covered = exported();
+        double squares = 0;
+        for (int y = 0; y < covered.height(); ++y)
+            for (int x = 0; x < covered.width(); ++x)
+                squares += std::pow(qRed(covered.pixel(x, y)) - 127.5, 2);
+        return std::sqrt(squares / (covered.width() * covered.height()));
+    };
+    // 方块小，露出的细节多，要用更乱的颜色挡住。理论上是默认大小的两倍。
+    QVERIFY(spread(16) > spread(32) * 1.5);
 }
 
 void MosaicTest::mosaicKeepsMutedColors()

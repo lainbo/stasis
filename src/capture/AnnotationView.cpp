@@ -44,6 +44,8 @@ constexpr int kDimmingPerStep = 5;
 constexpr int kAdjustingPause = 500;
 // 绘图引擎一次最多画 32767 像素宽或高的图片，更大的长图分块画。
 constexpr int kPaintBlock = 8192;
+// 识别像素马赛克盖住的文字时，四周多看这么宽，边上只盖住一部分的文字才认得出来。
+constexpr int kReadingMargin = 16;
 
 } // namespace
 
@@ -519,8 +521,8 @@ void AnnotationView::startSmartMosaic()
     updatePanels();
 
     const QImage image = exportedImage({});
-    const auto showContent = [this, origin = exportedArea().topLeft(), bounds = image.rect(),
-                              scale = image.devicePixelRatio(), style = m_tools->style(),
+    const auto showContent = [this, exported = exportedArea(), bounds = image.rect(), scale = image.devicePixelRatio(),
+                              style = m_tools->style(),
                               version = m_annotations.canvasVersion()](const PrivateContent &content) {
         m_propertyBar->setSmartMosaicEnabled(true);
         // 识别时鼠标可能移到了另一块屏幕。
@@ -534,17 +536,20 @@ void AnnotationView::startSmartMosaic()
         }
         const auto toCanvas = [&](const QRect &found) {
             const QRect rect = found & bounds;
-            return QRectF(origin + QPointF(rect.topLeft()) / scale, QSizeF(rect.size()) / scale);
+            return QRectF(exported.topLeft() + QPointF(rect.topLeft()) / scale, QSizeF(rect.size()) / scale);
         };
         QList<QRectF> lines;
         for (const QRect &line : content.lines)
             lines.append(toCanvas(line));
         annotations.setTextLines(lines);
-        QRectF changed;
+        QList<QRect> certainLines;
+        for (const QRect &line : content.certainLines)
+            certainLines.append(toCanvas(line).toAlignedRect());
+        holder->m_textures->setText(exported, certainLines);
         for (const QRect &secret : content.secrets) {
             // 之前已经盖住的不再叠一层。
             if (const QRectF area = toCanvas(secret); !annotations.hasMosaicAt(area.center()))
-                changed |= annotations.add(holder->createMosaic(style, area));
+                annotations.add(holder->createMosaic(style, area));
         }
         if (!content.secrets.isEmpty())
             bar->setSmartMosaicStatus(tr("盖住了 %1 处，漏掉的点一下补上").arg(content.secrets.size()));
@@ -552,7 +557,7 @@ void AnnotationView::startSmartMosaic()
             bar->setSmartMosaicStatus(tr("没有找到隐私信息，点文字盖住整行"));
         else
             bar->setSmartMosaicStatus(tr("没有识别到文字，请手动打码"));
-        holder->updateAnnotations(changed);
+        holder->updateAnnotations(holder->visibleArea());
         holder->updatePanels();
     };
     QtConcurrent::run(findPrivateContent, image, mosaicPatterns()).then(this, showContent).onFailed(this, [this] {
@@ -561,6 +566,63 @@ void AnnotationView::startSmartMosaic()
         holder->m_propertyBar->setSmartMosaicStatus(tr("没能识别文字，请手动打码"));
         holder->updatePanels();
     });
+}
+
+void AnnotationView::startReading()
+{
+    const auto mosaics = m_annotations.unreadMosaics();
+    if (mosaics.isEmpty() || m_reading.isRunning())
+        return;
+    m_reading = readCovered(mosaics);
+    m_reading.then(this, [this](const QList<CoveredText> &texts) {
+        showCovered(texts);
+        // 识别时鼠标可能移到了另一块屏幕，也可能又画了新的。
+        AnnotationView *holder = annotationHolder();
+        holder->refreshAnnotations(holder->visibleArea());
+    });
+}
+
+void AnnotationView::finishReading() const
+{
+    for (auto mosaics = m_annotations.unreadMosaics(); !mosaics.isEmpty(); mosaics = m_annotations.unreadMosaics()) {
+        // 还没开始的识别会直接在这里运行，运行完马上开始下一次，换掉 m_reading。留一份，等的这次才不会被释放。
+        const auto reading = m_reading.isRunning() ? m_reading : readCovered(mosaics);
+        showCovered(reading.result());
+    }
+}
+
+QFuture<QList<AnnotationView::CoveredText>>
+AnnotationView::readCovered(const QList<const annotation::Mosaic *> &mosaics)
+{
+    QList<CoveredText> texts;
+    QList<QList<annotation::Picture>> pictures;
+    for (const annotation::Mosaic *mosaic : mosaics) {
+        const auto &textures = mosaic->textures();
+        const QRect area = mosaic->pixelArea();
+        texts.append({textures, textures->version(), area, {}});
+        pictures.append(
+            textures->picturesIn(area.adjusted(-kReadingMargin, -kReadingMargin, kReadingMargin, kReadingMargin)));
+    }
+    return QtConcurrent::run([texts, pictures]() mutable {
+        for (qsizetype i = 0; i < texts.size(); ++i) {
+            for (const auto &[image, position] : pictures[i]) {
+                const qreal scale = image.devicePixelRatio();
+                for (const QRect &line : findTextLines(image)) {
+                    const QRectF place(QPointF(line.topLeft()) / scale, QSizeF(line.size()) / scale);
+                    texts[i].lines.append(place.translated(position).toAlignedRect());
+                }
+            }
+        }
+        return texts;
+    });
+}
+
+void AnnotationView::showCovered(const QList<CoveredText> &texts)
+{
+    for (const auto &[textures, version, area, lines] : texts) {
+        if (version == textures->version())
+            textures->setText(area, lines);
+    }
 }
 
 void AnnotationView::coverTextLine(const QPointF &pos)
@@ -608,8 +670,10 @@ void AnnotationView::recordAdjustment()
 void AnnotationView::refreshAnnotations(const QRectF &area)
 {
     // 贴图的窗口可能因此改变位置，后面的坐标要在这之后算。
-    if (!m_annotations.isDragging())
+    if (!m_annotations.isDragging()) {
         handlesChanged();
+        startReading();
+    }
     updateCanvas(area);
     // 正在编辑的文字移动、换行或改了颜色，输入框跟着变。
     if (m_editor->isActive()) {

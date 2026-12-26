@@ -471,6 +471,7 @@ void PinnedImage::finish()
 
 QImage PinnedImage::result() const
 {
+    finishReading();
     QImage image = annotatedImage(m_image.rect(), m_annotations);
     image.setDevicePixelRatio(m_original.devicePixelRatio());
     return image;

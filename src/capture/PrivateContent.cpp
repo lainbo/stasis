@@ -93,6 +93,12 @@ QRect withMargin(const QRect &text)
     return text.adjusted(-side, -vertical, side, vertical);
 }
 
+// 照片里的图案也可能被认成文字：只有一个字时把握可能超过九成，两个字以上时很少超过八成半。真的文字很少低于这些数。
+bool isCertain(const ocr::Segment &segment)
+{
+    return segment.confidence > (segment.text.size() > 1 ? 0.85F : 0.95F);
+}
+
 } // namespace
 
 PrivateContent findPrivateContent(const QImage &image, const QList<QRegularExpression> &ownPatterns)
@@ -101,6 +107,8 @@ PrivateContent findPrivateContent(const QImage &image, const QList<QRegularExpre
     for (const ocr::Segment &segment : ocr::recognizeSegments(image)) {
         content.lines.append(withMargin(segment.box));
         const QBitArray secret = secretCharacters(segment.text, ownPatterns);
+        if (isCertain(segment) || secret.count(true) > 0)
+            content.certainLines.append(withMargin(segment.box));
         for (qsizetype from = 0, to = 0; from < secret.size(); from = to) {
             to = from + 1;
             while (to < secret.size() && secret[to] == secret[from])
@@ -114,6 +122,18 @@ PrivateContent findPrivateContent(const QImage &image, const QList<QRegularExpre
         content.secrets.append(area.adjusted(-margin, -margin, margin, margin));
     }
     return content;
+}
+
+QList<QRect> findTextLines(const QImage &image)
+try {
+    QList<QRect> lines;
+    for (const ocr::Segment &segment : ocr::recognizeSegments(image)) {
+        if (isCertain(segment))
+            lines.append(withMargin(segment.box));
+    }
+    return lines;
+} catch (const std::exception &) {
+    return {};
 }
 
 } // namespace stasis

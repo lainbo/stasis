@@ -6,6 +6,7 @@
 
 #include <QColorTransform>
 #include <QCursor>
+#include <QFuture>
 #include <QImage>
 #include <QList>
 #include <QTimer>
@@ -119,6 +120,8 @@ protected:
     // 画布上 area 里的标注变了。没有在拖动时，把改动记成可以撤销的一步。
     // 重绘这个范围，正在编辑的文字、手柄和工具栏跟着更新。
     void updateAnnotations(const QRectF &area);
+    // 等像素马赛克盖住的文字都识别完，导出图片之前调用。
+    void finishReading() const;
     // 结束编辑，文字仍然选中，没有内容的删掉。没有在编辑时什么也不做。取消选中或删除正在编辑的文字之前都要先调用。
     void finishEditing();
     // 正在编辑文字。
@@ -136,12 +139,27 @@ protected:
     ui::WheelSteps m_wheel;
 
 private:
+    // 像素马赛克盖住的一块画面和里面的文字，坐标是 textures 的画布上的。
+    struct CoveredText {
+        std::shared_ptr<annotation::MosaicTextures> textures;
+        // 画面换过以后，识别的结果不能再用。
+        int version;
+        QRect area;
+        QList<QRect> lines;
+    };
+
     // 删除选中的标注，没有选中的标注时什么也不做。
     void deleteSelectedAnnotation();
     // 识别会被导出的画面，给里面的隐私信息打码。识别时可以继续操作。
     void startSmartMosaic();
     // 给 pos 处的那行文字打码并选中，没有识别出文字时什么也不做。
     void coverTextLine(const QPointF &pos);
+    // 识别像素马赛克盖住的文字，方块换成随机的颜色。识别时可以继续操作。
+    void startReading();
+    // 在后台识别 mosaics 盖住的文字。
+    static QFuture<QList<CoveredText>> readCovered(const QList<const annotation::Mosaic *> &mosaics);
+    // 识别的结果交给纹理。
+    static void showCovered(const QList<CoveredText> &texts);
     // 用现在的样式盖住 area 的马赛克。
     std::unique_ptr<annotation::Annotation> createMosaic(const annotation::Style &style, const QRectF &area) const;
     QCursor handleCursor(const annotation::Handle &handle) const;
@@ -167,6 +185,8 @@ private:
     std::unique_ptr<ui::TextEditor> m_editor;
     QAction *m_undoAction = nullptr;
     QAction *m_redoAction = nullptr;
+    // 正在识别像素马赛克盖住的文字。
+    QFuture<QList<CoveredText>> m_reading;
     // 运行时，样式接着变算同一步。
     QTimer m_adjusting;
     // 准星和它的图片。

@@ -173,7 +173,7 @@ const ToolSpec &toolSpec(Tool tool)
 
 std::unique_ptr<annotation::Annotation> createAnnotation(Tool tool, const annotation::Style &style,
                                                          const QPointF &start,
-                                                         std::shared_ptr<const annotation::MosaicTextures> textures)
+                                                         std::shared_ptr<annotation::MosaicTextures> textures)
 {
     switch (tool) {
     case Tool::Arrow:

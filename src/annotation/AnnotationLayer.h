@@ -14,6 +14,7 @@
 
 namespace stasis::annotation {
 
+class Mosaic;
 class MosaicStroke;
 class NumberAnnotation;
 class TextAnnotation;
@@ -85,6 +86,8 @@ public:
     void setNextNumber(int number);
     // pos 处有没有矩形的马赛克。
     bool hasMosaicAt(const QPointF &pos) const;
+    // 盖住的地方还没有识别过文字的像素马赛克，包括笔迹。
+    QList<const Mosaic *> unreadMosaics() const;
 
     // 画面里每行文字的范围，跟着画面变，清空标注时一起清空。没有识别过文字时为空。
     void setTextLines(const QList<QRectF> &lines) { m_textLines = lines; }

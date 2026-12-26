@@ -1,5 +1,6 @@
 #pragma once
 
+#include "annotation/Background.h"
 #include "annotation/ShapeAnnotation.h"
 
 #include <QBrush>
@@ -27,7 +28,8 @@ struct Picture {
 class MosaicTextures {
 public:
     // Style::variant 的取值。用户设置里存的就是这些数字，已有的不能改。
-    // Pixels 的颜色来自截图，知道字体和排版时仍可能比对出原文，盖住敏感内容要用 Noise 或 Barcode。
+    // Pixels 盖住认出来的文字时用随机的颜色，其余的颜色来自截图。文字没认出来时，知道字体和排版仍可能比对出原文，
+    // 盖住敏感内容要用 Noise 或 Barcode。
     // Barcode 的条纹跟着矩形走，由 MosaicRectangle 自己画，没有笔迹。
     enum Variant { Pixels = 0, Noise = 1, Barcode = 2 };
 
@@ -42,6 +44,12 @@ public:
     QBrush brush(const Style &style, const QColorTransform &toTarget) const;
     // 画布上 pos 处的颜色，选区外面和没有画面的地方为空。
     std::optional<QRgb> colorAt(const QPointF &pos) const;
+    // area 里的文字识别过没有。
+    bool isRead(const QRect &area) const { return QRegion(area).subtracted(m_read).isEmpty(); }
+    // area 里的画面，每块屏幕一张。
+    QList<Picture> picturesIn(const QRect &area) const;
+    // area 里的文字识别过了，lines 是每一行的范围。盖住它们的方格换成随机的颜色，area 已经识别过时不变。
+    void setText(const QRect &area, const QList<QRect> &lines);
     // 纹理里一个逻辑像素画成几个像素。
     qreal scale() const;
     // 换过几次画面。
@@ -55,14 +63,30 @@ private:
         QRect extent;
         QRect visible;
     };
+    // 画面里的一行文字。整行只留下背景和笔画两种颜色，看不出笔画在哪里。
+    struct TextLine {
+        TextLine(const Picture &picture, const QRect &area);
+
+        QRect area;
+        // 坐标从 area 的正中算起。
+        Background background;
+        QVector3D ink;
+    };
 
     QBrush pixelBlocks(int size) const;
-    // 从 sample 里取色，画布上的 block 是方格露出来的部分。
-    QRgb blockColor(const QRect &block, const QRect &sample) const;
+    // changed 里的画面变了，受影响的方格重新取色。
+    void clearBlocks(const QRegion &changed);
+    // 画布上的 block 是方格露出来的部分。没有文字的地方用 sample 里 count 个像素的平均色，有文字的地方用随机的颜色。
+    QRgb blockColor(const QRect &block, const QRect &sample, int count) const;
 
     QList<Picture> m_pictures;
     int m_version = 0;
     QRect m_selection;
+    // 识别过文字的范围。
+    QRegion m_read;
+    QList<TextLine> m_lines;
+    // m_lines 占的全部范围。
+    QRegion m_text;
     // 种子每次截图都不同。固定种子时，别人可以用同样的程序对候选文字打码，再逐一比对。
     mutable QRandomGenerator m_random = QRandomGenerator::securelySeeded();
     mutable QHash<int, BlockGrid> m_blocks;
@@ -70,16 +94,34 @@ private:
     mutable QCache<std::pair<QRgb, qreal>, QBrush> m_noise{8};
 };
 
-class MosaicRectangle : public RectangleAnnotation {
+// 用 MosaicTextures 画的内容。
+class Mosaic {
 public:
-    MosaicRectangle(const Style &style, const QPointF &start, std::shared_ptr<const MosaicTextures> textures)
+    virtual ~Mosaic() = default;
+    // 用像素马赛克盖住的范围，是其他样式时为空。坐标和 textures() 的一样。
+    virtual QRect pixelArea() const = 0;
+    const std::shared_ptr<MosaicTextures> &textures() const { return m_textures; }
+
+protected:
+    explicit Mosaic(std::shared_ptr<MosaicTextures> textures)
+        : m_textures(std::move(textures))
+    {
+    }
+
+    std::shared_ptr<MosaicTextures> m_textures;
+};
+
+class MosaicRectangle : public RectangleAnnotation, public Mosaic {
+public:
+    MosaicRectangle(const Style &style, const QPointF &start, std::shared_ptr<MosaicTextures> textures)
         : RectangleAnnotation(style, start)
-        , m_textures(std::move(textures))
+        , Mosaic(std::move(textures))
     {
     }
 
     std::unique_ptr<Annotation> clone() const override { return std::make_unique<MosaicRectangle>(*this); }
     void paint(QPainter &painter, const QColorTransform &toTarget) const override;
+    QRect pixelArea() const override;
 
 protected:
     QPainterPath area() const override { return outerArea(); }
@@ -95,7 +137,6 @@ private:
 
     QBrush barcodeBrush() const;
 
-    std::shared_ptr<const MosaicTextures> m_textures;
     // 每个条形码的条纹都不同，移动和改大小时不变。
     quint32 m_seed = QRandomGenerator::global()->generate();
     // 矩形和画面都没变时一直用同一张。选区变了也不重新取色，拖动时画面才稳定。
@@ -103,18 +144,19 @@ private:
 };
 
 // 一次按下到松开是一笔。保留路径和当时的样式，不参与选中和编辑。
-class MosaicStroke : public Paintable {
+class MosaicStroke : public Paintable, public Mosaic {
 public:
-    MosaicStroke(const Style &style, const QPointF &start, std::shared_ptr<const MosaicTextures> textures)
-        : m_style(style)
+    MosaicStroke(const Style &style, const QPointF &start, std::shared_ptr<MosaicTextures> textures)
+        : Mosaic(std::move(textures))
+        , m_style(style)
         , m_parts{{QPainterPath(start), {}}}
-        , m_textures(std::move(textures))
     {
     }
 
     QRectF append(const QPointF &pos);
     void paint(QPainter &painter, const QColorTransform &toTarget) const override;
     void translate(const QPointF &offset) override;
+    QRect pixelArea() const override;
 
 private:
     // 长笔迹分段缓存轮廓，鼠标移动只需重算末段。每段从上一段的终点开始。
@@ -122,11 +164,10 @@ private:
         QPainterPath path;
         mutable QPainterPath area;
     };
-    QPainterPath outline(const QPainterPath &path) const;
+    const QPainterPath &outline(const Part &part) const;
 
     Style m_style;
     QList<Part> m_parts;
-    std::shared_ptr<const MosaicTextures> m_textures;
 };
 
 } // namespace stasis::annotation

@@ -5,7 +5,9 @@
 #include <QPainter>
 #include <QRect>
 #include <QResource>
+#include <QScopeGuard>
 #include <QStringList>
+#include <QThreadPool>
 #include <QtConcurrentMap>
 
 #include <onnxruntime_cxx_api.h>
@@ -194,15 +196,19 @@ void recognizeSegment(Ort::Session &session, const QImage &image, Segment &segme
     const float *scores = output.GetTensorData<float>();
     const int64_t positions = output.GetTensorTypeAndShapeInfo().GetShape()[1];
     qsizetype last = 0;
+    int count = 0;
     for (int64_t i = 0; i < positions; ++i, scores += characters.size()) {
         const qsizetype best = std::max_element(scores, scores + characters.size()) - scores;
         if (best != last) {
             segment.text += characters[best];
             // 少数汉字在 QString 里占两个字符，中心是同一处。
             segment.centers.resize(segment.text.size(), int((2 * i + 1) * size.width() / (2 * positions)));
+            segment.confidence += scores[best];
+            ++count;
         }
         last = best;
     }
+    segment.confidence /= float(std::max(count, 1));
 }
 
 QString joinSegments(QList<Segment> segments)
@@ -249,6 +255,10 @@ QList<Segment> recognizeSegments(const QImage &image)
     options.SetIntraOpNumThreads(1);
     Ort::Session recognition = openModel(env, QStringLiteral("/models/recognition.onnx"), options);
     const QStringList characters = loadCharacters();
+    // 等的时候让出一个线程。后台的线程少，又有几次识别同时进行时，才不会互相等。
+    QThreadPool *pool = QThreadPool::globalInstance();
+    pool->releaseThread();
+    const auto reserve = qScopeGuard([pool] { pool->reserveThread(); });
     QtConcurrent::blockingMap(segments,
                               [&](Segment &segment) { recognizeSegment(recognition, source, segment, characters); });
     segments.removeIf([](const Segment &segment) { return segment.text.trimmed().isEmpty(); });

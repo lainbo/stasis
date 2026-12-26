@@ -423,6 +423,17 @@ bool AnnotationLayer::hasMosaicAt(const QPointF &pos) const
     });
 }
 
+QList<const Mosaic *> AnnotationLayer::unreadMosaics() const
+{
+    QList<const Mosaic *> mosaics;
+    for (const auto &item : m_items) {
+        const auto *mosaic = dynamic_cast<const Mosaic *>(item.get());
+        if (mosaic && !mosaic->textures()->isRead(mosaic->pixelArea()))
+            mosaics.append(mosaic);
+    }
+    return mosaics;
+}
+
 std::optional<QRectF> AnnotationLayer::textLineAt(const QPointF &pos) const
 {
     const auto line = std::ranges::find_if(m_textLines, [&pos](const QRectF &line) { return line.contains(pos); });

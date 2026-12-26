@@ -352,6 +352,7 @@ bool CaptureOverlay::isSelectionFixed() const
 
 QImage CaptureOverlay::selectedImage() const
 {
+    finishReading();
     QImage image = exportedImage(m_annotations);
     // 和系统截图一样按缩放比例写入 DPI，Retina 截图在预览等应用里按屏幕上的大小显示。
     const int dotsPerMeter = qRound(image.devicePixelRatio() * kUnscaledDpi / 0.0254);
