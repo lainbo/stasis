@@ -39,8 +39,8 @@ double unevenness(const QImage &image)
     return sum / kLines;
 }
 
-// 颜色随机时，两边的差别大约在 6 以内波动。
-constexpr double kRandom = 36;
+// 颜色随机时，两边的差别在 15 以内波动；直接取色时在 36 以上。
+constexpr double kRandom = 24;
 
 } // namespace
 
