@@ -7,7 +7,8 @@ Set-Location (Split-Path $PSScriptRoot)
 
 # 去掉以前构建留下的，重新链接时会再放进去。
 Remove-Item -Recurse build\release\Stasis, build\package -ErrorAction Ignore
-cmake --fresh --preset release
+# 沿用上次的检测结果和编译好的文件，只编译改过的部分。Qt 每次重新查找，换了版本也不会用错。
+cmake --preset release -U 'Qt6*'
 cmake --build --preset release
 
 $app = "$PWD\build\package\Stasis"

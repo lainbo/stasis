@@ -204,7 +204,10 @@ set_source_files_properties(
     src/recording/FrameEffects.cpp
     src/recording/GifWriter.cpp
     src/recording/WebmWriter.cpp
-    PROPERTIES COMPILE_OPTIONS ${optimize}
+    PROPERTIES
+        COMPILE_OPTIONS ${optimize}
+        # 预编译头没有优化，MSVC 用了它就会忽略这里的优化选项。
+        SKIP_PRECOMPILE_HEADERS ON
 )
 
 file(GLOB icons CONFIGURE_DEPENDS RELATIVE "${CMAKE_SOURCE_DIR}" resources/icons/*.svg)
@@ -225,6 +228,11 @@ add_ocr_model(recognition.onnx PP-OCRv6_small_rec_onnx b8f84f0b80c529de40b4fbb35
     5435fd747c9e0efe15a96d0b378d5bd157e9492ed8fd80edf08f30d02fa24634)
 add_ocr_model(recognition.yml PP-OCRv6_small_rec_onnx b8f84f0b80c529de40b4fbb3544b84fa7233a513 inference.yml
     ab078671bb49f06228eadccd34f1bb501e157f7a047095ffb943ba81512c77d1)
+
+if(MSVC)
+    # MSVC 解析 Qt 的头文件很慢，每个文件都要好几秒，所以只解析一次。macOS 上不用，少写了头文件时会在那里报错。
+    target_precompile_headers(StasisCore PRIVATE <QtWidgets>)
+endif()
 
 if(APPLE)
     file(GLOB app_sources CONFIGURE_DEPENDS
@@ -295,11 +303,14 @@ else()
 
     qt_add_executable(Stasis WIN32 ${app_sources} "${CMAKE_CURRENT_BINARY_DIR}/Stasis.rc")
     # windows.h 默认把 min 和 max 定义成宏，和标准库的冲突。
-    target_compile_definitions(Stasis PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN STASIS_VERSION="${PROJECT_VERSION}")
+    target_compile_definitions(Stasis PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+    # 只传给用到它的文件，改版本号时其他文件不用重新编译。
+    set_source_files_properties(src/main.cpp PROPERTIES COMPILE_DEFINITIONS STASIS_VERSION="${PROJECT_VERSION}")
     target_link_libraries(Stasis PRIVATE
         StasisCore Qt6::Concurrent Qt6::Svg opus SvtAv1Enc
         d2d1 d3d11 dwmapi dwrite mfplat mfreadwrite mfuuid mmdevapi shcore uiautomationcore windowsapp
     )
+    target_precompile_headers(Stasis PRIVATE <QtWidgets>)
     # 程序和它用到的库单独放一个文件夹，整个复制走也能运行。
     set_target_properties(Stasis PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/Stasis")
     copy_onnxruntime(Stasis)
