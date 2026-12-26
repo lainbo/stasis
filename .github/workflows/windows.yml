@@ -1,0 +1,67 @@
+name: windows
+
+# 手边没有开着的 Windows 电脑时，在这里检查并生成 Windows 安装包。只能手动运行，步骤见 README 的“发布新版本”。
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    name: ${{ matrix.task }}
+    # 这个版本自带 VS 2022，latest 带的是更新的版本。
+    runs-on: windows-2022
+    timeout-minutes: 45
+    strategy:
+      matrix:
+        task: [test, package]
+    env:
+      CMAKE_PREFIX_PATH: ${{ github.workspace }}\build\qt-6.12.1
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: 下载官方的 Qt
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          New-Item -ItemType Directory $env:CMAKE_PREFIX_PATH | Out-Null
+          $url = 'https://download.qt.io/online/qtsdkrepository/windows_x86/desktop/qt6_6121/qt6_6121_msvc2022_64'
+          foreach ($package in @(
+              @('qtbase', 'qt.qt6.6121.win64_msvc2022_64', '7e96dac9569f350c4e328be9f4a53ed18175ebfeec3e997cdd16832582ceb71e'),
+              @('qtsvg', 'qt.qt6.6121.win64_msvc2022_64', 'a45551f4e5876ad1b2cd8d969967f78f5040f3c31cf9991892a3da130b8ee739'),
+              @('qtimageformats', 'qt.qt6.6121.addons.qtimageformats.win64_msvc2022_64', '5f757033000aba6f7e60b0886333c2baf8fd81b94be0f4d7bd48e4732b094612')
+          )) {
+              $name, $folder, $hash = $package
+              curl.exe -sSfL --retry 3 -o build\qt.7z "$url/$folder/6.12.1-0-202611180427$name-Windows-Windows_11_24H2-MSVC2022-Windows-Windows_11_24H2-X86_64.7z"
+              if ((Get-FileHash build\qt.7z).Hash -ne $hash) { throw "下载的 $name 和官方发布的不一样" }
+              7z x -y -bso0 "-o$env:CMAKE_PREFIX_PATH" build\qt.7z
+          }
+
+      - name: 载入编译工具
+        run: |
+          $before = cmd /c set
+          cmd /c '"C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat" >nul && set' |
+              Where-Object { $_ -notin $before } | Add-Content $env:GITHUB_ENV
+
+      - name: 构建并运行测试
+        if: matrix.task == 'test'
+        run: cmake --workflow --preset debug
+
+      # 这里的系统是 Windows Server，默认没有录屏用的媒体组件，package.ps1 会把它当成缺少的库。
+      - name: 安装媒体组件
+        if: matrix.task == 'package'
+        shell: powershell
+        run: Install-WindowsFeature Server-Media-Foundation
+
+      - name: 生成安装包
+        if: matrix.task == 'package'
+        run: scripts\package.ps1
+
+      - uses: actions/upload-artifact@v7
+        if: matrix.task == 'package'
+        with:
+          name: windows-setup
+          path: build/Stasis-*-Setup.exe
+          if-no-files-found: error
+          # 安装包已经压缩过。
+          compression-level: 0
+          retention-days: 7

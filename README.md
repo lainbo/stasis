@@ -305,7 +305,7 @@ pwsh scripts\package.ps1
 发布到 GitHub Releases 以后，用户的 Stasis 会在一天内发现新版本，默认自动下载和安装。以 0.2.0 为例：
 
 1. 把 `CMakeLists.txt` 里 `project(Stasis VERSION 0.1.0 …)` 的版本号改成 `0.2.0`，本文件开头的“当前版本”也一起改。
-2. 运行 `cmake --workflow --preset debug`，全部通过后运行 `./scripts/package.sh`，生成 `build/Stasis-0.2.0.dmg`。在 Windows 上也运行一遍检查和 `scripts\package.ps1`，把生成的 `Stasis-0.2.0-Setup.exe` 复制到 Mac 的 `build` 里。
+2. 运行 `cmake --workflow --preset debug`，全部通过后运行 `./scripts/package.sh`，生成 `build/Stasis-0.2.0.dmg`。在 Windows 上也运行一遍检查和 `scripts\package.ps1`，把生成的 `Stasis-0.2.0-Setup.exe` 复制到 Mac 的 `build` 里。手边没有开着的 Windows 电脑时，先做第 3 步，再[在 GitHub 上生成](#在-github-上生成-windows-安装包)。
 3. 提交并推送到 GitHub。标签 `v0.2.0` 会在下一步自动创建，指向 `main` 分支最新的提交。
 4. 创建 Release，上传安装包：
 
@@ -319,6 +319,22 @@ gh release create v0.2.0 build/Stasis-0.2.0.dmg build/Stasis-0.2.0-Setup.exe --t
 - 新的版本号要比上一个大，用户才会收到更新。
 - 两个系统的安装包放在同一个 Release 里。少了一个时，那个系统的用户收不到这次更新，用 `gh release upload v0.2.0 <安装包>` 补上以后就能收到。
 - 草稿和标为 Pre-release 的不会推送给用户，可以先用来试安装包。
+
+### 在 GitHub 上生成 Windows 安装包
+
+GitHub 的 Windows 机器会从头构建，运行同样的检查，再生成安装包。它用的是推送到 `main` 的代码，所以要先推送。
+
+```bash
+gh workflow run windows.yml
+```
+
+命令会输出这次运行的网址，最后的数字是编号。用 `gh run watch <编号>` 等它完成，再把安装包下载到 `build`：
+
+```bash
+gh run download <编号> -n windows-setup -D build
+```
+
+检查和打包同时进行。检查没有通过时这次运行会显示失败，这时即使有安装包也不要发布。安装包在 GitHub 上保留 7 天。
 
 ### 签名证书和录屏权限
 
