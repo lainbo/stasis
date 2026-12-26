@@ -702,7 +702,9 @@ void CrossScreenTest::smartMosaicCoversBothScreens()
     font.setPixelSize(20);
     QPainter painter(&second.image);
     painter.setFont(font);
-    painter.drawText(QPoint(40, 350), "zhang.wei@example.com");
+    const QString address = "zhang.wei@example.com";
+    const QPoint start(40, 350);
+    painter.drawText(start, address);
     painter.end();
     openScreens(left, second);
     select(kLevel);
@@ -721,7 +723,8 @@ void CrossScreenTest::smartMosaicCoversBothScreens()
     QCOMPARE(shownDifference(), "");
     // 两处都看不到黑色的字，别的地方不变。
     const QRect phone(610, 130, 115, 30);
-    const QRect mail(825, 225, 260, 40);
+    const QRect mail =
+        QFontMetrics(font).boundingRect(address).translated(kRight.topLeft() + start).adjusted(-15, -10, 15, 10);
     QRect changed;
     for (const QPoint &pos : changedPixels(plain, covered)) {
         const QPoint place = pos / kScale + kLevel.topLeft();

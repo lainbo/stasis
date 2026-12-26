@@ -439,8 +439,11 @@ void RecordingTest::webmPlaysRecording()
     finishRecording("复制");
     QVERIFY(copiedFile().endsWith(".webm"));
 
+    // MkvReader 按系统的编码打开文件，英文版 Windows 上打不开中文的文件名。
+    const QString recording = m_dataDir.filePath("recording.webm");
+    QVERIFY(QFile::copy(copiedFile(), recording));
     mkvparser::MkvReader reader;
-    QCOMPARE(reader.Open(copiedFile().toLocal8Bit().constData()), 0);
+    QCOMPARE(reader.Open(recording.toLocal8Bit().constData()), 0);
     long long position = 0;
     mkvparser::EBMLHeader header;
     QCOMPARE(header.Parse(&reader, position), 0);

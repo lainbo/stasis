@@ -17,6 +17,8 @@ jobs:
         task: [test, package]
     env:
       CMAKE_PREFIX_PATH: ${{ github.workspace }}\build\qt-6.12.1
+      # 这里没有控制台窗口，不设置时 Qt 不输出测试结果，失败了看不到原因。
+      QT_FORCE_STDERR_LOGGING: 1
     steps:
       - uses: actions/checkout@v7
 

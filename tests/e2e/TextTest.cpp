@@ -567,7 +567,11 @@ void TextTest::outlineCanBeChanged()
     slider = outlineMenu()->findChild<QSlider *>();
     slider->setValue(slider->maximum());
     const QRect thick = changedArea(blank, exported());
-    QVERIFY(thick.left() > kSelection.left() && thick.left() < kSelection.left() + 10);
+    QVERIFY(thick.left() < kSelection.left() + 10);
+    // 和不靠边时一样大，没有被切掉。
+    openWithSelection(grayFrame());
+    clickAndType({200, 200}, "描边");
+    QCOMPARE(thick.size(), changedArea(blank, exported()).size());
 }
 
 void TextTest::textKeysStayInEditor()
