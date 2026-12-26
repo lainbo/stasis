@@ -51,7 +51,7 @@ if(APPLE)
     message(STATUS "代码签名身份：${STASIS_CODESIGN_IDENTITY}")
 endif()
 
-find_package(Qt6 6.8 REQUIRED COMPONENTS Concurrent Widgets)
+find_package(Qt6 6.8 REQUIRED COMPONENTS Concurrent Svg Widgets)
 qt_standard_project_setup()
 # 保存 WebP 用的插件，缺少时程序照样能构建，只是保存会失败。
 if(NOT TARGET Qt6::QWebpPlugin)
@@ -195,7 +195,7 @@ file(GLOB core_sources CONFIGURE_DEPENDS
 qt_add_library(StasisCore STATIC ${core_sources})
 target_link_libraries(StasisCore
     PUBLIC StasisAnnotation Qt6::Widgets
-    PRIVATE Qt6::Concurrent onnxruntime SvtAv1Enc webm ZXing
+    PRIVATE Qt6::Concurrent Qt6::Svg onnxruntime SvtAv1Enc webm ZXing
 )
 # 长截图和录屏每秒要处理几十帧画面，文字识别要逐个像素处理图片。不优化时慢好几倍，所以 Debug 构建里也优化。
 set_source_files_properties(

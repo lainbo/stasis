@@ -13,6 +13,7 @@ class AppearanceTest : public Fixture {
 private slots:
     void panelsFollowAppearance();
     void openPanelsFollowAppearance();
+    void disabledIconsAreDim();
 };
 
 // 截图时的面板和菜单在深色外观下是深色的，上面的图标、文字和控件仍然看得清。选了浅色时，系统是深色外观也不变。
@@ -195,6 +196,35 @@ void AppearanceTest::openPanelsFollowAppearance()
     QVERIFY(shot() == light);
     FakeAppearance::current->changeSystem(Qt::ColorScheme::Dark);
     QVERIFY(shot() == dark);
+}
+
+// 还没有画东西时撤销按钮不可用，图标比可用时淡得多，但是还看得见。
+void AppearanceTest::disabledIconsAreDim()
+{
+    // 按钮的图标和底色相差多少。
+    const auto contrast = [this] {
+        QToolButton *button = buttonIn(toolbar(), "撤销");
+        const QImage image = button->grab().toImage();
+        const int background = qGray(image.pixel(0, image.height() / 2));
+        int most = 0;
+        for (int y = 0; y < image.height(); ++y) {
+            for (int x = 0; x < image.width(); ++x)
+                most = std::max(most, std::abs(qGray(image.pixel(x, y)) - background));
+        }
+        return most;
+    };
+    for (const QString &appearance : {"浅色", "深色"}) {
+        chooseAppearance(appearance);
+        m_settings->close();
+        openWithSelection(plainFrame());
+        const int disabled = contrast();
+        QVERIFY(openTool(toolSpec(Tool::Arrow)));
+        drag(m_overlay, {200, 200}, {300, 250});
+        pointAt(m_overlay);
+        const int enabled = contrast();
+        QVERIFY2(disabled > enabled * 0.3 && disabled < enabled * 0.65,
+                 qPrintable(QString("%1：不可用时相差 %2，可用时 %3").arg(appearance).arg(disabled).arg(enabled)));
+    }
 }
 
 static const bool registered = registerTest<AppearanceTest>();

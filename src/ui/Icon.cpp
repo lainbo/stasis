@@ -3,14 +3,10 @@
 #include "ui/Appearance.h"
 #include "ui/Panel.h"
 
-#include <QApplication>
-#include <QBuffer>
 #include <QIconEngine>
-#include <QImageReader>
 #include <QPainter>
 #include <QResource>
-#include <QStyle>
-#include <QStyleOption>
+#include <QSvgRenderer>
 
 namespace stasis::ui {
 
@@ -33,13 +29,17 @@ public:
         // 图标里的白色画在深灰色的底上，底色变浅以后换成面板的颜色。其他颜色不变，比如录屏按钮的红点。
         QByteArray svg = QResource(m_path).uncompressedData();
         svg.replace("#3a3a3c", "#dedee0").replace("#fff", panelColors().background.name().toLatin1());
-        QBuffer buffer(&svg);
-        QImageReader reader(&buffer, "svg");
-        reader.setScaledSize(rect.size() * painter->device()->devicePixelRatio());
-        QStyleOption option;
-        option.palette = QGuiApplication::palette();
-        painter->drawPixmap(
-            rect, QApplication::style()->generatedIconPixmap(mode, QPixmap::fromImageReader(&reader), &option));
+        // 直接用 QtSvg 画。QImageReader 要靠单独的插件读 SVG，安装包里缺少它时图标是空白的，也不报错。
+        QPixmap pixmap(rect.size() * painter->device()->devicePixelRatio());
+        pixmap.fill(Qt::transparent);
+        QPainter icon(&pixmap);
+        QSvgRenderer(svg).render(&icon);
+        icon.end();
+        // Qt 自带的停用效果在深色的底上几乎看不出来。
+        painter->save();
+        painter->setOpacity(mode == QIcon::Disabled ? 0.45 : 1);
+        painter->drawPixmap(rect, pixmap);
+        painter->restore();
     }
 
     // Qt 自带的不会先清空图片。
