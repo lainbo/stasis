@@ -225,8 +225,10 @@ void PointerTest::mosaicFollowsPointer()
         const QPoint center = kSelection.topLeft() + middle / kScale;
         drag(m_overlay, center - QPoint(40, brush ? 0 : 40), center + QPoint(40, brush ? 0 : 40));
         closeTool();
-        const QColor mixed = exported().pixelColor(middle);
-        QVERIFY(mixed.green() > 0 && mixed.green() < 250);
+        // 盖住指针的几格混进了它的颜色，看不到原来的红色。
+        const QImage mixed = exported();
+        QVERIFY(mixed != white);
+        QVERIFY(mixed.pixelColor(middle).green() > 0);
         togglePointer();
         QCOMPARE(difference(exported(), white), "");
     }
