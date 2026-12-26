@@ -96,8 +96,8 @@ void CoveredTextTest::colorsDoNotDependOnText()
     const QImage blank = exported();
     QVERIFY(unevenness(blank) > kRandom * 1.5);
     openPixels();
-    // 后台的识别还没开始就复制。
     std::optional<BusyThreads> busy;
+    // 后台的识别还没开始就复制。
     if (way == "画笔画完马上复制")
         busy.emplace();
     if (way.startsWith("画笔")) {
@@ -114,7 +114,7 @@ void CoveredTextTest::colorsDoNotDependOnText()
     } else if (way == "点文字") {
         runSmartMosaic();
         // 识别过整个选区，点了马上就是随机的颜色。
-        const BusyThreads busy;
+        busy.emplace();
         for (int line = 0; line < kLines; ++line)
             clickView(kDense + QPoint(200, 20 + line * kPitch));
         QVERIFY(std::abs(unevenness(shownSelection())) < kRandom);
