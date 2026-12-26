@@ -1,6 +1,7 @@
 #include "support/Fixture.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 
 // 马赛克的条形码样式。
@@ -18,6 +19,7 @@ private slots:
     void barcodeGrowsWithRectangle();
     void rotatedBarcodeHidesContent();
     void barcodeCannotBeBrushed();
+    void barcodeHasSquareCorners();
     void smartMosaicUsesBarcode();
 
 private:
@@ -253,7 +255,6 @@ void BarcodeTest::barcodeCannotBeBrushed()
     QVERIFY(openBarcode());
     QVERIFY(rectangle->isChecked());
     QVERIFY(!brush->isEnabled());
-    QVERIFY(cornerRadiusInput()->isVisible());
     drag(m_overlay, {200, 200}, {300, 220});
     QVERIFY(!hasOnly(partOf(exported(), {200, 200, 100, 20}), {qRgb(255, 255, 255)}));
 
@@ -263,6 +264,57 @@ void BarcodeTest::barcodeCannotBeBrushed()
     QVERIFY(isCovered(partOf(exported(), {200, 200, 100, 20})));
     QTest::mouseClick(brush, Qt::LeftButton);
     QVERIFY(brush->isChecked());
+}
+
+// 条形码的四个角总是直角，也没有地方可以调圆角。别的样式设的圆角换回去后还在。
+void BarcodeTest::barcodeHasSquareCorners()
+{
+    openWithSelection(gradientFrame());
+    const QImage blank = exported();
+    QVERIFY(openTool(toolSpec(Tool::Mosaic)));
+    variantButtons()[1]->click();
+    QTest::mouseClick(cornerRadiusInput(), Qt::LeftButton);
+    QTest::keyClicks(cornerRadiusInput(), "24");
+    const QRect area(200, 150, 200, 100);
+    // 四个角上盖住了几个像素。
+    const auto coveredCorners = [&] {
+        const QImage image = exported();
+        const QRect pixels((area.topLeft() - kSelection.topLeft()) * kScale, area.size() * kScale);
+        return std::ranges::count_if(
+            std::array{pixels.topLeft(), pixels.topRight(), pixels.bottomLeft(), pixels.bottomRight()},
+            [&](const QPoint &corner) { return image.pixel(corner) != blank.pixel(corner); });
+    };
+    const auto drawArea = [&] {
+        drag(m_overlay, area.topLeft(), area.topLeft() + QPoint(area.width(), area.height()));
+    };
+    const QPoint radiusHandle = area.topLeft() + QPoint(30, 30);
+    drawArea();
+    QCOMPARE(coveredCorners(), 0);
+    hover(m_overlay, radiusHandle);
+    QCOMPARE(m_overlay->cursor().shape(), Qt::PointingHandCursor);
+
+    // 选中的圆角矩形换成条形码，四个角变成直角。
+    QVERIFY(repaintsEverythingChangedBy([&] { variantButtons()[kBarcode]->click(); }));
+    QCOMPARE(coveredCorners(), 4);
+    QVERIFY(!cornerRadiusInput()->isVisible());
+    // 四角内侧没有手柄，按住拖动的是整个条形码。
+    for (const QPoint &inside : {QPoint(12, 12), QPoint(30, 30)}) {
+        hover(m_overlay, area.topLeft() + inside);
+        QCOMPARE(m_overlay->cursor().shape(), Qt::SizeAllCursor);
+    }
+
+    // 新画的也一样。
+    QTest::keyClick(m_overlay, Qt::Key_Backspace);
+    QCOMPARE(coveredCorners(), 0);
+    drawArea();
+    QCOMPARE(coveredCorners(), 4);
+
+    variantButtons()[1]->click();
+    QCOMPARE(coveredCorners(), 0);
+    QVERIFY(cornerRadiusInput()->isVisible());
+    QCOMPARE(cornerRadiusInput()->text(), "24");
+    hover(m_overlay, radiusHandle);
+    QCOMPARE(m_overlay->cursor().shape(), Qt::PointingHandCursor);
 }
 
 void BarcodeTest::smartMosaicUsesBarcode()

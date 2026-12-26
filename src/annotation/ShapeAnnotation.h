@@ -72,9 +72,10 @@ protected:
     QPainterPath area() const override;
 
     QPainterPath outerArea() const;
+    // 是 0 时四个角总是直角，也没有 CornerRadius 手柄。
+    virtual qreal maxCornerRadius() const;
 
 private:
-    qreal maxCornerRadius() const;
     // 实际画出来的圆角半径。
     qreal cornerRadius() const;
 };

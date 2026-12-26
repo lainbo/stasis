@@ -126,6 +126,7 @@ public:
 
 protected:
     QPainterPath area() const override { return outerArea(); }
+    qreal maxCornerRadius() const override;
 
 private:
     struct BarcodeImage {

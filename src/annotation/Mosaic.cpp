@@ -388,6 +388,11 @@ QRect MosaicRectangle::pixelArea() const
     return style().variant == MosaicTextures::Pixels ? bounds().toAlignedRect() : QRect();
 }
 
+qreal MosaicRectangle::maxCornerRadius() const
+{
+    return style().variant == MosaicTextures::Barcode ? 0 : RectangleAnnotation::maxCornerRadius();
+}
+
 void MosaicRectangle::paint(QPainter &painter, const QColorTransform &toTarget) const
 {
     // 覆盖边缘也只取原图或纹理中的一种颜色，不混入被遮挡的像素。

@@ -396,7 +396,7 @@ void PropertyBar::syncWithStyle()
     const bool hasWidth = brush || std::ranges::any_of(spec.variants, &ToolVariant::hasWidth);
     m_width->setVisible(hasWidth);
     m_widthLabel->setVisible(hasWidth);
-    m_cornerRadiusGroup->setVisible(spec.hasCornerRadius && !brush);
+    m_cornerRadiusGroup->setVisible(m_tools->hasCornerRadius() && !brush);
     m_colorSeparator->setVisible(m_tools->hasColor());
     m_color->setVisible(m_tools->hasColor());
     m_blockGroup->setVisible(m_tools->hasBlockSize());

@@ -252,6 +252,12 @@ bool ToolState::canBrush() const
     return m_tool == Tool::Mosaic && style().variant != annotation::MosaicTextures::Barcode;
 }
 
+bool ToolState::hasCornerRadius() const
+{
+    return toolSpec(*m_tool).hasCornerRadius
+        && (m_tool != Tool::Mosaic || style().variant != annotation::MosaicTextures::Barcode);
+}
+
 bool ToolState::hasColor() const
 {
     return toolSpec(*m_tool).hasColor

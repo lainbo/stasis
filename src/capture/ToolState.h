@@ -58,6 +58,8 @@ public:
     bool isBrush() const { return m_tool == Tool::Mosaic && m_brush; }
     // 接下来画的是不是形状。马赛克用画笔涂抹时不是。
     bool drawsShape() const { return toolSpec(*m_tool).isShape && !isBrush(); }
+    // 能不能调圆角。条形码总是直角。
+    bool hasCornerRadius() const;
     bool hasColor() const;
     bool hasBlockSize() const;
     void setBrush(bool brush);
