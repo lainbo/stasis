@@ -102,12 +102,11 @@ Countdown::Countdown(int seconds, const QRect &screen, const QRectF &area, QObje
     if (place.contains(QCursor::pos()))
         place.translate(-place.width(), 0);
     m_dial->move(place.topLeft());
-    m_time.setStartValue(seconds * 1000);
-    m_time.setEndValue(0);
-    m_time.setDuration(seconds * 1000);
-    connect(&m_time, &QVariantAnimation::valueChanged, this,
-            [this](const QVariant &value) { m_dial->setTime(value.toInt()); });
-    connect(&m_time, &QVariantAnimation::finished, this, &Countdown::finished);
+    m_time.setObjectName(QStringLiteral("countdownTime"));
+    m_time.setSingleShot(true);
+    m_time.setTimerType(Qt::PreciseTimer);
+    m_time.setInterval(seconds * 1000);
+    connect(&m_time, &QTimer::timeout, this, &Countdown::finished);
     connect(m_dial.get(), &QAbstractButton::clicked, this, &Countdown::canceled);
     connect(&m_cancelKey, &platform::GlobalHotkey::activated, this, &Countdown::canceled);
 }
@@ -129,12 +128,14 @@ void Countdown::start()
     m_dial->show();
     m_cancelKey.setShortcut(kLeaveKeys.first());
     m_time.start();
+    m_refresh = platform::watchScreenRefresh([this](int) { m_dial->setTime(m_time.remainingTime()); });
 }
 
 void Countdown::stop()
 {
     m_cancelKey.setShortcut({});
     m_time.stop();
+    m_refresh.reset();
     m_dial->hide();
     for (const auto &frame : m_frames)
         frame->hide();

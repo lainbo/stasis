@@ -1,11 +1,12 @@
 #pragma once
 
 #include "platform/GlobalHotkey.h"
+#include "platform/ScreenRefresh.h"
 
 #include <QObject>
 #include <QRect>
 #include <QRectF>
-#include <QVariantAnimation>
+#include <QTimer>
 
 #include <memory>
 #include <vector>
@@ -39,8 +40,10 @@ private:
 
     std::vector<std::unique_ptr<AreaFrame>> m_frames;
     std::unique_ptr<Dial> m_dial;
-    // 还剩多少毫秒。
-    QVariantAnimation m_time;
+    // 不用动画计时：别的动画启动时，所有动画共用的时钟会少走一段。
+    QTimer m_time;
+    // 屏幕每刷新一次，重画还剩多少时间。
+    std::unique_ptr<platform::ScreenRefreshWatcher> m_refresh;
     // 用户正在使用别的程序，只有全局快捷键收得到按键。
     platform::GlobalHotkey m_cancelKey;
 };

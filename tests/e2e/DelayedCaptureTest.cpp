@@ -2,8 +2,10 @@
 #include "support/VoiceOver.h"
 
 #include "capture/PanelLayout.h"
+#include "ui/Motion.h"
 
 #include <QClipboard>
+#include <QElapsedTimer>
 #include <QFontDatabase>
 #include <QSignalSpy>
 
@@ -13,6 +15,7 @@ class DelayedCaptureTest : public Fixture {
 
 private slots:
     void selectionIsCapturedAfterCountdown();
+    void slowFramesDoNotDelayCapture();
     void secondsCanBeChosen();
     void voiceOverCanChooseSeconds();
     void menuTakesTurnsWithTools();
@@ -44,6 +47,14 @@ private:
         pointAt(buttonIn(delayMenu(), "开始"));
         clickButton(delayMenu(), "开始");
     }
+    // 倒数用的定时器。
+    QTimer *countdownTimer() const { return m_session->findChild<QTimer *>("countdownTime"); }
+    // 快进 time 毫秒，屏幕下次刷新时方块才会跟着变。
+    void skipCountdown(int time) const
+    {
+        QVERIFY(countdownTimer()->isActive());
+        countdownTimer()->start(std::max(countdownTimer()->remainingTime() - time, 0));
+    }
     // 写着还剩几秒的方块，没有在倒数时为空。
     QAbstractButton *countdown() const { return qobject_cast<QAbstractButton *>(scrollWindow("countdown")); }
     // 要截的范围的边框，没有在倒数时为空。
@@ -60,15 +71,14 @@ void DelayedCaptureTest::selectionIsCapturedAfterCountdown()
     QTRY_VERIFY(!m_overlay->isVisible());
     QVERIFY(countdown());
     QCOMPARE(countdown()->text(), "5");
-    skipMotion(1500);
-    QCOMPARE(countdown()->text(), "4");
-    skipMotion(4900);
-    QCOMPARE(countdown()->text(), "1");
+    skipCountdown(1500);
+    QTRY_COMPARE(countdown()->text(), "4");
+    skipCountdown(3000);
+    QTRY_COMPARE(countdown()->text(), "1");
     QCOMPARE(ended.count(), 0);
     // 马上要截屏，不能留在画面里，也不能把用户打开的菜单关掉。
     previousAppRestored = false;
-    skipMotion(5000);
-    QCOMPARE(ended.count(), 1);
+    QTRY_COMPARE(ended.count(), 1);
     QVERIFY(!countdown());
     QVERIFY(!frame());
     QVERIFY(!previousAppRestored);
@@ -88,6 +98,26 @@ void DelayedCaptureTest::selectionIsCapturedAfterCountdown()
     QVERIFY(canUndo());
     QTest::keyClick(m_overlay, Qt::Key_Return);
     QVERIFY(!QGuiApplication::clipboard()->image().isNull());
+}
+
+// 倒数时别的动画开始，那一帧又画得很慢，显示的秒数和截屏的时刻仍然准确。
+void DelayedCaptureTest::slowFramesDoNotDelayCapture()
+{
+    QSignalSpy ended(m_session.get(), &CaptureSession::delayEnded);
+    startCountdown("3 秒");
+    QElapsedTimer time;
+    time.start();
+    ui::Motion other(m_session.get(), 0.0, [] { });
+    for (int i = 0; i < 3; ++i) {
+        other.play(1.0, 100, QEasingCurve::Linear);
+        // 排在动画启动的后面，和画第一帧一样。
+        QMetaObject::invokeMethod(this, [] { QThread::msleep(300); }, Qt::QueuedConnection);
+        QTRY_COMPARE(other.state(), QAbstractAnimation::Stopped);
+    }
+    QTest::qWait(1500 - time.elapsed());
+    QCOMPARE(countdown()->text(), "2");
+    QVERIFY(ended.wait());
+    QVERIFY2(std::abs(time.elapsed() - 3000) < 200, qPrintable(QString("%1 毫秒后才截屏").arg(time.elapsed())));
 }
 
 void DelayedCaptureTest::secondsCanBeChosen()
@@ -110,10 +140,10 @@ void DelayedCaptureTest::secondsCanBeChosen()
         clickButton(delayMenu(), "开始");
         QCOMPARE(countdown()->text(), QString::number(seconds));
         QSignalSpy ended(m_session.get(), &CaptureSession::delayEnded);
-        skipMotion(seconds * 1000 - 100);
+        skipCountdown(seconds * 1000 - 500);
+        QTRY_COMPARE(countdown()->text(), "1");
         QCOMPARE(ended.count(), 0);
-        skipMotion(seconds * 1000);
-        QCOMPARE(ended.count(), 1);
+        QTRY_COMPARE(ended.count(), 1);
         // 下次还是这个时间。
         openWithSelection();
         toggleDelayMenu();
@@ -187,8 +217,8 @@ void DelayedCaptureTest::earlierSelectionIsCapturedAgain()
     QCOMPARE(m_overlay->selection(), kSelection);
     QSignalSpy ended(m_session.get(), &CaptureSession::delayEnded);
     startCountdown("3 秒");
-    skipMotion(3000);
-    QCOMPARE(ended.count(), 1);
+    skipCountdown(3000);
+    QTRY_COMPARE(ended.count(), 1);
     QCOMPARE(ended[0][0].toRect(), QRect({}, kScreenSize));
     QCOMPARE(ended[0][1].toRect(), kSelection);
 }
@@ -207,19 +237,19 @@ void DelayedCaptureTest::countdownStaysOutOfTheWay()
     // 刚点过“开始”的鼠标不能压在方块上，否则看不到数字，多点一下就取消了。
     QVERIFY(!countdown()->geometry().contains(QCursor::pos()));
     // 圆环跟着时间变短。
-    skipMotion(500);
     const QImage early = countdown()->grab().toImage();
-    skipMotion(900);
+    QTRY_VERIFY(countdown()->grab().toImage() != early);
     QCOMPARE(countdown()->text(), "5");
-    QVERIFY(countdown()->grab().toImage() != early);
 }
 
 void DelayedCaptureTest::numberComesBackAfterMouseLeaves()
 {
     startCountdown();
+    // 只看圆环里面，圆环一直在变短。
     const auto shown = [this] {
-        skipMotion(500);
-        return countdown()->grab().toImage();
+        QRect inside(0, 0, 40, 40);
+        inside.moveCenter(countdown()->rect().center());
+        return countdown()->grab(inside).toImage();
     };
     // 用户在用别的程序，收不到鼠标进入和离开的事件。
     const QImage number = shown();
@@ -281,8 +311,8 @@ void DelayedCaptureTest::selectionAcrossScreensIsMarkedOnBoth()
         for (const int x : {0, kScreenSize.width() - 1})
             QCOMPARE(image.pixelColor(QPoint(x, across.center().y()) * scale).alpha(), 0);
     }
-    skipMotion(5000);
-    QCOMPARE(ended.count(), 1);
+    skipCountdown(5000);
+    QTRY_COMPARE(ended.count(), 1);
     const QRect screen = ended[0][0].toRect();
     const QRect selection = ended[0][1].toRect();
     QCOMPARE(selection.translated(screen.topLeft()), across);
@@ -309,7 +339,7 @@ void DelayedCaptureTest::countdownCanBeCanceled()
     QSignalSpy finished(m_session.get(), &CaptureSession::finished);
     QSignalSpy ended(m_session.get(), &CaptureSession::delayEnded);
     startCountdown();
-    skipMotion(2000);
+    skipCountdown(2000);
     if (byKey) {
         QVERIFY(registeredHotkeys.contains(Qt::Key_Escape));
         emit registeredHotkeys[Qt::Key_Escape]->activated();
@@ -320,7 +350,7 @@ void DelayedCaptureTest::countdownCanBeCanceled()
     QVERIFY(!countdown());
     QVERIFY(!frame());
     QVERIFY(!registeredHotkeys.contains(Qt::Key_Escape));
-    skipMotion(5000);
+    QVERIFY(!countdownTimer()->isActive());
     QCOMPARE(ended.count(), 0);
 }
 
