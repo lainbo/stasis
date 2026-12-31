@@ -191,6 +191,9 @@ private:
     const QJsonObject m_before = function<QJsonObject (*)(Interface *)>("configuration")(interface());
 };
 
+// 系统现在拿到的 window 的画面，不会为此重新绘制，也不包括窗口的不透明度。
+QImage onDisplay(const QWidget *window);
+
 void turnWheel(QWidget *widget, const QPoint &pos, int steps, Qt::KeyboardModifiers modifiers = {});
 
 QString fileName(const QFileDialog *dialog);

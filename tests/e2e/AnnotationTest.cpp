@@ -17,6 +17,8 @@ private slots:
     void everyVariantCanBeDrawnAndEdited();
     void everyVariantCanBeUndone_data() { everyVariant_data(); }
     void everyVariantCanBeUndone();
+    void draggingKeepsOthersIntact_data() { everyVariant_data(); }
+    void draggingKeepsOthersIntact();
     void undoFollowsUserSteps();
     void newStepDiscardsRedo();
     void brushStrokesAreUndoneOneByOne();
@@ -207,6 +209,51 @@ void AnnotationTest::everyVariantCanBeUndone()
     QVERIFY(exported() != restored);
     QTest::keySequence(m_overlay, QKeySequence::Undo);
     QCOMPARE(difference(exported(), restored), "");
+}
+
+// 拖着一个标注经过另一个时，每次只重绘一小块，屏幕上看到的要和整个窗口重新画一遍一样。
+void AnnotationTest::draggingKeepsOthersIntact()
+{
+    QFETCH(int, tool);
+    QFETCH(int, variant);
+    const ToolSpec &spec = toolSpecs()[tool];
+    const auto drawVariant = [&] {
+        QVERIFY(openTool(spec));
+        variantButtons()[variant]->click();
+        draw(spec, {200, 180}, {420, 260});
+    };
+    // 在 from 新画一个小矩形，按住它的左边拖到 to，避开边上的手柄。
+    const auto dragAcross = [&](const QPoint &from, const QPoint &to) {
+        openShape(Tool::Rectangle, kOutlined);
+        draw(toolSpec(Tool::Rectangle), from, from + QPoint(60, 60));
+        finishFades();
+        const QPoint start = m_view->mapFromGlobal(from + QPoint(0, 18));
+        QTest::mousePress(m_view, Qt::LeftButton, {}, start);
+        constexpr int kSteps = 12;
+        for (int i = 1; i <= kSteps; ++i) {
+            QTest::mouseMove(m_view, start + (to - from) * i / kSteps);
+            QCoreApplication::processEvents();
+            const QImage partly = onDisplay(m_view);
+            m_view->repaint();
+            QCOMPARE(difference(partly, onDisplay(m_view)), "");
+        }
+        QTest::mouseRelease(m_view, Qt::LeftButton, {}, start + to - from);
+    };
+
+    openWithSelection(gradientFrame());
+    drawVariant();
+    dragAcross({130, 130}, {450, 290});
+
+    // 贴图转过以后，标注保存的坐标和屏幕上的位置不同。
+    PinnedImage *pin = pinSelection(gradientFrame());
+    annotatePin(pin);
+    drawVariant();
+    closeTool();
+    clickButton(toolbar(), "完成标注");
+    choosePinMenu(pin, "向右旋转 90°");
+    const QPoint corner = pin->pos();
+    annotatePin(pin);
+    dragAcross(corner + QPoint(80, 50), corner + QPoint(190, 340));
 }
 
 // 一次拖动、一次连续的调整算一步，没有改变标注的操作不算。

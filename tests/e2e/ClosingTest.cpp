@@ -23,12 +23,6 @@ QList<QWidget *> shownWindows()
     return windows;
 }
 
-// 系统现在拿到的 window 的画面，不会为此重新绘制，也不包括窗口的不透明度。
-QImage onDisplay(const QWidget *window)
-{
-    return window->screen()->grabWindow(window->winId()).toImage();
-}
-
 } // namespace
 
 // 截图结束时，遮罩、标注和工具栏一起很快地淡出。

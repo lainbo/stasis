@@ -84,6 +84,11 @@ bool hasWidth(const ToolSpec &spec)
     return std::ranges::any_of(spec.variants, &ToolVariant::hasWidth);
 }
 
+QImage onDisplay(const QWidget *window)
+{
+    return window->screen()->grabWindow(window->winId()).toImage();
+}
+
 void turnWheel(QWidget *widget, const QPoint &pos, int steps, Qt::KeyboardModifiers modifiers)
 {
     QTest::wheelEvent(widget->windowHandle(), pos, {0, steps * QWheelEvent::DefaultDeltasPerStep}, {}, modifiers);

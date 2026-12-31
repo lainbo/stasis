@@ -449,7 +449,12 @@ void AnnotationLayer::paint(QPainter &painter, const QColorTransform &toTarget) 
 {
     painter.save();
     painter.setRenderHint(QPainter::Antialiasing);
+    const QRectF clip = painter.clipBoundingRect();
     for (const auto &item : m_items) {
+        // 画在范围外面的看不见，但是字的描边、波浪线这些照样要算，很慢。笔迹自己会跳过。
+        const auto *annotation = dynamic_cast<const Annotation *>(item.get());
+        if (annotation && painter.hasClipping() && !clip.intersects(paintedArea(*annotation)))
+            continue;
         painter.save();
         painter.setTransform(item->placement(), true);
         item->paint(painter, toTarget);

@@ -179,14 +179,6 @@ void TextAnnotation::paint(QPainter &painter, const QColorTransform &toTarget) c
     const QPointF textOrigin = textRect().topLeft();
     if (style().variant == WithOutline) {
         // 先画完全部描边再画文字，后一个字的描边才不会盖住前一个字。
-        QPainterPath path;
-        for (const auto &[origin, glyphs] : runs) {
-            const QRawFont font = glyphs.rawFont();
-            const QList<quint32> indexes = glyphs.glyphIndexes();
-            const QList<QPointF> positions = glyphs.positions();
-            for (qsizetype i = 0; i < indexes.size(); ++i)
-                path.addPath(font.pathForGlyph(indexes[i]).translated(origin + positions[i]));
-        }
         // 字形里有极短的线段，坐标相差一点点，拐角就可能从圆的变成平的。以文字的左上角为原点计算，
         // 移动文字、固定在屏幕上以后描边才不变。
         painter.save();
@@ -195,7 +187,14 @@ void TextAnnotation::paint(QPainter &painter, const QColorTransform &toTarget) c
         painter.setPen(QPen(toTarget.map(style().outlineColor), style().outlineWidth * 2, Qt::SolidLine, Qt::RoundCap,
                             Qt::RoundJoin));
         painter.setBrush(Qt::NoBrush);
-        painter.drawPath(path);
+        // 每个字单独画：连成一条路径时，字越多，画每个字也越慢，几十个汉字要零点几秒。
+        for (const auto &[origin, glyphs] : runs) {
+            const QRawFont font = glyphs.rawFont();
+            const QList<quint32> indexes = glyphs.glyphIndexes();
+            const QList<QPointF> positions = glyphs.positions();
+            for (qsizetype i = 0; i < indexes.size(); ++i)
+                painter.drawPath(font.pathForGlyph(indexes[i]).translated(origin + positions[i]));
+        }
         painter.restore();
     }
     paintUpright(painter, bounds(), [&](QPainter &target) {
