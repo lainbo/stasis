@@ -17,6 +17,7 @@
 #include <QRegularExpression>
 #include <QScrollArea>
 #include <QScrollBar>
+#include <QSpinBox>
 #include <QStackedWidget>
 #include <QStyleHints>
 #include <QTabBar>
@@ -42,6 +43,8 @@ private slots:
     void pagesFillTheWindow();
     void pagesFillTheWindowInNewLanguage();
     void historyHintFollowsShortcut();
+    void scrollingKeepsScreenshots_data();
+    void scrollingKeepsScreenshots();
     void appearanceCanBeChosen();
     void voiceOverCanChooseAppearance();
     void openingAtLoginCanBeChosen();
@@ -568,6 +571,33 @@ void SettingsTest::historyHintFollowsShortcut()
     change({});
     openSettingsPage("截图");
     QCOMPARE(hint(), unset);
+}
+
+void SettingsTest::scrollingKeepsScreenshots_data()
+{
+    QTest::addColumn<QString>("name");
+    for (const char *name : {"archiveDays", "archiveLimit", "historyLimit"})
+        QTest::newRow(name) << name;
+}
+
+// 滚动这一页时鼠标停在数量上，数量不变，页面接着滚。改小会马上删掉较早的截图，找不回来。
+void SettingsTest::scrollingKeepsScreenshots()
+{
+    QFETCH(QString, name);
+    const qint64 fiveDaysAgo = QDateTime::currentDateTime().addDays(-5).toMSecsSinceEpoch();
+    const QString old = QDir(m_archiveDir).filePath(QStringLiteral("%1.png").arg(fiveDaysAgo));
+    QVERIFY(QDir().mkpath(m_archiveDir));
+    QVERIFY(gradientFrame().image.save(old));
+
+    openSettingsPage("截图");
+    auto *number = m_settings->findChild<QSpinBox *>(name);
+    const int value = number->value();
+    for (int i = 0; i < 6; ++i)
+        turnWheel(m_settings.get(), number->mapTo(m_settings.get(), number->rect().center()), -1);
+    QCOMPARE(number->value(), value);
+    QVERIFY(QFile::exists(old));
+    QVERIFY(shownContent()->verticalScrollBar()->value() > 0);
+    QVERIFY(!number->hasFocus());
 }
 
 void SettingsTest::appearanceCanBeChosen()

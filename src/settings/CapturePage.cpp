@@ -14,6 +14,7 @@
 #include <QPushButton>
 #include <QSpinBox>
 #include <QVBoxLayout>
+#include <QWheelEvent>
 
 #include <algorithm>
 
@@ -23,6 +24,20 @@ namespace {
 
 // 选数量的控件至少这么宽，几个上下对齐。
 constexpr int kNumberWidth = 124;
+
+// 滚动这一页时鼠标经过它，数量不变，页面接着滚。改小会马上删掉较早的截图，找不回来。
+class NumberBox : public QSpinBox {
+public:
+    explicit NumberBox(QWidget *parent)
+        : QSpinBox(parent)
+    {
+        // 滚轮也不会让光标进到里面。
+        setFocusPolicy(Qt::StrongFocus);
+    }
+
+protected:
+    void wheelEvent(QWheelEvent *event) override { event->ignore(); }
+};
 
 // 怎样打开截过的图接着改，写着用户现在设置的快捷键。
 QString historyHint()
@@ -36,7 +51,7 @@ QString historyHint()
 // 在 card 里加一行，右边选 1 到 max 的数量。text 是数量和它前后的文字。
 QSpinBox *addNumber(Card *card, const QString &name, const QString &text, int max, int value, const QString &note)
 {
-    auto *number = new QSpinBox(card);
+    auto *number = new NumberBox(card);
     number->setMinimumWidth(kNumberWidth);
     number->setAlignment(Qt::AlignCenter);
     number->setRange(1, max);
