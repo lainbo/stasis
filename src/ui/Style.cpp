@@ -148,13 +148,15 @@ public:
         palette.setColor(QPalette::Window, dark ? kDarkWindowBackground : kLightBackground);
         palette.setColor(QPalette::AlternateBase, dark ? QColor(38, 38, 41) : QColor(236, 236, 239));
         palette.setColor(QPalette::Base, dark ? kDarkWindowField : kLightField);
-        palette.setColor(QPalette::Accent, dark ? kAccent : kLightAccent);
+        for (const QPalette::ColorRole role : {QPalette::Accent, QPalette::Highlight})
+            palette.setColor(role, dark ? kAccent : kLightAccent);
         palette.setColor(QPalette::Light, dark ? QColor(108, 108, 114) : QColor(255, 255, 255));
         for (const auto &[role, color] : {
                  std::pair(QPalette::WindowText, text),
                  std::pair(QPalette::Text, text),
                  std::pair(QPalette::ButtonText, text),
                  std::pair(QPalette::PlaceholderText, dark ? QColor(160, 160, 167) : QColor(116, 116, 123)),
+                 std::pair(QPalette::HighlightedText, QColor(Qt::white)),
              }) {
             palette.setColor(role, color);
             palette.setColor(QPalette::Disabled, role, withOpacity(color, kWindowDisabledOpacity));

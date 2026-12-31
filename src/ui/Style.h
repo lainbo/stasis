@@ -54,7 +54,8 @@ inline constexpr qreal kPanelRadius = 8;
 // 换成 Stasis 自己的配色和控件，两个系统上样子一样。没有自己画的控件仍然由系统的样式画。程序启动时调用一次。
 //
 // 配色放在 QPalette 里：Window 是窗口，AlternateBase 是侧栏，Base 是底板，Light 是底槽里的滑块，
-// PlaceholderText 是次要的文字，Accent 是强调色。
+// PlaceholderText 是次要的文字，Accent 是强调色。Highlight 是输入框里选中的文字和菜单里选中的一项的底色，
+// 和 Accent 一样。
 void installStyle();
 
 // 按钮、输入框和底槽的底色。半透明，放在窗口和底板上都看得清。

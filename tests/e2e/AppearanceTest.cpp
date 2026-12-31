@@ -1,11 +1,14 @@
 #include "support/Fixture.h"
 
+#include <QAbstractItemView>
 #include <QAction>
+#include <QComboBox>
 #include <QCursor>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
 #include <QRadioButton>
+#include <QSpinBox>
 
 // 浅色和深色外观。
 class AppearanceTest : public Fixture {
@@ -15,6 +18,7 @@ private slots:
     void panelsFollowAppearance();
     void openPanelsFollowAppearance();
     void accentIsAlwaysOurs();
+    void selectionIsAlwaysOurs();
     void disabledIconsAreDim();
 };
 
@@ -238,6 +242,82 @@ void AppearanceTest::accentIsAlwaysOurs()
             check();
         }
     }
+}
+
+// 输入框里选中的文字、菜单和下拉列表里选中的一项，底色是程序自己的强调色，上面是白色的文字，和系统的高亮色无关。
+void AppearanceTest::selectionIsAlwaysOurs()
+{
+    QStringList problems;
+    const auto check = [&](const QString &name, const QImage &image, const QRect &area) {
+        const auto pixels = [&](const QRect &part, const auto &use) {
+            for (int y = part.top(); y <= part.bottom(); ++y) {
+                for (int x = part.left(); x <= part.right(); ++x)
+                    use(QPoint(x, y));
+            }
+        };
+        QRect filled;
+        pixels(area & image.rect(), [&](const QPoint &pixel) {
+            if (sameColor(image.pixelColor(pixel), accentColor()))
+                filled |= QRect(pixel, QSize(1, 1));
+        });
+        int lightest = 0;
+        pixels(filled, [&](const QPoint &pixel) { lightest = std::max(lightest, qGray(image.pixel(pixel))); });
+        if (filled.isEmpty())
+            problems.append(name + "里没有强调色的底色");
+        else if (lightest < 230)
+            problems.append(QString("%1里选中的文字不是白色，最亮的是 %2").arg(name).arg(lightest));
+    };
+    // 双击选中里面的数字或单词。输入框正在输入时四周有强调色的框，不算在内。
+    const auto checkField = [&](const QString &name, QLineEdit *field) {
+        doubleClick(field, field->inputMethodQuery(Qt::ImCursorRectangle).toRect().center() - QPoint(3, 0));
+        QVERIFY2(!field->selectedText().isEmpty(), qPrintable(name));
+        check(name, field->grab().toImage(), field->rect().adjusted(3, 3, -3, -3));
+    };
+    const auto checkMenu = [&](const QString &name, QMenu *menu) {
+        QVERIFY2(menu->isVisible(), qPrintable(name));
+        QTest::keyClick(menu, Qt::Key_Down);
+        check(name, menu->grab().toImage(), menu->actionGeometry(menu->activeAction()));
+        menu->close();
+    };
+    for (const QString &appearance : {"浅色", "深色"}) {
+        chooseAppearance(appearance);
+        openSettingsPage("截图");
+        checkField(appearance + "设置窗口的数量", m_settings->findChild<QSpinBox *>()->findChild<QLineEdit *>());
+        openSettingsPage("通用");
+        auto *language = m_settings->findChild<QComboBox *>();
+        QTest::mouseClick(language, Qt::LeftButton);
+        QAbstractItemView *list = language->view();
+        QVERIFY(QTest::qWaitFor([&] { return list->isVisible(); }));
+        check(appearance + "设置窗口的下拉列表", list->viewport()->grab().toImage(),
+              list->visualRect(list->currentIndex()));
+        language->hidePopup();
+        // 离屏模式把鼠标的移动发给先打开的窗口，设置窗口开着时截图界面收不到。
+        m_settings->close();
+
+        openCollage({solidPicture({200, 100}, Qt::red)});
+        checkField(appearance + "拼图窗口的数字框", collageField("spacing"));
+        delete collage::collageWindow();
+
+        openWithSelection();
+        QVERIFY(QTest::qWaitForWindowActive(m_overlay));
+        checkField(appearance + "选区的尺寸", m_overlay->findChild<QLineEdit *>("selectionWidth"));
+        auto *ratio = m_overlay->findChild<QToolButton *>("selectionRatio");
+        QTest::mouseClick(ratio, Qt::LeftButton);
+        checkMenu(appearance + "选区的比例", ratio->menu());
+        QVERIFY(openTool(toolSpec(Tool::Rectangle)));
+        checkField(appearance + "二级菜单的数字框", cornerRadiusInput());
+        QWidget *picker = openColorPicker();
+        checkField(appearance + "选色面板的输入框", picker->findChild<QLineEdit *>());
+        picker->close();
+        m_session.reset();
+
+        PinnedImage *pin = pinSelection(plainFrame());
+        QContextMenuEvent event(QContextMenuEvent::Mouse, pin->rect().center(), QCursor::pos());
+        QApplication::sendEvent(pin, &event);
+        checkMenu(appearance + "贴图的右键菜单", qobject_cast<QMenu *>(QApplication::activePopupWidget()));
+        delete pin;
+    }
+    QVERIFY2(problems.isEmpty(), qPrintable(problems.join("；")));
 }
 
 // 还没有画东西时撤销按钮不可用，图标比可用时淡得多，但是还看得见。

@@ -78,9 +78,12 @@ public:
     FakeAppearance()
         : m_original(std::exchange(QGuiApplicationPrivate::platform_theme, this))
     {
-        // 用户选的强调色，和程序自己的明显不同。
-        for (QPalette *palette : {&m_light, &m_dark})
-            palette->setColor(QPalette::Accent, QColor(255, 149, 0));
+        // 用户选的强调色和高亮色，和程序自己的明显不同。macOS 上选中的文字和平时的颜色一样。
+        for (QPalette *palette : {&m_light, &m_dark}) {
+            for (const QPalette::ColorRole role : {QPalette::Accent, QPalette::Highlight})
+                palette->setColor(role, QColor(255, 149, 0));
+            palette->setColor(QPalette::HighlightedText, palette->color(QPalette::Text));
+        }
         current = this;
     }
     ~FakeAppearance() override { QGuiApplicationPrivate::platform_theme = m_original; }
