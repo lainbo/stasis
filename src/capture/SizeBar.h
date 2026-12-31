@@ -22,6 +22,8 @@ public:
     bool isTyping() const;
 
 signals:
+    // 开始输入，按键不再属于别的控件。
+    void typingStarted();
     void widthEntered(int width);
     void heightEntered(int height);
     // 自己的大小跟着内容变了。

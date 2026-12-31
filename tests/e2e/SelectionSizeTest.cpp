@@ -21,6 +21,8 @@ private slots:
     void impossibleSizeIsRefused();
     void inputEndsLikeUsersExpect();
     void clickElsewhereOnlyEndsInput();
+    void sizeInputEndsTextEditing_data();
+    void sizeInputEndsTextEditing();
     void keysBelongToInput();
     void draggingContinuesFromTypedSize();
     void sizeStaysClearOfPanels();
@@ -287,6 +289,41 @@ void SelectionSizeTest::clickElsewhereOnlyEndsInput()
     // 之后点画面和平时一样。
     QTest::mouseClick(m_overlay, Qt::LeftButton, {}, {700, 200});
     QCOMPARE(m_overlay->selection().right(), 700);
+}
+
+void SelectionSizeTest::sizeInputEndsTextEditing_data()
+{
+    using Finish = std::function<void(QLineEdit *)>;
+    QTest::addColumn<Finish>("finish");
+    QTest::addColumn<Qt::Key>("key");
+    const auto press = [](Qt::Key key) { return Finish([key](QLineEdit *field) { QTest::keyClick(field, key); }); };
+    const Finish clickImage = [](QLineEdit *field) {
+        QTest::mouseClick(field->window(), Qt::LeftButton, {}, {400, 300});
+    };
+    QTest::newRow("Esc") << press(Qt::Key_Escape) << Qt::Key_Backspace;
+    QTest::newRow("回车") << press(Qt::Key_Return) << Qt::Key_Backspace;
+    QTest::newRow("点画面") << clickImage << Qt::Key_Delete;
+}
+
+// 写字时点一下尺寸，没有改数值也算写完了。文字还选中着，之后的按键属于截图窗口。
+void SelectionSizeTest::sizeInputEndsTextEditing()
+{
+    QFETCH(std::function<void(QLineEdit *)>, finish);
+    QFETCH(Qt::Key, key);
+    const QImage blank = exported();
+    clickAndType({200, 200}, "文字");
+    QTest::mouseClick(widthField(), Qt::LeftButton);
+    QVERIFY(widthField()->hasFocus());
+    QVERIFY(!textEditor());
+    finish(widthField());
+    QVERIFY(!widthField()->hasFocus());
+    const QImage written = exported();
+    QVERIFY(written != blank);
+
+    QTest::keyClick(m_overlay->windowHandle(), key);
+    QCOMPARE(difference(exported(), blank), "");
+    QTest::keySequence(m_overlay, QKeySequence::Undo);
+    QCOMPARE(difference(exported(), written), "");
 }
 
 void SelectionSizeTest::keysBelongToInput()

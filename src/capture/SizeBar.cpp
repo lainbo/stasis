@@ -130,6 +130,7 @@ protected:
     {
         NumberField::focusInEvent(event);
         qApp->installEventFilter(this);
+        emit m_bar->typingStarted();
     }
 
     void focusOutEvent(QFocusEvent *event) override

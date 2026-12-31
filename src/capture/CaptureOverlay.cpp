@@ -134,6 +134,8 @@ void CaptureOverlay::setRatios(const QActionGroup *ratios)
     // 工具栏展开的三级菜单可以盖住它。
     m_sizeBar->lower();
     connect(m_sizeBar, &SizeBar::resized, this, &CaptureOverlay::placeSizeBar);
+    // 输入框拿走了按键，文字还留在编辑状态的话，之后按 Delete 会删掉正在编辑的文字。
+    connect(m_sizeBar, &SizeBar::typingStarted, this, [this] { holder()->finishEditing(); });
     connect(m_sizeBar, &SizeBar::widthEntered, this, [this](int width) {
         resizeSelection([width](RegionSelector &selector) { selector.setPixelWidth(width); });
     });
@@ -233,6 +235,8 @@ void CaptureOverlay::takeSelection(const QRectF &selection)
 {
     CaptureOverlay *owner = holder();
     owner->finishEditing();
+    // 选了文字工具时点过这块屏幕，这里也在编辑看不见的文字。
+    finishEditing();
     owner->m_selector.clear();
     m_selector.setRect(selection.translated(m_desktop.topLeft()));
     if (owner != this)

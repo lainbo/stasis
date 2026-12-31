@@ -41,6 +41,7 @@ private slots:
     void textKeysStayInEditor();
     void composingTextIsShown();
     void textEditingEndsWithSelection();
+    void selectionReachesUnseenText();
 };
 
 void TextTest::textIsTypedAtClick()
@@ -652,6 +653,19 @@ void TextTest::textEditingEndsWithSelection()
     openWithSelection();
     clickAndType({200, 200}, "关闭");
     m_session.reset();
+}
+
+// 选了文字工具，在没有选区的屏幕上点一下，文字看不见。之后把选区拖到那块屏幕，不留下它。
+void TextTest::selectionReachesUnseenText()
+{
+    open({plainFrame(), plainFrame({kScreenSize.width(), 0})});
+    drag(m_overlay, {500, 100}, {700, 250});
+    QVERIFY(openTool(toolSpec(Tool::Text)));
+    QTest::mouseClick(secondOverlay(), Qt::LeftButton, {}, {200, 300});
+    drag(m_overlay, {700, 175}, {kScreenSize.width() + 150, 175});
+    QVERIFY(secondOverlay()->hasSelection());
+    QCOMPARE(secondOverlay()->selection(), QRect(500 - kScreenSize.width(), 100, kScreenSize.width() - 350, 150));
+    QVERIFY(!textEditor());
 }
 
 static const bool registered = registerTest<TextTest>();
