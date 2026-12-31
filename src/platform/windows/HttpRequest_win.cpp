@@ -12,6 +12,7 @@
 #include <winrt/Windows.Web.Http.Headers.h>
 #include <winrt/Windows.Web.Http.h>
 
+#include <cstdint>
 #include <utility>
 
 namespace stasis::platform {
@@ -19,6 +20,7 @@ namespace stasis::platform {
 namespace {
 
 namespace http = winrt::Windows::Web::Http;
+namespace streams = winrt::Windows::Storage::Streams;
 using winrt::Windows::Foundation::AsyncStatus;
 
 http::HttpClient createClient()
@@ -35,73 +37,105 @@ http::HttpClient createClient()
     return client;
 }
 
-HttpResponse readResponse(const http::HttpResponseMessage &message)
-{
-    // 内容已经收完了，不用等。
-    const auto body = message.Content().ReadAsBufferAsync().get();
-    return {.status = int(message.StatusCode()),
-            .body = QByteArray(reinterpret_cast<const char *>(body.data()), qsizetype(body.Length())),
-            .error = {}};
-}
-
 class ClientRequest : public HttpRequest {
 public:
     ClientRequest(const QUrl &url, std::function<void(const HttpResponse &)> done,
-                  std::function<void(qint64)> onProgress)
-        : m_callbacks(std::make_shared<Callbacks>(std::move(done), std::move(onProgress)))
-        , m_operation(
-              createClient().GetAsync(winrt::Windows::Foundation::Uri(url.toString(QUrl::FullyEncoded).toStdWString())))
+                  std::function<void(QByteArrayView)> onData)
+        : m_transfer(std::make_shared<Transfer>(std::move(done), std::move(onData)))
     {
-        const std::weak_ptr<Callbacks> callbacks = m_callbacks;
-        if (m_callbacks->onProgress) {
-            m_operation.Progress([callbacks](const auto &, const http::HttpProgress &progress) {
-                report(callbacks,
-                       [received = qint64(progress.BytesReceived)](const Callbacks &to) { to.onProgress(received); });
-            });
-        }
-        m_operation.Completed([callbacks](const auto &operation, AsyncStatus status) {
+        // 收到标题就开始读取，内容不全部留在内存里。
+        waitFor(m_transfer,
+                m_transfer->client.GetAsync(
+                    winrt::Windows::Foundation::Uri(url.toString(QUrl::FullyEncoded).toStdWString()),
+                    http::HttpCompletionOption::ResponseHeadersRead),
+                [](const std::shared_ptr<Transfer> &transfer, const http::HttpResponseMessage &message) {
+                    transfer->message = message;
+                    transfer->response.status = int(message.StatusCode());
+                    waitFor(transfer, message.Content().ReadAsInputStreamAsync(),
+                            [](const std::shared_ptr<Transfer> &receiver, const streams::IInputStream &content) {
+                                receiver->content = content;
+                                readNext(receiver);
+                            });
+                });
+    }
+
+    ~ClientRequest() override
+    {
+        m_transfer->isCanceled = true;
+        m_transfer->operation.Cancel();
+    }
+
+private:
+    struct Transfer {
+        std::function<void(const HttpResponse &)> done;
+        std::function<void(QByteArrayView)> onData;
+        HttpResponse response;
+        http::HttpClient client = createClient();
+        http::HttpResponseMessage message{nullptr};
+        streams::IInputStream content{nullptr};
+        // 正在等待的操作。
+        winrt::Windows::Foundation::IAsyncInfo operation{nullptr};
+        bool isCanceled = false;
+    };
+
+    // operation 完成以后，在主线程把结果交给 next。失败时结束请求，请求已经销毁时不再调用。
+    template <typename Operation, typename Next>
+    static void waitFor(const std::shared_ptr<Transfer> &transfer, const Operation &operation, Next next)
+    {
+        transfer->operation = operation;
+        const std::weak_ptr<Transfer> receiver = transfer;
+        operation.Completed([receiver, next](const Operation &completed, AsyncStatus status) {
             if (status == AsyncStatus::Canceled)
                 return;
-            HttpResponse response;
-            try {
-                response = readResponse(operation.GetResults());
-            } catch (const winrt::hresult_error &error) {
-                response.error = reasonOf(error);
-            }
-            report(callbacks, [response](const Callbacks &to) { to.done(response); });
+            QMetaObject::invokeMethod(
+                qApp,
+                [receiver, next, completed] {
+                    const auto alive = receiver.lock();
+                    if (!alive)
+                        return;
+                    try {
+                        next(alive, completed.GetResults());
+                    } catch (const winrt::hresult_error &error) {
+                        alive->response.error = reasonOf(error);
+                        alive->done(alive->response);
+                    }
+                },
+                Qt::QueuedConnection);
         });
     }
 
-    ~ClientRequest() override { m_operation.Cancel(); }
-
-private:
-    struct Callbacks {
-        std::function<void(const HttpResponse &)> done;
-        std::function<void(qint64)> onProgress;
-    };
-
-    // 在主线程调用 call，请求已经销毁时不调用。
-    template <typename Call> static void report(const std::weak_ptr<Callbacks> &callbacks, Call call)
+    // 读取下一部分。处理完才读再下一部分，来不及处理时不会在内存里越积越多。
+    static void readNext(const std::shared_ptr<Transfer> &transfer)
     {
-        QMetaObject::invokeMethod(
-            qApp,
-            [callbacks, call] {
-                if (const auto alive = callbacks.lock())
-                    call(*alive);
-            },
-            Qt::QueuedConnection);
+        constexpr uint32_t size = 1 << 16;
+        waitFor(transfer,
+                transfer->content.ReadAsync(streams::Buffer(size), size, streams::InputStreamOptions::Partial),
+                [](const std::shared_ptr<Transfer> &receiver, const streams::IBuffer &buffer) {
+                    const QByteArrayView data(buffer.data(), qsizetype(buffer.Length()));
+                    // 读完了。
+                    if (data.isEmpty()) {
+                        receiver->done(receiver->response);
+                        return;
+                    }
+                    if (receiver->onData)
+                        receiver->onData(data);
+                    else
+                        receiver->response.body.append(data);
+                    // 可能刚刚在 onData 里销毁了请求。
+                    if (!receiver->isCanceled)
+                        readNext(receiver);
+                });
     }
 
-    std::shared_ptr<Callbacks> m_callbacks;
-    winrt::Windows::Foundation::IAsyncOperationWithProgress<http::HttpResponseMessage, http::HttpProgress> m_operation;
+    std::shared_ptr<Transfer> m_transfer;
 };
 
 } // namespace
 
 std::unique_ptr<HttpRequest> startHttpRequest(const QUrl &url, std::function<void(const HttpResponse &)> done,
-                                              std::function<void(qint64)> onProgress)
+                                              std::function<void(QByteArrayView)> onData)
 {
-    return std::make_unique<ClientRequest>(url, std::move(done), std::move(onProgress));
+    return std::make_unique<ClientRequest>(url, std::move(done), std::move(onData));
 }
 
 } // namespace stasis::platform

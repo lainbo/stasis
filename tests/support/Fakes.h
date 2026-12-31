@@ -26,6 +26,7 @@
 
 #include <atomic>
 #include <functional>
+#include <optional>
 #include <utility>
 
 using namespace stasis;
@@ -379,15 +380,20 @@ struct FakeFinder : platform::ElementFinder {
     std::function<void(QList<QRect>)> done;
 };
 
+// 用测试的私钥签名，和发布时用 openssl 签的一样。公钥在 support/update-key.pub。
+QByteArray signedByAuthor(const QByteArray &content);
+
 // 正在进行的网络请求。收到的内容由测试决定。
 struct FakeHttpRequest : platform::HttpRequest {
     static inline FakeHttpRequest *current = nullptr;
+    // 和更新清单一起发布的签名，为空时是正确的签名。
+    static inline std::optional<platform::HttpResponse> signature;
 
     FakeHttpRequest(const QUrl &url, std::function<void(const platform::HttpResponse &)> done,
-                    std::function<void(qint64)> onProgress)
+                    std::function<void(QByteArrayView)> onData)
         : url(url)
         , done(std::move(done))
-        , onProgress(std::move(onProgress))
+        , onData(std::move(onData))
     {
         current = this;
     }
@@ -397,17 +403,37 @@ struct FakeHttpRequest : platform::HttpRequest {
             current = nullptr;
     }
 
-    // 结束这个请求。之后可能又开始了新的，current 是新的那个。
+    // 要保存到文件里的内容，已经收到了 content，还没有结束。
+    static void receive(const QByteArray &content)
+    {
+        QVERIFY(current);
+        const auto call = current->onData;
+        const QByteArray part = content.sliced(std::exchange(current->received, content.size()));
+        call(part);
+    }
+
+    // 结束这个请求。之后可能又开始了新的，current 是新的那个。收到更新清单以后接着要它的签名，一起回答。
     static void answer(const platform::HttpResponse &response)
     {
         QVERIFY(current);
+        if (current->onData && !response.body.isEmpty()) {
+            receive(response.body);
+            // 保存不了时，请求已经取消。
+            if (current)
+                answer({.status = response.status});
+            return;
+        }
         const auto call = std::exchange(current, nullptr)->done;
         call(response);
+        if (current
+            && current->url == QUrl("https://github.com/lainbo/stasis/releases/latest/download/latest.json.sig"))
+            answer(signature.value_or(platform::HttpResponse{.status = 200, .body = signedByAuthor(response.body)}));
     }
 
     QUrl url;
     std::function<void(const platform::HttpResponse &)> done;
-    std::function<void(qint64)> onProgress;
+    std::function<void(QByteArrayView)> onData;
+    qsizetype received = 0;
 };
 
 // 正在进行的更新。
@@ -416,17 +442,25 @@ struct FakeInstaller : platform::UpdateInstaller {
     // 现在的程序为什么不能更新，替换程序时为什么失败。
     static inline QString obstacle;
     static inline QString error;
+    // 放更新文件的文件夹。
+    static inline QString folder;
 
-    FakeInstaller(const QByteArray &package, const QString &version, std::function<void(const QString &)> done)
+    FakeInstaller(const QString &package, const QString &version, const QByteArray &sha256,
+                  std::function<void(const QString &)> done)
         : package(package)
         , version(version)
+        , sha256(sha256)
         , done(std::move(done))
     {
         // 临时文件放在同一个地方，上一次的要先清理完。
         QVERIFY(!current);
         current = this;
     }
-    ~FakeInstaller() override { current = nullptr; }
+    ~FakeInstaller() override
+    {
+        platform::removeUpdateFiles();
+        current = nullptr;
+    }
 
     QString install() override
     {
@@ -442,8 +476,10 @@ struct FakeInstaller : platform::UpdateInstaller {
         call(problem);
     }
 
-    QByteArray package;
+    // 下载好的安装包保存在哪里。
+    QString package;
     QString version;
+    QByteArray sha256;
     std::function<void(const QString &)> done;
     int installs = 0;
 };

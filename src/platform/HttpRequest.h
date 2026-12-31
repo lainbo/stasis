@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QByteArray>
+#include <QByteArrayView>
 #include <QString>
 
 #include <functional>
@@ -24,9 +25,9 @@ public:
     virtual ~HttpRequest() = default;
 };
 
-// 读取 url 的内容，使用系统的代理设置，跟随重定向。结束时调用 done。每收到一部分内容调用 onProgress，
-// 参数是已经收到的字节数，不需要时为空。两个回调都在主线程调用，可以在 done 里销毁返回的对象。
+// 读取 url 的内容，使用系统的代理设置，跟随重定向。结束时调用 done。内容很多时传入 onData，每收到一部分就交给它，
+// 不留在内存里，HttpResponse 的 body 为空。两个回调都在主线程调用，可以在里面销毁返回的对象。
 std::unique_ptr<HttpRequest> startHttpRequest(const QUrl &url, std::function<void(const HttpResponse &)> done,
-                                              std::function<void(qint64)> onProgress = {});
+                                              std::function<void(QByteArrayView)> onData = {});
 
 } // namespace stasis::platform

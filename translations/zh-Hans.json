@@ -467,6 +467,7 @@
   "update.downloadFailed": "下载失败：%1",
   "update.installFailed": "安装失败：%1",
   "update.serverError": "GitHub 返回错误 %1，过一会儿再试",
+  "update.wrongManifest": "更新信息的签名不对，可能被改动过",
   "update.packageMissing": "%1 的安装包还没有准备好，过一会儿再试",
   "update.stillOld": "已经安装过 %1，但现在运行的还是旧版本，请再试一次",
   "update.wrongContent": "收到的内容和发布的安装包不一样，请再试一次",

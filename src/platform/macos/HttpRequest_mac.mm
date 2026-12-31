@@ -11,25 +11,25 @@ using stasis::platform::HttpResponse;
 // 所有方法都在主线程调用。
 @interface StasisHttpRequest : NSObject <NSURLSessionDataDelegate>
 - (instancetype)initWithDone:(std::function<void(const HttpResponse &)>)done
-                  onProgress:(std::function<void(qint64)>)onProgress;
+                      onData:(std::function<void(QByteArrayView)>)onData;
 - (void)start:(NSURL *)url;
 - (void)cancel;
 @end
 
 @implementation StasisHttpRequest {
     std::function<void(const HttpResponse &)> _done;
-    std::function<void(qint64)> _onProgress;
+    std::function<void(QByteArrayView)> _onData;
     NSURLSession *_session;
     HttpResponse _response;
     BOOL _isCanceled;
 }
 
 - (instancetype)initWithDone:(std::function<void(const HttpResponse &)>)done
-                  onProgress:(std::function<void(qint64)>)onProgress
+                      onData:(std::function<void(QByteArrayView)>)onData
 {
     self = [super init];
     _done = std::move(done);
-    _onProgress = std::move(onProgress);
+    _onData = std::move(onData);
     return self;
 }
 
@@ -52,9 +52,11 @@ using stasis::platform::HttpResponse;
 {
     if (_isCanceled)
         return;
-    _response.body.append(static_cast<const char *>(data.bytes), qsizetype(data.length));
-    if (_onProgress)
-        _onProgress(_response.body.size());
+    const QByteArrayView part(static_cast<const char *>(data.bytes), qsizetype(data.length));
+    if (_onData)
+        _onData(part);
+    else
+        _response.body.append(part);
 }
 
 - (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task didCompleteWithError:(NSError *)error
@@ -93,10 +95,9 @@ private:
 } // namespace
 
 std::unique_ptr<HttpRequest> startHttpRequest(const QUrl &url, std::function<void(const HttpResponse &)> done,
-                                              std::function<void(qint64)> onProgress)
+                                              std::function<void(QByteArrayView)> onData)
 {
-    StasisHttpRequest *request = [[StasisHttpRequest alloc] initWithDone:std::move(done)
-                                                              onProgress:std::move(onProgress)];
+    StasisHttpRequest *request = [[StasisHttpRequest alloc] initWithDone:std::move(done) onData:std::move(onData)];
     [request start:url.toNSURL()];
     return std::make_unique<SessionRequest>(request);
 }

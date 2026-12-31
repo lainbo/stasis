@@ -17,6 +17,12 @@ namespace stasis::platform {
 
 namespace {
 
+// 临时文件都放在这里。要和现在的程序在同一个卷上，才能直接互换。
+NSURL *updateFolder()
+{
+    return [NSBundle.mainBundle.bundleURL.URLByDeletingLastPathComponent URLByAppendingPathComponent:@".Stasis-update"];
+}
+
 bool runHdiutil(NSArray<NSString *> *arguments)
 {
     NSTask *task = [[NSTask alloc] init];
@@ -71,10 +77,10 @@ QString problemWithApp(NSURL *app, const QString &version)
 
 class AppInstaller : public UpdateInstaller {
 public:
-    AppInstaller(const QByteArray &package, const QString &version, std::function<void(const QString &)> done)
+    AppInstaller(const QString &package, const QString &version, std::function<void(const QString &)> done)
     {
         const std::weak_ptr<void> alive = m_alive;
-        NSData *image = package.toNSData();
+        NSString *image = package.toNSString();
         // block 不会复制引用指向的对象，要先复制到局部变量。
         const QString wanted = version;
         dispatch_async(m_queue, ^{
@@ -90,7 +96,7 @@ public:
     {
         // 正在挂载或复制时等它结束，否则会留下挂载的安装包。
         dispatch_sync(m_queue, ^{});
-        [NSFileManager.defaultManager removeItemAtURL:m_folder error:nil];
+        removeUpdateFiles();
     }
 
     QString install() override
@@ -103,19 +109,14 @@ public:
 
 private:
     // 把 image 里的程序取出来，放在 m_newApp。返回失败的原因，成功时为空。
-    QString prepare(NSData *image, const QString &version) const
+    QString prepare(NSString *image, const QString &version) const
     {
         NSFileManager *files = NSFileManager.defaultManager;
-        // 上次更新到一半被强制退出时会留下。
-        [files removeItemAtURL:m_folder error:nil];
-        NSURL *dmg = [m_folder URLByAppendingPathComponent:@"Stasis.dmg"];
-        NSURL *volume = [m_folder URLByAppendingPathComponent:@"volume"];
+        NSURL *volume = [updateFolder() URLByAppendingPathComponent:@"volume"];
         NSError *error = nil;
-        if (![files createDirectoryAtURL:volume withIntermediateDirectories:YES attributes:nil error:&error]
-            || ![image writeToURL:dmg options:0 error:&error])
+        if (![files createDirectoryAtURL:volume withIntermediateDirectories:YES attributes:nil error:&error])
             return QString::fromNSString(error.localizedDescription);
-        if (!runHdiutil(
-                @[ @"attach", dmg.path, @"-mountpoint", volume.path, @"-readonly", @"-nobrowse", @"-noautoopen" ]))
+        if (!runHdiutil(@[ @"attach", image, @"-mountpoint", volume.path, @"-readonly", @"-nobrowse", @"-noautoopen" ]))
             return tr("update.cannotOpen");
         const BOOL copied = [files copyItemAtURL:[volume URLByAppendingPathComponent:@"Stasis.app"]
                                            toURL:m_newApp
@@ -126,10 +127,8 @@ private:
     }
 
     NSURL *m_app = NSBundle.mainBundle.bundleURL;
-    // 临时文件都放在这里。要和现在的程序在同一个卷上，才能直接互换。
-    NSURL *m_folder = [m_app.URLByDeletingLastPathComponent URLByAppendingPathComponent:@".Stasis-update"];
     // 新版本。替换以后，这里是原来的程序。
-    NSURL *m_newApp = [m_folder URLByAppendingPathComponent:@"Stasis.app"];
+    NSURL *m_newApp = [updateFolder() URLByAppendingPathComponent:@"Stasis.app"];
     dispatch_queue_t m_queue = dispatch_queue_create(
         "com.stasis.update",
         dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INITIATED, 0));
@@ -154,7 +153,23 @@ QString problemWithUpdating()
     return {};
 }
 
-std::unique_ptr<UpdateInstaller> prepareUpdate(const QByteArray &package, const QString &version,
+QString prepareUpdatePackagePath()
+{
+    // 上次更新到一半被强制退出时会留下。
+    removeUpdateFiles();
+    [NSFileManager.defaultManager createDirectoryAtURL:updateFolder()
+                           withIntermediateDirectories:YES
+                                            attributes:nil
+                                                 error:nil];
+    return QString::fromNSString([updateFolder() URLByAppendingPathComponent:@"Stasis.dmg"].path);
+}
+
+void removeUpdateFiles()
+{
+    [NSFileManager.defaultManager removeItemAtURL:updateFolder() error:nil];
+}
+
+std::unique_ptr<UpdateInstaller> prepareUpdate(const QString &package, const QString &version, const QByteArray &,
                                                std::function<void(const QString &)> done)
 {
     return std::make_unique<AppInstaller>(package, version, std::move(done));

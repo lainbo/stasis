@@ -350,7 +350,7 @@ Stasis 是一款使用 C++20 与 Qt 6 编写的原生截图工具，常驻 macOS
 
 - **安装前复查**：无论自动或手动安装，执行前均会再次检查 GitHub Releases 并优先切到最新版本（断网时自动更新数分钟后重试，手动更新则继续安装已发现版本）。截图或录屏中会等待完成；未保存拼图会弹窗确认（点“取消”则延迟至关窗后重启）。
 - **状态保留**：权限、设置与历史截图均保留；与普通重启一致，贴图、可继续编辑的最近截图及上次复制截图的贴图坐标不保留。
-- **安全与前提**：从 [GitHub Releases](https://github.com/lainbo/stasis/releases) 经系统代理下载。macOS 校验证书签名须与当前程序一致。失败原因见“更新”页；若同版本安装后仍为旧版，将停止自动安装需手动点“立即更新”。直接从 `.dmg` 运行或当前账户无权写入“应用程序”（需管理员账户）时无法自更新。
+- **安全与前提**：从 [GitHub Releases](https://github.com/lainbo/stasis/releases) 经系统代理下载，只接受用作者的密钥签过名的版本。macOS 还会校验证书签名须与当前程序一致。失败原因见“更新”页；若同版本安装后仍为旧版，将停止自动安装需手动点“立即更新”。直接从 `.dmg` 运行或当前账户无权写入“应用程序”（需管理员账户）时无法自更新。
 
 </details>
 
@@ -367,7 +367,7 @@ Stasis 是一款使用 C++20 与 Qt 6 编写的原生截图工具，常驻 macOS
 | 录屏 | 默认保存至“视频”文件夹；显示按键时会包含密码框输入内容。 |
 | 历史截图 | 存于 `%LOCALAPPDATA%\Stasis\History`；Windows 11 22H2 之前无毛玻璃背景。 |
 | AVIF | 宽高上限 8704 px，超限长图在默认 AVIF 时自动改存 PNG。 |
-| 自动更新 | 安装期间静默退出，完成后自动重启（无进度界面）。安装包未签名，仅校验 GitHub 校验值；仅通过安装包安装的版本支持自更新。 |
+| 自动更新 | 安装期间静默退出，完成后自动重启（无进度界面）。安装包没有 Windows 代码签名，校验值来自签过名的更新信息，安装前会再核对一次；仅通过安装包安装的版本支持自更新。 |
 
 ## 已知限制
 
@@ -435,7 +435,7 @@ open build/debug/Stasis.app
 <details>
 <summary>首次构建下载项与测试套件说明</summary>
 
-- **首次构建自动下载并校验**：Hugging Face 的文字识别模型（31 MB）、GitHub 的 ONNX Runtime（33 MB），以及源码编译的 SVT-AV1 与 libwebm（WebM 录屏）、ZXing-C++（二维码）、libwebp（WebP）和 libavif（AVIF）。
+- **首次构建自动下载并校验**：Hugging Face 的文字识别模型（31 MB）、GitHub 的 ONNX Runtime（33 MB），以及源码编译的 SVT-AV1 与 libwebm（WebM 录屏）、ZXing-C++（二维码）、libwebp（WebP）、libavif（AVIF）和 mldsa-native（更新签名）。
 - **自动化检查**：代码约定（`scripts/lint.py`）、截图界面端到端测试（`tests/e2e`，含多语言防截断检查；后台运行，不占屏幕且不改动剪贴板和已保存设置）以及界面代码覆盖率（`tests/coverage.py`）。
 
 </details>
@@ -520,3 +520,4 @@ tccutil reset ScreenCapture com.stasis.Stasis
 | [ZXing-C++](https://github.com/zxing-cpp/zxing-cpp) | 本地二维码解码 | Apache-2.0 |
 | [libwebp](https://chromium.googlesource.com/webm/libwebp) | WebP 编码 | BSD-3-Clause |
 | [libavif](https://github.com/AOMediaCodec/libavif) | AVIF 编码（配合 SVT-AV1） | BSD-2-Clause |
+| [mldsa-native](https://github.com/pq-code-package/mldsa-native) | 校验更新的签名 | MIT |

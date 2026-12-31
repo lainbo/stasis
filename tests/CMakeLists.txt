@@ -20,10 +20,18 @@ qt_add_executable(StasisE2E ${test_sources} ${support_sources} "${CMAKE_SOURCE_D
     "${CMAKE_SOURCE_DIR}/src/app/Application.cpp" "${CMAKE_SOURCE_DIR}/src/app/Application.h")
 # 只翻译了一部分的语言，和 translations/ 里的放在一起。
 qt_add_resources(StasisE2E test_translations PREFIX / BASE support FILES support/translations/zh-SG.json)
+# 测试用的公钥，代替 resources/update-key.pub。私钥由 support/Fakes.cpp 生成。
+qt_add_resources(StasisE2E test_update_key PREFIX / BASE support FILES support/update-key.pub)
+# Stasis 只编译了校验签名的部分，测试还要签名。名字加上另外的前缀，和程序里的分开。
+add_library(mldsa_signing STATIC "${mldsa_SOURCE_DIR}/mldsa/mldsa_native.c")
+target_compile_definitions(mldsa_signing PUBLIC
+    MLD_CONFIG_PARAMETER_SET=65 MLD_CONFIG_NAMESPACE_PREFIX=signing MLD_CONFIG_NO_RANDOMIZED_API)
+target_include_directories(mldsa_signing SYSTEM PUBLIC "${mldsa_SOURCE_DIR}/mldsa")
+set_target_properties(mldsa_signing PROPERTIES AUTOMOC OFF COMPILE_WARNING_AS_ERROR OFF)
 target_include_directories(StasisE2E PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 # 每个测试类都引用它，里面的 Qt 头文件只解析一次。
 target_precompile_headers(StasisE2E PRIVATE support/Fixture.h)
-target_link_libraries(StasisE2E PRIVATE StasisCore Qt6::GuiPrivate Qt6::Test webm ZXing)
+target_link_libraries(StasisE2E PRIVATE StasisCore Qt6::GuiPrivate Qt6::Test mldsa_signing webm ZXing)
 # 头文件里的内联函数可能用的是测试程序编译的那一份，也要记录。
 # 测试要逐个像素比较图片，不优化时占用的 CPU 时间多一倍，所以 Debug 构建里也优化。
 target_compile_options(StasisE2E PRIVATE ${coverage_options} ${optimize})

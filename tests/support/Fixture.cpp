@@ -89,8 +89,10 @@ void Fixture::init()
     loginItemState = platform::LoginItem::Off;
     loginItemDenied = false;
     loginItemError.clear();
+    FakeHttpRequest::signature.reset();
     FakeInstaller::obstacle.clear();
     FakeInstaller::error.clear();
+    FakeInstaller::folder = m_dataDir.filePath("更新");
     QCoreApplication::setApplicationVersion("0.1.0");
     m_updater = std::make_unique<update::Updater>();
     m_history = {};

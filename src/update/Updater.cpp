@@ -2,9 +2,9 @@
 
 #include "platform/HttpRequest.h"
 #include "platform/UpdateInstaller.h"
+#include "update/Signature.h"
 
 #include <QApplication>
-#include <QCryptographicHash>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QSettings>
@@ -84,7 +84,11 @@ Updater::Updater(QObject *parent)
     checkIfDue();
 }
 
-Updater::~Updater() = default;
+Updater::~Updater()
+{
+    if (m_stage == Stage::Downloading)
+        stopDownload();
+}
 
 void Updater::enter(Stage stage, const QString &problem)
 {
@@ -111,7 +115,7 @@ void Updater::setDownloadsAutomatically(bool automatic)
     if (automatic && m_stage == Stage::Available) {
         offer();
     } else if (!automatic && m_stage == Stage::Downloading && !m_isRequested) {
-        m_request.reset();
+        stopDownload();
         enter(Stage::Available);
     } else {
         emit changed();
@@ -149,18 +153,41 @@ void Updater::checkIfDue()
         requestLatest([this] { installWhenSuitable(); }, [](const QString &) {});
 }
 
-void Updater::requestLatest(std::function<void()> onReady, std::function<void(const QString &)> onProblem)
+void Updater::requestManifest(std::function<void(const QByteArray &)> onManifest,
+                              std::function<void(const QString &)> onProblem)
 {
     m_request = platform::startHttpRequest(
         QUrl(kLatestRelease),
-        [this, onReady = std::move(onReady), onProblem = std::move(onProblem)](const platform::HttpResponse &response) {
-            const auto explain = [](const QString &problem) { return tr("update.checkFailed").arg(problem); };
+        [this, onManifest = std::move(onManifest),
+         onProblem = std::move(onProblem)](const platform::HttpResponse &response) {
             if (const QString problem = problemWith(response); !problem.isEmpty()) {
-                onProblem(explain(problem));
+                onProblem(problem);
                 return;
             }
+            // 清单和安装包放在一起，能换掉安装包的人也能换掉清单里的校验值，所以先确认清单是作者发布的。
+            m_request = platform::startHttpRequest(
+                QUrl(kLatestRelease + QStringLiteral(".sig")),
+                [onManifest, onProblem, manifest = response.body](const platform::HttpResponse &signature) {
+                    QString problem = problemWith(signature);
+                    if (problem.isEmpty() && !isSignedByAuthor(manifest, signature.body))
+                        problem = tr("update.wrongManifest");
+                    if (problem.isEmpty())
+                        onManifest(manifest);
+                    else
+                        onProblem(problem);
+                });
+        });
+}
+
+void Updater::requestLatest(std::function<void()> onReady, std::function<void(const QString &)> onProblem)
+{
+    const auto explain = [onProblem = std::move(onProblem)](const QString &problem) {
+        onProblem(tr("update.checkFailed").arg(problem));
+    };
+    requestManifest(
+        [this, onReady = std::move(onReady), explain](const QByteArray &manifest) {
             m_nextCheck.setRemainingTime(kCheckInterval);
-            const QJsonObject json = QJsonDocument::fromJson(response.body).object();
+            const QJsonObject json = QJsonDocument::fromJson(manifest).object();
             const QString version = json["version"].toString();
             if (m_installer && version == m_release.version) {
                 onReady();
@@ -176,20 +203,24 @@ void Updater::requestLatest(std::function<void()> onReady, std::function<void(co
                 return;
             }
             const QJsonObject package = json["packages"].toObject()[kPlatform].toObject();
-            if (package.isEmpty()) {
-                enter(Stage::Unknown);
-                onProblem(explain(tr("update.packageMissing").arg(version)));
-                return;
-            }
-            m_release = {
+            const Release release{
                 .version = version,
                 .notes = json["notes"].toString(),
                 .package = QUrl(package["url"].toString()),
                 .packageSize = package["size"].toInteger(),
-                .packageSha256 = package["sha256"].toString(),
+                .packageSha256 = QByteArray::fromHex(package["sha256"].toString().toLatin1()),
             };
+            // 没有这个系统的安装包，或者缺少下载和检查要用的信息。
+            if (!release.package.isValid() || release.packageSize <= 0
+                || release.packageSha256.size() != QCryptographicHash::hashLength(QCryptographicHash::Sha256)) {
+                enter(Stage::Unknown);
+                explain(tr("update.packageMissing").arg(version));
+                return;
+            }
+            m_release = release;
             offer();
-        });
+        },
+        explain);
 }
 
 void Updater::offer()
@@ -236,9 +267,33 @@ void Updater::download()
     }
     setProgress(0);
     enter(Stage::Downloading);
+    m_package.setFileName(platform::prepareUpdatePackagePath());
+    m_packageHash.reset();
+    // 不经过 QFile 的缓存，磁盘满了马上就知道。
+    const bool isOpen = m_package.open(QIODevice::WriteOnly | QIODevice::Unbuffered);
     m_request = platform::startHttpRequest(
         m_release.package, [this](const platform::HttpResponse &response) { prepare(response); },
-        [this](qint64 received) { setProgress(int(received * 100 / m_release.packageSize)); });
+        [this, isOpen](QByteArrayView data) {
+            if (!isOpen || m_package.write(data.data(), data.size()) != data.size()) {
+                failDownload(m_package.errorString());
+                return;
+            }
+            m_packageHash.addData(data);
+            setProgress(int(m_package.pos() * 100 / m_release.packageSize));
+        });
+}
+
+void Updater::stopDownload()
+{
+    m_request.reset();
+    m_package.close();
+    platform::removeUpdateFiles();
+}
+
+void Updater::failDownload(const QString &reason)
+{
+    stopDownload();
+    fail(tr("update.downloadFailed").arg(reason));
 }
 
 void Updater::setProgress(int percent)
@@ -250,25 +305,24 @@ void Updater::setProgress(int percent)
 void Updater::prepare(const platform::HttpResponse &response)
 {
     QString problem = problemWith(response);
-    // 安装包和校验值都来自 GitHub，所以只能发现下载出错。Windows 的安装包没有签名，有人用作者的账号换掉它时发现不了。
-    if (problem.isEmpty()
-        && m_release.packageSha256
-            != QString::fromLatin1(QCryptographicHash::hash(response.body, QCryptographicHash::Sha256).toHex()))
+    if (problem.isEmpty() && m_packageHash.result() != m_release.packageSha256)
         problem = tr("update.wrongContent");
     if (!problem.isEmpty()) {
         // 网络断了和检查失败时一样，一小时后再试。
         if (!response.error.isEmpty())
             m_nextCheck = {};
-        fail(tr("update.downloadFailed").arg(problem));
+        failDownload(problem);
         return;
     }
+    m_package.close();
     enter(Stage::Installing);
-    m_installer = platform::prepareUpdate(response.body, m_release.version, [this](const QString &reason) {
-        if (reason.isEmpty())
-            installWhenSuitable();
-        else
-            fail(tr("update.installFailed").arg(reason));
-    });
+    m_installer = platform::prepareUpdate(m_package.fileName(), m_release.version, m_release.packageSha256,
+                                          [this](const QString &reason) {
+                                              if (reason.isEmpty())
+                                                  installWhenSuitable();
+                                              else
+                                                  fail(tr("update.installFailed").arg(reason));
+                                          });
 }
 
 void Updater::installWhenSuitable()

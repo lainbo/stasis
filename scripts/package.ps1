@@ -30,6 +30,7 @@ Get-Content $deps\svtav1-src\LICENSE.md, $deps\svtav1-src\LICENSE-BSD2.md, $deps
 Get-Content $deps\libwebm-src\LICENSE.TXT, $deps\libwebm-src\PATENTS.TXT | Set-Content "$licenses\libwebm.txt"
 Get-Content $deps\webp-src\COPYING, $deps\webp-src\PATENTS | Set-Content "$licenses\libwebp.txt"
 Copy-Item $deps\avif-src\LICENSE "$licenses\libavif.txt"
+Copy-Item $deps\mldsa-src\LICENSE "$licenses\mldsa-native.txt"
 foreach ($module in 'qtbase', 'qtimageformats', 'qtsvg') {
     Copy-Item "$qt\sbom\$module-6.12.1.spdx" "$licenses\$module.spdx"
 }

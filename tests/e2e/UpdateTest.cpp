@@ -334,7 +334,7 @@ void UpdateTest::updateCanBeRequestedWhileDownloading()
     clickPushButton(m_settings.get(), "检查更新");
     FakeHttpRequest::answer(latestRelease("0.2.0"));
     const FakeHttpRequest *download = FakeHttpRequest::current;
-    FakeHttpRequest::current->onProgress(90);
+    FakeHttpRequest::receive(kPackage.first(90));
     QCOMPARE(updateStatus(), "正在下载 0.2.0…");
     QVERIFY(updateControl<QPushButton>("update"));
     QCOMPARE(updateControl<QPushButton>("update")->text(), "立即更新");
@@ -732,7 +732,7 @@ void UpdateTest::updateCanBeInstalled()
     QVERIFY(!updateControl<QPushButton>("update"));
     QVERIFY(!updateControl<QPushButton>("check")->isEnabled());
     QCOMPARE(updateControl<QProgressBar>()->value(), 0);
-    FakeHttpRequest::current->onProgress(90);
+    FakeHttpRequest::receive(kPackage.first(90));
     QCOMPARE(updateControl<QProgressBar>()->value(), 45);
     // 关掉设置窗口，下载继续，再打开时还看得到进度。
     openUpdates();
@@ -741,7 +741,10 @@ void UpdateTest::updateCanBeInstalled()
     FakeHttpRequest::answer({.status = 200, .body = kPackage});
     QCOMPARE(updateStatus(), "正在安装 0.2.0…");
     QVERIFY(!updateControl<QProgressBar>());
-    QCOMPARE(FakeInstaller::current->package, kPackage);
+    QFile package(FakeInstaller::current->package);
+    QVERIFY(package.open(QIODevice::ReadOnly));
+    QCOMPARE(package.readAll(), kPackage);
+    QCOMPARE(FakeInstaller::current->sha256, QCryptographicHash::hash(kPackage, QCryptographicHash::Sha256));
     QCOMPARE(FakeInstaller::current->version, "0.2.0");
     QCOMPARE(restart.count(), 0);
     FakeInstaller::finish();
@@ -785,8 +788,7 @@ void UpdateTest::progressIsDrawn()
     int length = 0;
     QImage lastNumber;
     for (int percent = 0; percent <= 100; ++percent) {
-        // 安装包的大小是 200。
-        FakeHttpRequest::current->onProgress(2 * percent);
+        FakeHttpRequest::receive(kPackage.first(2 * percent));
         const auto *bar = updateControl<QProgressBar>();
         const QImage image = m_settings->grab({bar->mapTo(m_settings.get(), QPoint()), bar->size()}).toImage();
         const QColor background = image.pixelColor(0, 0);

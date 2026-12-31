@@ -467,6 +467,7 @@
   "update.downloadFailed": "Download failed: %1",
   "update.installFailed": "Installation failed: %1",
   "update.serverError": "GitHub returned error %1. Try again later.",
+  "update.wrongManifest": "The update information isn’t signed correctly. It may have been tampered with.",
   "update.packageMissing": "%1 isn’t ready yet. Try again later.",
   "update.stillOld": "%1 was installed, but the old version is still running. Try again.",
   "update.wrongContent": "The file doesn’t match the release. Try again.",

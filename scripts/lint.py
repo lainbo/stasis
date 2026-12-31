@@ -33,6 +33,7 @@ LIBRARIES = {
     "ocr": {"onnxruntime_cxx_api.h", "ReadBarcode.h"},
     "output": {"avif/avif.h", "webp/encode.h", "webp/mux.h"},
     "recording": {"EbSvtAv1Enc.h", "mkvmuxer/mkvmuxer.h"},
+    "update": {"mldsa_native.h"},
 }
 
 # 允许存在的文档和字节数上限（None 表示不限）。AGENTS.md 每次会话都会整份读进上下文，上限贴近现有大小，要加内容就得先删；RELEASING.md 只给维护者发版时看。

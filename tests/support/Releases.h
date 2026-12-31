@@ -6,7 +6,8 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 
-inline const QByteArray kPackage = "新版本的安装包";
+// 大小正好是 200，收到的字节数是百分比的两倍。
+inline const QByteArray kPackage = QByteArray("新版本的安装包").leftJustified(200, '.');
 
 // 清单里的平台名和安装包文件名在版本号后面的部分，这个系统的和另一个系统的。
 #ifdef Q_OS_WIN
@@ -33,7 +34,7 @@ inline platform::HttpResponse latestRelease(const QString &version, const QStrin
         packages.insert(platform,
                         QJsonObject{
                             {"url", "https://github.com/lainbo/stasis/releases/download/v" + version + "/" + name},
-                            {"size", 200},
+                            {"size", kPackage.size()},
                             {"sha256", sha256},
                         });
     }

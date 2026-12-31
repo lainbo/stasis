@@ -3,11 +3,14 @@
 #include "platform/windows/PendingUpdate.h"
 
 #include <QCoreApplication>
+#include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
-#include <QFuture>
 #include <QSettings>
-#include <QtConcurrentRun>
+
+#include <windows.h>
+
+#include <winrt/base.h>
 
 #include <utility>
 
@@ -15,57 +18,63 @@ namespace stasis::platform {
 
 namespace {
 
-// 单独放一个文件夹，安装包运行时不会用到临时文件夹里别的程序留下的 dll。
 QDir updateFolder()
 {
     return QDir(QDir::temp().filePath(QStringLiteral("Stasis-update")));
 }
 
-QString packagePath()
-{
-    return updateFolder().filePath(QStringLiteral("Stasis-Setup.exe"));
-}
-
-// 返回失败的原因，成功时为空。
-QString savePackage(const QByteArray &package)
-{
-    updateFolder().mkpath(QStringLiteral("."));
-    QFile file(packagePath());
-    return file.open(QIODevice::WriteOnly) && file.write(package) == package.size() && file.flush()
-        ? QString()
-        : file.errorString();
-}
-
 class SetupInstaller : public UpdateInstaller {
 public:
-    SetupInstaller(const QByteArray &package, std::function<void(const QString &)> done)
-        : m_saving(QtConcurrent::run(savePackage, package))
+    SetupInstaller(const QString &package, const QByteArray &sha256, std::function<void(const QString &)> done)
+        : m_package(package)
+        , m_sha256(sha256)
     {
-        m_saving.then(&m_context, std::move(done));
+        // 下载时已经检查过，没有别的要准备。
+        QMetaObject::invokeMethod(&m_context, [done = std::move(done)] { done({}); }, Qt::QueuedConnection);
     }
 
     ~SetupInstaller() override
     {
-        m_saving.waitForFinished();
         if (pendingUpdate.isEmpty())
-            removeUsedUpdate();
+            removeUpdateFiles();
     }
 
     QString install() override
     {
-        pendingUpdate = packagePath();
+        // 先不让别的程序改写、删除或替换安装包，再检查它。用户还开着拼图窗口时，可能很久以后才会运行。
+        const QString path = QDir::toNativeSeparators(m_package);
+        winrt::file_handle lock(CreateFileW(reinterpret_cast<const wchar_t *>(path.utf16()), GENERIC_READ,
+                                            FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
+        if (!lock)
+            return qt_error_string();
+        QFile file(m_package);
+        QCryptographicHash hash(QCryptographicHash::Sha256);
+        if (!file.open(QIODevice::ReadOnly) || !hash.addData(&file) || hash.result() != m_sha256)
+            return QCoreApplication::translate("stasis::platform", "update.wrongContent");
+        // 不关闭，一直锁到 Stasis 退出，那时安装包已经在运行。
+        lock.detach();
+        pendingUpdate = m_package;
         return {};
     }
 
 private:
-    QFuture<QString> m_saving;
+    QString m_package;
+    QByteArray m_sha256;
     // 销毁以后不再调用回调。
     QObject m_context;
 };
 
 } // namespace
 
-void removeUsedUpdate()
+QString prepareUpdatePackagePath()
+{
+    removeUpdateFiles();
+    updateFolder().mkpath(QStringLiteral("."));
+    // 单独放一个文件夹，安装包运行时不会用到临时文件夹里别的程序留下的 dll。
+    return updateFolder().filePath(QStringLiteral("Stasis-Setup.exe"));
+}
+
+void removeUpdateFiles()
 {
     updateFolder().removeRecursively();
 }
@@ -83,10 +92,10 @@ QString problemWithUpdating()
     return QCoreApplication::translate("stasis::platform", "update.notInstalled.windows");
 }
 
-std::unique_ptr<UpdateInstaller> prepareUpdate(const QByteArray &package, const QString &,
+std::unique_ptr<UpdateInstaller> prepareUpdate(const QString &package, const QString &, const QByteArray &sha256,
                                                std::function<void(const QString &)> done)
 {
-    return std::make_unique<SetupInstaller>(package, std::move(done));
+    return std::make_unique<SetupInstaller>(package, sha256, std::move(done));
 }
 
 } // namespace stasis::platform

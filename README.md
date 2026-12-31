@@ -350,7 +350,7 @@ Settings window (“Toolbar” in light, “Shortcuts” in dark):
 
 - **Pre-install behavior**: Re-checks GitHub Releases before installing and jumps to any newer release (if offline, auto-update retries after a few minutes; manual update installs the already-found version). Active captures or recordings finish first; unsaved collages prompt (“Cancel” defers restart until closed).
 - **State across updates**: Permissions, settings, and screenshot history are preserved. Like any restart, pinned images, editable past screenshots, and the last copied screenshot's pin position are cleared.
-- **Security & requirements**: Downloads from [GitHub Releases](https://github.com/lainbo/stasis/releases) via system proxy settings. macOS verifies that the code signature matches the running app. Failure reasons display in “Updates”; if an installed version leaves the old one running, auto-install pauses until you click “Update now”. Copies launched directly from a `.dmg` or without write permission to “Applications” (use an administrator account) cannot self-update.
+- **Security & requirements**: Downloads from [GitHub Releases](https://github.com/lainbo/stasis/releases) via system proxy settings. Only releases signed with the author's key are accepted. macOS also verifies that the code signature matches the running app. Failure reasons display in “Updates”; if an installed version leaves the old one running, auto-install pauses until you click “Update now”. Copies launched directly from a `.dmg` or without write permission to “Applications” (use an administrator account) cannot self-update.
 
 </details>
 
@@ -367,7 +367,7 @@ Settings window (“Toolbar” in light, “Shortcuts” in dark):
 | Recording | Saves to “Videos” by default. Keystroke overlay includes characters typed into password fields. |
 | Screenshot history | Stored in `%LOCALAPPDATA%\Stasis\History`. No blurred-glass backdrop prior to Windows 11 22H2. |
 | AVIF | Max 8704×8704 px; longer captures fall back to PNG if AVIF is the default. |
-| Updates | Quits silently during install and relaunches when done. Installer is unsigned (verified via GitHub checksum only). Requires an installer-based installation to self-update. |
+| Updates | Quits silently during install and relaunches when done. Installer has no Windows code signature; its checksum comes from the signed release information and is checked again right before installing. Requires an installer-based installation to self-update. |
 
 ## Known Limitations
 
@@ -435,7 +435,7 @@ open build/debug/Stasis.app
 <details>
 <summary>First-build downloads and test suite details</summary>
 
-- **Verified downloads on first build**: PaddleOCR models from Hugging Face (31 MB), ONNX Runtime from GitHub (33 MB), plus source builds of SVT-AV1 and libwebm (WebM recording), ZXing-C++ (QR codes), libwebp (WebP), and libavif (AVIF).
+- **Verified downloads on first build**: PaddleOCR models from Hugging Face (31 MB), ONNX Runtime from GitHub (33 MB), plus source builds of SVT-AV1 and libwebm (WebM recording), ZXing-C++ (QR codes), libwebp (WebP), libavif (AVIF), and mldsa-native (update signatures).
 - **Automated checks**: `scripts/lint.py` (code conventions), `tests/e2e` (headless UI E2E tests including per-language text overflow checks — leaves your screen, clipboard, and settings untouched), and `tests/coverage.py` (UI code coverage).
 
 </details>
@@ -520,3 +520,4 @@ Released under the [MIT License](LICENSE). Third-party components:
 | [ZXing-C++](https://github.com/zxing-cpp/zxing-cpp) | Local QR code decoding | Apache-2.0 |
 | [libwebp](https://chromium.googlesource.com/webm/libwebp) | WebP encoding | BSD-3-Clause |
 | [libavif](https://github.com/AOMediaCodec/libavif) | AVIF encoding (with SVT-AV1) | BSD-2-Clause |
+| [mldsa-native](https://github.com/pq-code-package/mldsa-native) | Update signature verification | MIT |

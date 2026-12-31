@@ -1,6 +1,9 @@
 #pragma once
 
+#include <QByteArray>
+#include <QCryptographicHash>
 #include <QDeadlineTimer>
+#include <QFile>
 #include <QObject>
 #include <QString>
 #include <QUrl>
@@ -82,13 +85,16 @@ private:
         QString notes;
         QUrl package;
         qint64 packageSize = 0;
-        // 安装包的 SHA-256 校验值，小写十六进制。
-        QString packageSha256;
+        // 安装包的 SHA-256 校验值。
+        QByteArray packageSha256;
     };
 
     void enter(Stage stage, const QString &problem = {});
     void fail(const QString &problem);
     void checkIfDue();
+    // 读取最新的更新清单，确认是作者签名的以后交给 onManifest。失败时调用 onProblem，参数是原因。
+    void requestManifest(std::function<void(const QByteArray &)> onManifest,
+                         std::function<void(const QString &)> onProblem);
     // 查询最新的版本，和准备好的不一样时换成它。准备好的就是最新的时调用 onReady，失败时调用 onProblem，
     // 参数是给用户看的说明。
     void requestLatest(std::function<void()> onReady, std::function<void(const QString &)> onProblem);
@@ -96,7 +102,10 @@ private:
     void offer();
     void download();
     void setProgress(int percent);
-    // 下载好了，检查内容并准备安装。
+    // 停止下载，删掉没有用的安装包。
+    void stopDownload();
+    void failDownload(const QString &reason);
+    // 下载结束了，检查内容并准备安装。
     void prepare(const platform::HttpResponse &response);
     // 准备好了，现在合适就安装，否则过几分钟再看。
     void installWhenSuitable();
@@ -115,6 +124,9 @@ private:
     QTimer *m_idleTimer = nullptr;
     // 到这时才需要再自动检查。
     QDeadlineTimer m_nextCheck;
+    // 正在下载的安装包，以及已经收到的部分的 SHA-256。
+    QFile m_package;
+    QCryptographicHash m_packageHash{QCryptographicHash::Sha256};
     // 正在进行的检查或下载，同一时间只有一个。
     std::unique_ptr<platform::HttpRequest> m_request;
     std::unique_ptr<platform::UpdateInstaller> m_installer;

@@ -55,6 +55,7 @@ cat "$DEPS"/svtav1-src/{LICENSE,LICENSE-BSD2,PATENTS}.md >"$LICENSES/SVT-AV1.txt
 cat "$DEPS"/libwebm-src/{LICENSE,PATENTS}.TXT >"$LICENSES/libwebm.txt"
 cat "$DEPS"/webp-src/{COPYING,PATENTS} >"$LICENSES/libwebp.txt"
 cp "$DEPS/avif-src/LICENSE" "$LICENSES/libavif.txt"
+cp "$DEPS/mldsa-src/LICENSE" "$LICENSES/mldsa-native.txt"
 cp "$QT/sbom/qtbase-6.12.1.spdx" "$LICENSES/qtbase.spdx"
 cp "$QT/sbom/qtimageformats-6.12.1.spdx" "$LICENSES/qtimageformats.spdx"
 cp "$QT/sbom/qtsvg-6.12.1.spdx" "$LICENSES/qtsvg.spdx"

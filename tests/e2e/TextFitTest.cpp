@@ -265,6 +265,11 @@ void TextFitTest::updatesFit()
     FakeHttpRequest::answer(latestRelease(version, {}, {kForeignPlatform}));
     check("安装包还没传完", m_settings.get());
     checkNow();
+    FakeHttpRequest::signature = {.status = 200};
+    FakeHttpRequest::answer(latestRelease(version));
+    FakeHttpRequest::signature.reset();
+    check("更新清单的签名不对", m_settings.get());
+    checkNow();
     FakeHttpRequest::answer(latestRelease("10.10.10"));
     check("已经是最新版本", m_settings.get());
     checkNow();
@@ -273,7 +278,7 @@ void TextFitTest::updatesFit()
 
     m_updater->setInstallsAutomatically(false);
     m_updater->setDownloadsAutomatically(true);
-    FakeHttpRequest::current->onProgress(100);
+    FakeHttpRequest::receive(kPackage.first(100));
     check("正在自动下载", m_settings.get());
     FakeHttpRequest::answer({.status = 200, .body = kPackage});
     check("正在自动安装", m_settings.get());
@@ -287,9 +292,9 @@ void TextFitTest::updatesFit()
 
     clickPushButton(m_settings.get(), tr("settings.updates.update"));
     FakeHttpRequest::answer(latestRelease(version));
-    FakeHttpRequest::current->onProgress(100);
+    FakeHttpRequest::receive(kPackage.first(100));
     check("正在下载", m_settings.get());
-    FakeHttpRequest::answer({.status = 200, .body = "不是安装包"});
+    FakeHttpRequest::answer({.status = 200, .body = QByteArray(200, 'x')});
     check("下载的内容不对", m_settings.get());
     for (const QString &problem : {tr("update.wrongSignature"), tr("update.wrongApp").arg(version),
                                    tr("update.oldSystem").arg("26.0"), tr("update.cannotOpen")}) {

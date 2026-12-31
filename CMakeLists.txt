@@ -168,6 +168,19 @@ add_library(webm STATIC
 )
 target_include_directories(webm SYSTEM PUBLIC "${libwebm_SOURCE_DIR}")
 set_target_properties(webm PROPERTIES AUTOMOC OFF COMPILE_WARNING_AS_ERROR OFF)
+# 校验更新清单的签名用的 ML-DSA-65，只编译校验的部分。它没有 CMakeLists.txt，所以在这里编译。
+FetchContent_Declare(mldsa
+    URL https://github.com/pq-code-package/mldsa-native/archive/refs/tags/v2.1.0.tar.gz
+    URL_HASH SHA256=6983c47f9df878dc327d09bf512ccbf092b8077f8dcde8c7c4c43935f5220a5f
+)
+FetchContent_MakeAvailable(mldsa)
+enable_language(C)
+add_library(mldsa STATIC "${mldsa_SOURCE_DIR}/mldsa/mldsa_native.c")
+target_compile_definitions(mldsa PUBLIC
+    MLD_CONFIG_PARAMETER_SET=65 MLD_CONFIG_NAMESPACE_PREFIX=mldsa65
+    MLD_CONFIG_NO_KEYPAIR_API MLD_CONFIG_NO_SIGN_API)
+target_include_directories(mldsa SYSTEM PUBLIC "${mldsa_SOURCE_DIR}/mldsa")
+set_target_properties(mldsa PROPERTIES AUTOMOC OFF COMPILE_WARNING_AS_ERROR OFF)
 
 if(WIN32)
     # Windows 没有自带 Opus 编码器，WebM 里的声音用官方的，编译进程序里。
@@ -216,7 +229,7 @@ file(GLOB core_sources CONFIGURE_DEPENDS
 qt_add_library(StasisCore STATIC ${core_sources})
 target_link_libraries(StasisCore
     PUBLIC StasisAnnotation Qt6::Widgets
-    PRIVATE Qt6::Concurrent Qt6::Svg avif libwebpmux onnxruntime SvtAv1Enc webm webp ZXing
+    PRIVATE Qt6::Concurrent Qt6::Svg avif libwebpmux mldsa onnxruntime SvtAv1Enc webm webp ZXing
 )
 # 长截图和录屏每秒要处理几十帧画面，文字识别要逐个像素处理图片。不优化时慢好几倍，所以 Debug 构建里也优化。
 set_source_files_properties(
@@ -366,6 +379,9 @@ else()
         VERBATIM
     )
 endif()
+
+# 作者的公钥，用来确认更新清单是作者发布的。端到端测试有自己的一份，对应测试用的私钥。
+qt_add_resources(Stasis update_key PREFIX / BASE resources FILES resources/update-key.pub)
 
 # debug 预设打开。用 cmake --workflow --preset debug 一次完成构建和全部检查。
 if(BUILD_TESTING)

@@ -17,6 +17,9 @@
 
 #include <private/qhighdpiscaling_p.h>
 
+#include <mldsa_native.h>
+
+#include <cstdint>
 #include <cstdlib>
 #include <memory>
 #include <new>
@@ -59,6 +62,31 @@ void setMemoryFull(bool full)
         qputenv(kMemoryFull, "1");
     else
         qunsetenv(kMemoryFull);
+}
+
+QByteArray signedByAuthor(const QByteArray &content)
+{
+    // 种子全是 0，生成的私钥固定不变。
+    static const QByteArray privateKey = [] {
+        QByteArray key(MLDSA65_SECRETKEYBYTES, Qt::Uninitialized);
+        QByteArray publicKey(MLDSA65_PUBLICKEYBYTES, Qt::Uninitialized);
+        const uint8_t seed[MLDSA_SEEDBYTES]{};
+        if (signing_keypair_internal(reinterpret_cast<uint8_t *>(publicKey.data()),
+                                     reinterpret_cast<uint8_t *>(key.data()), seed)
+            != 0)
+            qFatal("不能生成测试用的私钥");
+        return key;
+    }();
+    QByteArray signature(MLDSA65_BYTES, Qt::Uninitialized);
+    // 纯签名模式，上下文为空。
+    const uint8_t mode[2]{};
+    const uint8_t random[MLDSA_RNDBYTES]{};
+    if (signing_signature_internal(reinterpret_cast<uint8_t *>(signature.data()),
+                                   reinterpret_cast<const uint8_t *>(content.constData()), size_t(content.size()), mode,
+                                   sizeof(mode), random, reinterpret_cast<const uint8_t *>(privateKey.constData()), 0)
+        != 0)
+        qFatal("不能签名");
+    return signature;
 }
 
 int usedMemory()
@@ -379,9 +407,9 @@ std::unique_ptr<ElementFinder> createElementFinder()
 }
 
 std::unique_ptr<HttpRequest> startHttpRequest(const QUrl &url, std::function<void(const HttpResponse &)> done,
-                                              std::function<void(qint64)> onProgress)
+                                              std::function<void(QByteArrayView)> onData)
 {
-    return std::make_unique<FakeHttpRequest>(url, std::move(done), std::move(onProgress));
+    return std::make_unique<FakeHttpRequest>(url, std::move(done), std::move(onData));
 }
 
 LoginItem loginItem()
@@ -411,10 +439,22 @@ QString problemWithUpdating()
     return FakeInstaller::obstacle;
 }
 
-std::unique_ptr<UpdateInstaller> prepareUpdate(const QByteArray &package, const QString &version,
+QString prepareUpdatePackagePath()
+{
+    removeUpdateFiles();
+    QDir().mkpath(FakeInstaller::folder);
+    return FakeInstaller::folder + "/安装包";
+}
+
+void removeUpdateFiles()
+{
+    QDir(FakeInstaller::folder).removeRecursively();
+}
+
+std::unique_ptr<UpdateInstaller> prepareUpdate(const QString &package, const QString &version, const QByteArray &sha256,
                                                std::function<void(const QString &)> done)
 {
-    return std::make_unique<FakeInstaller>(package, version, std::move(done));
+    return std::make_unique<FakeInstaller>(package, version, sha256, std::move(done));
 }
 
 #ifndef Q_OS_WIN
