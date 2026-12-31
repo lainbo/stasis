@@ -12,6 +12,7 @@
 #include <QSettings>
 
 #include <algorithm>
+#include <utility>
 
 namespace stasis {
 
@@ -142,9 +143,11 @@ void ToolState::setTool(std::optional<Tool> tool)
 {
     if (tool == m_tool)
         return;
-    m_tool = tool;
+    const auto previous = std::exchange(m_tool, tool);
     if (tool)
         action(*tool)->setChecked(true);
+    else
+        action(*previous)->setChecked(false);
     emit toolChanged();
 }
 

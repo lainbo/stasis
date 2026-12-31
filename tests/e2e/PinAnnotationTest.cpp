@@ -27,6 +27,8 @@ private slots:
     void pinCanBeAnnotated_data() { everyVariant_data(); }
     void pinCanBeAnnotated();
     void pinAnnotationsCanBeEditedAgain();
+    void finishingClosesTool_data();
+    void finishingClosesTool();
     void resizedPinCanBeAnnotated();
     void pinCanBeStretched();
     void pinAnnotationsFollowTransforms_data() { everyVariant_data(); }
@@ -118,6 +120,35 @@ void PinAnnotationTest::pinAnnotationsCanBeEditedAgain()
     // 写了一半的文字，完成时保留下来。
     annotatePin(pin);
     clickAndType({250, 200}, "文字");
+    clickButton(toolbar(), "完成标注");
+    QVERIFY(copiedPin(pin) != blank);
+}
+
+void PinAnnotationTest::finishingClosesTool_data()
+{
+    QTest::addColumn<int>("tool");
+    for (int tool = 0; tool < toolSpecs().size(); ++tool)
+        QTest::newRow(qPrintable(toolSpecs()[tool].settingsKey)) << tool;
+}
+
+// 开着工具完成标注，再次标注时没有选中的工具，点一下按钮就能打开它接着画。
+void PinAnnotationTest::finishingClosesTool()
+{
+    QFETCH(int, tool);
+    const ToolSpec &spec = toolSpecs()[tool];
+    PinnedImage *pin = pinSelection(gradientFrame());
+    const QImage blank = copiedPin(pin);
+    annotatePin(pin);
+    QVERIFY(openTool(spec));
+    clickButton(toolbar(), "完成标注");
+
+    annotatePin(pin);
+    for (const QToolButton *button : toolbar()->findChildren<QToolButton *>())
+        QVERIFY2(!button->isChecked(), qPrintable("还显示为选中：" + button->defaultAction()->text()));
+    QVERIFY(!propertyBar()->isVisible());
+    QVERIFY(openTool(spec));
+    QCOMPARE(openedTool(), spec.name());
+    draw(spec, {200, 200}, {420, 260});
     clickButton(toolbar(), "完成标注");
     QVERIFY(copiedPin(pin) != blank);
 }
