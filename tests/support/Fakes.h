@@ -77,7 +77,9 @@ public:
     FakeAppearance()
         : m_original(std::exchange(QGuiApplicationPrivate::platform_theme, this))
     {
-        m_dark.setColor(QPalette::Accent, QColor(10, 132, 255));
+        // 用户选的强调色，和程序自己的明显不同。
+        for (QPalette *palette : {&m_light, &m_dark})
+            palette->setColor(QPalette::Accent, QColor(255, 149, 0));
         current = this;
     }
     ~FakeAppearance() override { QGuiApplicationPrivate::platform_theme = m_original; }
@@ -97,13 +99,17 @@ public:
     }
     const QPalette *palette(Palette type) const override
     {
-        return type == SystemPalette && colorScheme() == Qt::ColorScheme::Dark ? &m_dark : m_original->palette(type);
+        if (type != SystemPalette)
+            return m_original->palette(type);
+        return colorScheme() == Qt::ColorScheme::Dark ? &m_dark : &m_light;
     }
     const QFont *font(Font type) const override { return m_original->font(type); }
     QVariant themeHint(ThemeHint hint) const override { return m_original->themeHint(hint); }
 
 private:
     QPlatformTheme *m_original = nullptr;
+    // 没有设的颜色用默认的。
+    QPalette m_light;
     QPalette m_dark{QColor(60, 60, 60), QColor(30, 30, 30)};
     Qt::ColorScheme m_system = Qt::ColorScheme::Light;
     // 程序选的，Unknown 是跟随系统。

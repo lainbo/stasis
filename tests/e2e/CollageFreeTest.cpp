@@ -96,7 +96,7 @@ private:
     static std::optional<int> guide(const QImage &image, const QRect &canvas)
     {
         for (int x = canvas.left(); x <= canvas.right() + 1; ++x) {
-            const auto isBlue = [&](int y) { return image.pixel(x, y) == ui::kBlue.rgb(); };
+            const auto isBlue = [&](int y) { return image.pixel(x, y) == accentColor().rgb(); };
             if (std::ranges::all_of(std::views::iota(canvas.top(), canvas.bottom() + 1), isBlue))
                 return x - canvas.left();
         }
@@ -146,11 +146,11 @@ void CollageFreeTest::clickSelectsTopmost()
     window.click({180, 180});
     QCOMPARE(window.document.selected(), 0);
     // 外框和四角的手柄。
-    QCOMPARE(window.areaOf(ui::kBlue), QRect(145, 145, 210, 110));
+    QCOMPARE(window.areaOf(accentColor()), QRect(145, 145, 210, 110));
     QCOMPARE(window.shown().pixelColor(150, 150), Qt::white);
     window.click({120, 380});
     QCOMPARE(window.document.selected(), -1);
-    QVERIFY(window.areaOf(ui::kBlue).isEmpty());
+    QVERIFY(window.areaOf(accentColor()).isEmpty());
 }
 
 void CollageFreeTest::imageFollowsMouse_data()
@@ -257,7 +257,7 @@ void CollageFreeTest::imageSnapsToLines()
     window.release(to);
     window.deselect();
     QCOMPARE(window.areaOf(kRed), QRect(kCanvas.topLeft() + snapped, QSize(100, 60)) & kCanvas);
-    QVERIFY(window.areaOf(ui::kBlue).isEmpty());
+    QVERIFY(window.areaOf(accentColor()).isEmpty());
 }
 
 // 没有固定的方向上，用其他图片合起来的范围。
@@ -506,7 +506,7 @@ void CollageFreeTest::partOutsideCanvasIsHidden()
     window.release({110, 250});
     QCOMPARE(window.areaOf(kRed), QRect(100, 200, 110, 100));
     // 外框画在画布外面。
-    QVERIFY(window.areaOf(ui::kBlue).left() < 20);
+    QVERIFY(window.areaOf(accentColor()).left() < 20);
     window.hold({60, 250}, {160, 250});
     window.release({160, 250});
     QCOMPARE(window.areaOf(kRed), QRect(110, 200, 200, 100));

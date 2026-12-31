@@ -2,6 +2,7 @@
 
 #include "ui/Colors.h"
 #include "ui/Panel.h"
+#include "ui/Style.h"
 
 #include <QConicalGradient>
 #include <QPainter>
@@ -48,8 +49,8 @@ void ColorSwatch::paintEvent(QPaintEvent *)
 
     if (underMouse()) {
         painter.setPen(Qt::NoPen);
-        painter.setBrush(withOpacity(colors.text, 0.08));
-        painter.drawRoundedRect(rect(), 6, 6);
+        painter.setBrush(withOpacity(colors.text, kPanelHoverOpacity));
+        painter.drawRoundedRect(rect(), kPanelButtonRadius, kPanelButtonRadius);
     }
     if (m_selected) {
         painter.setPen(QPen(withOpacity(colors.text, 0.588), 1.5));

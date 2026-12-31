@@ -87,8 +87,6 @@ Canvas::Canvas(Document *document, QWidget *parent)
     horizontalScrollBar()->setSingleStep(kScrollStep);
     verticalScrollBar()->setSingleStep(kScrollStep);
     m_gapLabel->setObjectName(QStringLiteral("gap"));
-    m_gapLabel->setStyleSheet(
-        QStringLiteral("color: white; background: %1; border-radius: 4px; padding: 2px 6px;").arg(ui::kBlue.name()));
     m_gapLabel->hide();
     m_scrollTimer.setInterval(kEdgeScrollInterval);
     connect(&m_scrollTimer, &QTimer::timeout, this, &Canvas::scrollAtEdge);
@@ -487,6 +485,9 @@ void Canvas::dragGap()
 void Canvas::showGapLabel()
 {
     const int index = m_drag->grip.index;
+    // 样式表里的颜色不会跟着外观变，所以每次显示时按现在的外观设。
+    m_gapLabel->setStyleSheet(QStringLiteral("color: white; background: %1; border-radius: 4px; padding: 2px 6px;")
+                                  .arg(palette().color(QPalette::Accent).name()));
     m_gapLabel->setText(QStringLiteral("%1 px").arg(m_document->collage().gapAfter(index)));
     m_gapLabel->adjustSize();
     const QRectF handle = gapHandle(index);
@@ -502,6 +503,7 @@ void Canvas::paintEvent(QPaintEvent *)
     const Collage &collage = m_document->collage();
     const QRect view = viewport()->rect();
     const QColor text = palette().color(QPalette::WindowText);
+    const QColor accent = palette().color(QPalette::Accent);
     painter.fillRect(view, palette().color(QPalette::Window).darker(kBackdropDarkness));
     if (collage.items().isEmpty()) {
         paintHint(painter);
@@ -528,7 +530,7 @@ void Canvas::paintEvent(QPaintEvent *)
     if (selected >= 0) {
         const QRectF place = shown(placeOf(selected));
         const qreal half = kSelectionBorder / 2.0;
-        painter.setPen(QPen(ui::kBlue, kSelectionBorder, Qt::SolidLine, Qt::SquareCap, Qt::MiterJoin));
+        painter.setPen(QPen(accent, kSelectionBorder, Qt::SolidLine, Qt::SquareCap, Qt::MiterJoin));
         painter.drawRect(place.adjusted(-half, -half, half, half));
         if (collage.arrangement() == Arrangement::Free) {
             painter.setBrush(Qt::white);
@@ -546,13 +548,13 @@ void Canvas::paintEvent(QPaintEvent *)
         painter.setOpacity(1);
     }
     if (m_drag && m_drag->x)
-        painter.fillRect(QRectF(shown({*m_drag->x, 0, 0, 0}).x(), canvas.top(), 1, canvas.height()), ui::kBlue);
+        painter.fillRect(QRectF(shown({*m_drag->x, 0, 0, 0}).x(), canvas.top(), 1, canvas.height()), accent);
     if (m_drag && m_drag->y)
-        painter.fillRect(QRectF(canvas.left(), shown({0, *m_drag->y, 0, 0}).y(), canvas.width(), 1), ui::kBlue);
+        painter.fillRect(QRectF(canvas.left(), shown({0, *m_drag->y, 0, 0}).y(), canvas.width(), 1), accent);
     if (const std::optional<Grip> grip = activeGrip(); grip && grip->kind == Grip::Kind::Gap) {
         painter.setRenderHint(QPainter::Antialiasing);
         painter.setPen(QPen(Qt::white, 1));
-        painter.setBrush(ui::kBlue);
+        painter.setBrush(accent);
         painter.drawRoundedRect(gapHandle(grip->index), kGapHandle.height() / 2, kGapHandle.height() / 2);
     }
 }

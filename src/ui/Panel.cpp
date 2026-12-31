@@ -2,6 +2,7 @@
 
 #include "ui/Appearance.h"
 #include "ui/Colors.h"
+#include "ui/Style.h"
 
 #include <QAction>
 #include <QGuiApplication>
@@ -10,45 +11,47 @@
 #include <QWidget>
 
 #include <algorithm>
+#include <utility>
 
 namespace stasis::ui {
 
 namespace {
 
-// %1 是输入有误时边框的颜色，%2、%3 和 %4 依次是 PanelColors 里的三种颜色，%4 写成“0, 0, 0”这样。
+// $ 开头的由 applyPanelControlStyle() 换成现在的外观用的数值，$text 写成“0, 0, 0”这样。
+// 替换时不看后面还有没有字母，一个名字不能是另一个的开头。
 // shortcut 和 detail 是提示里的快捷键和说明。
 constexpr auto kStyleSheet = R"(
 *[stasisPanel="true"] {
-    background: %2;
-    border: 1px solid rgba(%4, 0.18);
-    border-radius: 8px;
+    background: $background;
+    border: 1px solid rgba($text, $border);
+    border-radius: $panelRadius;
 }
 QLabel, QLineEdit, QListView, QTextEdit {
-    color: rgb(%4);
+    color: rgb($text);
 }
 QLabel:disabled, QToolButton:disabled, QListView::item:disabled {
-    color: rgba(%4, 0.25);
+    color: rgba($text, $disabled);
 }
 QLabel#shortcut {
-    background: rgba(%4, 0.08);
+    background: rgba($text, $hover);
     border-radius: 4px;
-    color: rgba(%4, 0.7);
+    color: rgba($text, 0.7);
     padding: 1px 5px;
 }
 QLabel#detail {
-    color: rgba(%4, 0.6);
+    color: rgba($text, 0.6);
 }
 QToolButton {
-    color: rgba(%4, 0.85);
+    color: rgba($text, 0.85);
     border: none;
-    border-radius: 6px;
+    border-radius: $buttonRadius;
     padding: 4px;
 }
 QToolButton:hover {
-    background: rgba(%4, 0.08);
+    background: rgba($text, $hover);
 }
 QToolButton:pressed, QToolButton:checked {
-    background: rgba(%4, 0.16);
+    background: rgba($text, $pressed);
 }
 QToolButton[popupMode="1"] {
     padding-right: 18px;
@@ -64,22 +67,22 @@ QToolButton::menu-arrow {
     subcontrol-position: left center;
 }
 QToolButton[popupMode="2"] {
-    background: %3;
-    border: 1px solid rgba(%4, 0.18);
-    border-radius: 5px;
+    background: $field;
+    border: 1px solid rgba($text, $border);
+    border-radius: $inputRadius;
     padding: 3px 5px;
 }
 QToolButton::menu-indicator {
     image: none;
 }
 QLineEdit {
-    background: %3;
-    border: 1px solid rgba(%4, 0.18);
-    border-radius: 5px;
+    background: $field;
+    border: 1px solid rgba($text, $border);
+    border-radius: $inputRadius;
     padding: 3px 6px;
 }
 QLineEdit[invalid="true"] {
-    border-color: %1;
+    border-color: $invalid;
 }
 QListView {
     padding: 3px;
@@ -89,28 +92,28 @@ QListView::item {
     padding: 4px 2px;
 }
 QListView::item:hover:enabled {
-    background: rgba(%4, 0.08);
+    background: rgba($text, $hover);
 }
 QListView::item:selected {
-    background: rgba(%4, 0.16);
-    color: rgb(%4);
+    background: rgba($text, $pressed);
+    color: rgb($text);
 }
 QSlider::groove:horizontal {
     height: 6px;
     border-radius: 3px;
-    background: rgba(%4, 0.1);
+    background: rgba($text, $groove);
 }
 QSlider::sub-page:horizontal {
     border-radius: 3px;
     background: palette(accent);
 }
 QSlider::sub-page:horizontal:disabled {
-    background: rgba(%4, 0.16);
+    background: rgba($text, $pressed);
 }
 QSlider::handle:horizontal {
     width: 18px;
     margin: -5px 0;
-    border: 1px solid rgba(%4, 0.12);
+    border: 1px solid rgba($text, $line);
     border-radius: 8px;
     background: white;
 }
@@ -119,7 +122,7 @@ QScrollBar:vertical {
     width: 8px;
 }
 QScrollBar::handle:vertical {
-    background: rgba(%4, 0.25);
+    background: rgba($text, $scrollBar);
     border-radius: 3px;
     margin-left: 2px;
     min-height: 24px;
@@ -128,11 +131,11 @@ QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
     height: 0;
 }
 *[stasisSeparator="true"] {
-    border-left: 1px solid rgba(%4, 0.12);
+    border-left: 1px solid rgba($text, $line);
     margin: 0 4px;
 }
 *[stasisField="true"] {
-    background: %3;
+    background: $field;
     border-radius: 6px;
 }
 )";
@@ -163,8 +166,8 @@ protected:
 PanelColors panelColors()
 {
     if (isDark())
-        return {QColor(40, 40, 42), QColor(26, 26, 28), Qt::white};
-    return {QColor(245, 245, 247), Qt::white, Qt::black};
+        return {kDarkPanelBackground, kDarkPanelField, kDarkPanelText};
+    return {kLightBackground, kLightField, kLightPanelText};
 }
 
 void applyPanelStyle(QWidget *panel)
@@ -179,8 +182,26 @@ void applyPanelControlStyle(QWidget *widget)
     const auto update = [widget] {
         const auto [background, field, text] = panelColors();
         const QString textRgb = QStringLiteral("%1, %2, %3").arg(text.red()).arg(text.green()).arg(text.blue());
-        widget->setStyleSheet(
-            QString::fromUtf8(kStyleSheet).arg(kPrimaryColor.name(), background.name(), field.name(), textRgb));
+        const auto pixels = [](qreal length) { return QStringLiteral("%1px").arg(length); };
+        QString style = QString::fromUtf8(kStyleSheet);
+        for (const auto &[name, value] : {
+                 std::pair("$invalid", kPrimaryColor.name()),
+                 std::pair("$background", background.name()),
+                 std::pair("$field", field.name()),
+                 std::pair("$text", textRgb),
+                 std::pair("$hover", QString::number(kPanelHoverOpacity)),
+                 std::pair("$pressed", QString::number(kPanelPressedOpacity)),
+                 std::pair("$disabled", QString::number(kPanelDisabledOpacity)),
+                 std::pair("$line", QString::number(kPanelLineOpacity)),
+                 std::pair("$border", QString::number(kPanelBorderOpacity)),
+                 std::pair("$groove", QString::number(kPanelGrooveOpacity)),
+                 std::pair("$scrollBar", QString::number(kPanelScrollBarOpacity)),
+                 std::pair("$panelRadius", pixels(kPanelRadius)),
+                 std::pair("$buttonRadius", pixels(kPanelButtonRadius)),
+                 std::pair("$inputRadius", pixels(kPanelFieldRadius)),
+             })
+            style.replace(QLatin1StringView(name), value);
+        widget->setStyleSheet(style);
     };
     update();
     QObject::connect(QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged, widget, update);

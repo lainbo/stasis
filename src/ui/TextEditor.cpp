@@ -1,5 +1,7 @@
 #include "ui/TextEditor.h"
 
+#include "ui/Colors.h"
+
 #include <QAbstractTextDocumentLayout>
 #include <QInputMethodEvent>
 #include <QKeyEvent>
@@ -13,7 +15,7 @@ namespace stasis::ui {
 
 namespace {
 
-const QColor kSelectionColor(0x0A, 0x84, 0xFF, 90);
+const QColor kSelectionColor = withOpacity(kAccent, 90 / 255.0);
 
 } // namespace
 

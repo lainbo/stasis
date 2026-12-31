@@ -419,6 +419,8 @@ void TrimTest::headAndTailAreCut()
     QCOMPARE(text("original"), "原来 00:42.00");
     // 什么都没有剪时不用保存。
     QVERIFY(!button("保存")->isEnabled());
+    // 留下的部分有强调色的边。
+    QCOMPARE(colorAt({at(20000).x(), 55}), accentColor());
 
     const QImage before = timeline()->grab().toImage();
     QTest::mousePress(timeline(), Qt::LeftButton, {}, at(0) - QPoint(6, 0));

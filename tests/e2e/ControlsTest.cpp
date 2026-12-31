@@ -21,7 +21,7 @@ class ControlsTest : public Fixture {
     Q_OBJECT
 
 private slots:
-    void optionsAreSwitches_data();
+    void optionsAreSwitches_data() { everyAppearance_data(); }
     void optionsAreSwitches();
     void switchSlides();
     void choicesShareOneRow();
@@ -31,17 +31,18 @@ private slots:
     void folderUsesFreeWidth();
     void buttonsReactToMouse();
     void focusIsShown();
+    void mainButtonStandsOut_data() { everyAppearance_data(); }
     void mainButtonStandsOut();
     void checkBoxesAreFilled();
 
 private:
+    static void everyAppearance_data();
     // widget 里 pos 处现在的颜色。
     static QColor colorAt(QWidget *widget, const QPoint &pos)
     {
         finishFades(widget->window());
         return widget->grab().toImage().pixelColor(pos * widget->devicePixelRatio());
     }
-    static QColor accent() { return QApplication::palette().color(QPalette::Accent); }
     // 选中的格式下面的说明。
     QString formatDetail() const { return m_settings->findChild<QLabel *>("formatDetail")->text(); }
     QRadioButton *choice(const QString &name) const;
@@ -53,7 +54,7 @@ QRadioButton *ControlsTest::choice(const QString &name) const
     return *std::ranges::find(choices, name, &QRadioButton::text);
 }
 
-void ControlsTest::optionsAreSwitches_data()
+void ControlsTest::everyAppearance_data()
 {
     QTest::addColumn<bool>("isDark");
     QTest::newRow("浅色") << false;
@@ -70,13 +71,13 @@ void ControlsTest::optionsAreSwitches()
     // 圆钮在右边时露出来的一段。
     const QPoint track(option->width() - 44, option->height() / 2);
     QVERIFY(!option->isChecked());
-    QVERIFY(colorAt(option, track) != accent());
+    QVERIFY(colorAt(option, track) != accentColor());
     bool isOn = false;
     for (const int x : {10, option->width() / 2, option->width() - 20}) {
         QTest::mouseClick(option, Qt::LeftButton, {}, QPoint(x, option->height() / 2));
         isOn = !isOn;
         QCOMPARE(option->isChecked(), isOn);
-        QCOMPARE(colorAt(option, track) == accent(), isOn);
+        QCOMPARE(colorAt(option, track) == accentColor(), isOn);
     }
     FakeAppearance::current->changeSystem(Qt::ColorScheme::Light);
 }
@@ -249,7 +250,7 @@ void ControlsTest::focusIsShown()
         const QImage shown = widget->grab().toImage();
         for (int x = 0; x < shown.width() / 2; ++x) {
             for (int y = 0; y < 4; ++y) {
-                if (shown.pixelColor(x, y) == accent())
+                if (shown.pixelColor(x, y) == accentColor())
                     return true;
             }
         }
@@ -284,6 +285,8 @@ void ControlsTest::focusIsShown()
 // 主要的按钮是强调色，上面的文字看得清。
 void ControlsTest::mainButtonStandsOut()
 {
+    QFETCH(bool, isDark);
+    FakeAppearance::current->changeSystem(isDark ? Qt::ColorScheme::Dark : Qt::ColorScheme::Light);
     m_session.reset();
     trim::showTrim({});
     const auto windows = QApplication::topLevelWidgets();
@@ -292,19 +295,14 @@ void ControlsTest::mainButtonStandsOut()
     const auto buttons = window->findChildren<QPushButton *>();
     QPushButton *button =
         *std::ranges::find_if(buttons, [](const QPushButton *each) { return each->isVisible() && each->isDefault(); });
-    // 系统的强调色可能很深，也可能很浅。
-    QPalette palette = QApplication::palette();
-    for (const QColor &color : {QColor(0, 103, 192), QColor(76, 194, 255)}) {
-        palette.setColor(QPalette::Accent, color);
-        window->setPalette(palette);
-        QCOMPARE(colorAt(button, {8, 5}), color);
-        const QImage shown = button->grab().toImage();
-        int contrast = 0;
-        for (int x = 0; x < shown.width(); ++x)
-            contrast = std::max(contrast, std::abs(qGray(shown.pixel(x, shown.height() / 2)) - qGray(color.rgb())));
-        QVERIFY(contrast > 120);
-    }
+    QCOMPARE(colorAt(button, {8, 5}), accentColor());
+    const QImage shown = button->grab().toImage();
+    int contrast = 0;
+    for (int x = 0; x < shown.width(); ++x)
+        contrast = std::max(contrast, qGray(shown.pixel(x, shown.height() / 2)) - qGray(accentColor().rgb()));
+    QVERIFY(contrast > 120);
     window->close();
+    FakeAppearance::current->changeSystem(Qt::ColorScheme::Light);
 }
 
 // 拼图窗口的设置很窄，选项用勾选框，勾上时填满强调色。
@@ -314,10 +312,10 @@ void ControlsTest::checkBoxesAreFilled()
     const auto options = collage::collageWindow()->findChildren<QCheckBox *>();
     QCheckBox *option = *std::ranges::find_if(options, [](const QCheckBox *each) { return each->isChecked(); });
     const QPoint inside(4, option->height() / 2 - 5);
-    QCOMPARE(colorAt(option, inside), accent());
+    QCOMPARE(colorAt(option, inside), accentColor());
     QTest::mouseClick(option, Qt::LeftButton, {}, QPoint(10, option->height() / 2));
     QVERIFY(!option->isChecked());
-    QVERIFY(colorAt(option, inside) != accent());
+    QVERIFY(colorAt(option, inside) != accentColor());
     // 用键盘移到勾选框上时有强调色的框。
     const QImage before = option->grab().toImage();
     QTest::keyClick(collage::collageWindow(), Qt::Key_Tab);

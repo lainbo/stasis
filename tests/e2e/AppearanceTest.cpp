@@ -5,6 +5,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
+#include <QRadioButton>
 
 // 浅色和深色外观。
 class AppearanceTest : public Fixture {
@@ -13,6 +14,7 @@ class AppearanceTest : public Fixture {
 private slots:
     void panelsFollowAppearance();
     void openPanelsFollowAppearance();
+    void accentIsAlwaysOurs();
     void disabledIconsAreDim();
 };
 
@@ -194,6 +196,9 @@ void AppearanceTest::openPanelsFollowAppearance()
         return std::pair(toolbar()->grab().toImage(), propertyBar()->grab().toImage());
     };
     const auto light = shot();
+    // 浅色时面板和设置窗口的底色一样。
+    for (const QImage &image : {light.first, light.second})
+        QCOMPARE(image.pixelColor(12, 2), QApplication::palette().color(QPalette::Window));
     chooseAppearance("深色");
     const auto dark = shot();
     for (const QImage &image : {dark.first, dark.second})
@@ -202,6 +207,37 @@ void AppearanceTest::openPanelsFollowAppearance()
     QVERIFY(shot() == light);
     FakeAppearance::current->changeSystem(Qt::ColorScheme::Dark);
     QVERIFY(shot() == dark);
+}
+
+// 强调色是程序自己的蓝色，浅色和深色外观各有一种，和用户在系统里选的无关。已经打开的窗口和面板换外观时也马上变。
+void AppearanceTest::accentIsAlwaysOurs()
+{
+    annotatePin(pinSelection(plainFrame(), QRect(300, 200, 200, 100)));
+    QVERIFY(openTool(toolSpec(Tool::Line)));
+    auto *slider = propertyBar()->findChild<QSlider *>();
+    slider->setValue(slider->maximum());
+    chooseAppearance("跟随系统");
+    auto *menu = m_settings->findChild<QListWidget *>();
+    const auto check = [&] {
+        finishFades();
+        QCoreApplication::processEvents();
+        const QRect chosen = menu->visualItemRect(menu->currentItem());
+        QCOMPARE(menu->viewport()->grab().toImage().pixelColor(chosen.left() + 3, chosen.center().y()), accentColor());
+        QVERIFY(sameColor(slider->grab().toImage().pixelColor(10, slider->height() / 2), accentColor()));
+    };
+    const auto choose = [&](const QString &name) {
+        const auto choices = m_settings->findChildren<QRadioButton *>();
+        QTest::mouseClick(*std::ranges::find(choices, name, &QRadioButton::text), Qt::LeftButton);
+    };
+    check();
+    for (const Qt::ColorScheme system : {Qt::ColorScheme::Dark, Qt::ColorScheme::Light}) {
+        FakeAppearance::current->changeSystem(system);
+        check();
+        for (const QString &name : {"深色", "浅色", "跟随系统"}) {
+            choose(name);
+            check();
+        }
+    }
 }
 
 // 还没有画东西时撤销按钮不可用，图标比可用时淡得多，但是还看得见。

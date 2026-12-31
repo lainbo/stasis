@@ -2,6 +2,7 @@
 
 #include "ui/Colors.h"
 #include "ui/Panel.h"
+#include "ui/Style.h"
 #include "ui/TimeText.h"
 
 #include <QApplication>
@@ -322,7 +323,7 @@ void Timeline::paintTip(QPainter &painter) const
     box.moveCenter({std::clamp(x, box.width() / 2 + 1, width() - box.width() / 2 - 1), box.center().y()});
     painter.save();
     painter.setOpacity(m_tipOpacity.value());
-    painter.setPen(ui::withOpacity(text, 0.18));
+    painter.setPen(ui::withOpacity(text, ui::kPanelBorderOpacity));
     painter.setBrush(ui::panelColors().background);
     painter.drawRoundedRect(box, 6, 6);
     painter.setPen(text);
@@ -444,13 +445,14 @@ void Timeline::paintHandles(QPainter &painter) const
     const QRectF strip = track().adjusted(0, -kFrameOutset, 0, kFrameOutset);
     const qreal left = xOf(m_cuts->start());
     const qreal right = xOf(m_cuts->end());
+    const QColor accent = palette().color(QPalette::Accent);
     for (const qreal y : {strip.top(), strip.bottom() - kFrameWidth})
-        painter.fillRect(QRectF(left, y, right - left, kFrameWidth), ui::kBlue);
+        painter.fillRect(QRectF(left, y, right - left, kFrameWidth), accent);
     painter.setPen(Qt::NoPen);
     for (const Edge &edge : edges()) {
         const qreal width = edge.isHandle ? kInset : kEdgeWidth;
         const QRectF area(edge.x - width / 2, strip.top(), width, strip.height());
-        painter.setBrush(ui::kBlue);
+        painter.setBrush(accent);
         if (!edge.isHandle) {
             painter.drawRoundedRect(area, kEdgeRadius, kEdgeRadius);
             continue;

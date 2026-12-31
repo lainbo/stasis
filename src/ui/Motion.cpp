@@ -2,6 +2,7 @@
 
 #include "ui/Colors.h"
 #include "ui/Panel.h"
+#include "ui/Style.h"
 
 #include <QAnimationDriver>
 #include <QCoreApplication>
@@ -35,7 +36,6 @@ constexpr qreal kCrossfadeOffset = 16.0;
 constexpr qreal kCrossfadeOutEnd = 0.45;
 
 constexpr qreal kSlideOffset = 8.0;
-constexpr qreal kPanelRadius = 8.0;
 constexpr int kSlideInDuration = 160;
 constexpr int kSlideOutDuration = 120;
 constexpr int kSlideSwitchDuration = 220;
@@ -323,7 +323,7 @@ private:
         drawCropped(painter, m_incomingShot.pixmap, to.topLeft() + QPointF(kSlideOffset * (1.0 - in), 0), in);
         painter.restore();
 
-        painter.setPen(QPen(withOpacity(colors.text, 0.18), 1.0));
+        painter.setPen(QPen(withOpacity(colors.text, kPanelBorderOpacity), 1.0));
         painter.setBrush(Qt::NoBrush);
         painter.drawPath(borderPath);
     }

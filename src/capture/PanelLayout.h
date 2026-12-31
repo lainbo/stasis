@@ -1,5 +1,7 @@
 #pragma once
 
+#include "ui/Colors.h"
+
 #include <QColor>
 #include <QPoint>
 #include <QRect>
@@ -13,7 +15,7 @@ namespace stasis {
 // 截图、长截图和录屏的窗口共用的外观，以及面板摆放的位置。坐标都从屏幕的左上角算起。
 
 // 选区边框的颜色，和选区外面盖上的半透明黑色。
-inline constexpr QColor kAccent(0x0A, 0x84, 0xFF);
+using ui::kAccent;
 inline constexpr QColor kDim(0, 0, 0, 110);
 // 面板和选区、屏幕边缘的间距。
 inline constexpr int kPanelGap = 8;

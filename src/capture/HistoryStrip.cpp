@@ -13,6 +13,7 @@
 #include "ui/Motion.h"
 #include "ui/Panel.h"
 #include "ui/ScaledImage.h"
+#include "ui/Style.h"
 
 #include <QAbstractButton>
 #include <QApplication>
@@ -579,7 +580,7 @@ void HistoryStrip::paintEvent(QPaintEvent *)
     const auto [background, field, text] = ui::panelColors();
     QPainter painter(this);
     painter.setRenderHint(QPainter::Antialiasing);
-    painter.setPen(ui::withOpacity(text, 0.18));
+    painter.setPen(ui::withOpacity(text, ui::kPanelBorderOpacity));
     painter.setBrush(background);
     painter.drawRoundedRect(QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), kCornerRadius, kCornerRadius);
 }

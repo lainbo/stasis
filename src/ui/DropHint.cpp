@@ -51,15 +51,16 @@ void DropHint::paintEvent(QPaintEvent *)
     QPainter painter(this);
     painter.setRenderHint(QPainter::Antialiasing);
     painter.setOpacity(m_opacity.value());
-    painter.setPen(QPen(kBlue, kDropBorder, Qt::SolidLine, Qt::SquareCap, Qt::MiterJoin));
-    painter.setBrush(withOpacity(kBlue, kDropOpacity));
+    const QColor accent = palette().color(QPalette::Accent);
+    painter.setPen(QPen(accent, kDropBorder, Qt::SolidLine, Qt::SquareCap, Qt::MiterJoin));
+    painter.setBrush(withOpacity(accent, kDropOpacity));
     const qreal half = kDropBorder / 2.0;
     painter.drawRect(QRectF(rect()).adjusted(half, half, -half, -half));
 
     // 下面的画面什么颜色都可能有，文字垫上底色才看得清。
     QRect label = painter.boundingRect(rect(), Qt::AlignCenter, m_text).adjusted(-24, -14, 24, 14);
     painter.setPen(Qt::NoPen);
-    painter.setBrush(kBlue);
+    painter.setBrush(accent);
     painter.drawRoundedRect(label, label.height() / 2.0, label.height() / 2.0);
     painter.setPen(Qt::white);
     painter.drawText(label, Qt::AlignCenter, m_text);

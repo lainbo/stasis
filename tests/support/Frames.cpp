@@ -1,5 +1,7 @@
 #include "support/Frames.h"
 
+#include "ui/Appearance.h"
+
 #include <QColorTransform>
 #include <QHash>
 #include <QProcess>
@@ -224,6 +226,11 @@ bool sameColor(const QColor &a, const QColor &b)
 {
     return std::abs(a.red() - b.red()) <= 2 && std::abs(a.green() - b.green()) <= 2
         && std::abs(a.blue() - b.blue()) <= 2;
+}
+
+QColor accentColor()
+{
+    return ui::isDark() ? QColor(0x0A, 0x84, 0xFF) : QColor(0x0B, 0x6B, 0xDE);
 }
 
 bool looksSame(const QImage &a, const QImage &b, int tolerance)

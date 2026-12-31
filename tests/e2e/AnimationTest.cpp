@@ -621,6 +621,7 @@ void AnimationTest::collageDropHintAndSuggestionFade()
     const QImage early = hint->grab().toImage();
     hintAnim->setCurrentTime(hintAnim->duration());
     QVERIFY(hint->grab().toImage() != early);
+    QCOMPARE(hint->grab().toImage().pixelColor(2, hint->height() / 2), accentColor());
     QWindowSystemInterface::handleDrag(collage::collageWindow()->windowHandle(), nullptr, {}, Qt::IgnoreAction, {}, {});
 
     // 加入两张有重叠的图，顶部提示条淡入。

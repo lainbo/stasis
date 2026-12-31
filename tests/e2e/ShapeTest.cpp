@@ -732,7 +732,7 @@ void ShapeTest::maskDepthIsSaved()
     }
 }
 
-// 滑杆左边填充的部分是系统的强调色，不能调时是灰色。
+// 滑杆左边填充的部分是强调色，不能调时是灰色。
 void ShapeTest::sliderIsFilledWithAccentColor()
 {
     for (const ToolSpec &spec : toolSpecs()) {
@@ -745,7 +745,7 @@ void ShapeTest::sliderIsFilledWithAccentColor()
                     continue;
                 slider->setValue(slider->maximum());
                 const QColor filled = slider->grab().toImage().pixelColor(10, slider->height() / 2);
-                const bool isAccent = sameColor(filled, slider->palette().color(QPalette::Accent));
+                const bool isAccent = sameColor(filled, accentColor());
                 QVERIFY2(isAccent == slider->isEnabled(),
                          qPrintable(spec.name() + spec.variants[i].name() + "：" + filled.name()));
             }

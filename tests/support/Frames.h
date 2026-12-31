@@ -174,5 +174,8 @@ QColor mainColor(const QImage &image, const QList<QPoint> &pixels);
 
 bool sameColor(const QColor &a, const QColor &b);
 
+// 现在的外观下控件的强调色，和用户在系统里选的无关。
+QColor accentColor();
+
 // 同一条曲线从不同的起点画出来，边缘的抗锯齿有细小差别，这里不算不同。
 bool looksSame(const QImage &a, const QImage &b, int tolerance = 24);

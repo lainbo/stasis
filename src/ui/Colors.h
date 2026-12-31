@@ -17,6 +17,11 @@ inline const QColor kPrimaryColor = QColor::fromRgb(0xd84a2e);
 // 荧光笔的默认颜色，和浏览器页内搜索标出结果用的黄色一样。
 inline const QColor kHighlighterColor = QColor::fromRgb(0xffff00);
 
+// 强调色，不跟随系统。画在截图画面上时始终用 kAccent；窗口和面板里的控件从 QPalette::Accent 取，
+// 浅色外观下是更深的 kLightAccent，上面白色的文字才看得清。
+inline constexpr QColor kAccent(0x0A, 0x84, 0xFF);
+inline constexpr QColor kLightAccent(0x0B, 0x6B, 0xDE);
+
 inline const QColor kBlue = QColor::fromRgb(0x165eff);
 
 // 选颜色时列出的常用色，排在工具的默认颜色后面。

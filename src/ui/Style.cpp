@@ -23,13 +23,9 @@ namespace stasis::ui {
 namespace {
 
 constexpr int kControlHeight = 28;
-constexpr qreal kControlRadius = 7;
 constexpr int kButtonPadding = 14;
 constexpr int kFieldPadding = 8;
 constexpr int kHoverDuration = 140;
-constexpr qreal kHoverOpacity = 0.05;
-constexpr qreal kPressedOpacity = 0.1;
-constexpr qreal kDisabledOpacity = 0.35;
 constexpr qreal kFocusWidth = 2;
 
 // 数量两边加号和减号的宽度。
@@ -98,12 +94,12 @@ void drawControlShape(QPainter *painter, const QStyleOption *option, const QColo
 {
     painter->setPen(Qt::NoPen);
     painter->setBrush(color);
-    painter->drawRoundedRect(option->rect, kControlRadius, kControlRadius);
+    painter->drawRoundedRect(option->rect, kWindowControlRadius, kWindowControlRadius);
     if (!option->state.testFlag(QStyle::State_Enabled))
         return;
     const bool isPressed = option->state.testFlag(QStyle::State_Sunken);
-    painter->setBrush(withOpacity(shade, isPressed ? kPressedOpacity : kHoverOpacity * Hover::of(widget)));
-    painter->drawRoundedRect(option->rect, kControlRadius, kControlRadius);
+    painter->setBrush(withOpacity(shade, isPressed ? kWindowPressedOpacity : kWindowHoverOpacity * Hover::of(widget)));
+    painter->drawRoundedRect(option->rect, kWindowControlRadius, kWindowControlRadius);
 }
 
 bool showsFocus(const QStyleOption *option)
@@ -148,10 +144,11 @@ public:
     {
         QProxyStyle::polish(palette);
         const bool dark = isDark();
-        const QColor text = dark ? QColor(245, 245, 247) : QColor(29, 29, 31);
-        palette.setColor(QPalette::Window, dark ? QColor(30, 30, 32) : QColor(246, 246, 248));
+        const QColor text = dark ? kDarkWindowText : kLightWindowText;
+        palette.setColor(QPalette::Window, dark ? kDarkWindowBackground : kLightBackground);
         palette.setColor(QPalette::AlternateBase, dark ? QColor(38, 38, 41) : QColor(236, 236, 239));
-        palette.setColor(QPalette::Base, dark ? QColor(44, 44, 47) : QColor(255, 255, 255));
+        palette.setColor(QPalette::Base, dark ? kDarkWindowField : kLightField);
+        palette.setColor(QPalette::Accent, dark ? kAccent : kLightAccent);
         palette.setColor(QPalette::Light, dark ? QColor(108, 108, 114) : QColor(255, 255, 255));
         for (const auto &[role, color] : {
                  std::pair(QPalette::WindowText, text),
@@ -160,7 +157,7 @@ public:
                  std::pair(QPalette::PlaceholderText, dark ? QColor(160, 160, 167) : QColor(116, 116, 123)),
              }) {
             palette.setColor(role, color);
-            palette.setColor(QPalette::Disabled, role, withOpacity(color, kDisabledOpacity));
+            palette.setColor(QPalette::Disabled, role, withOpacity(color, kWindowDisabledOpacity));
         }
     }
 
@@ -235,9 +232,9 @@ public:
             if (static_cast<const QStyleOptionFrame *>(option)->lineWidth > 0) {
                 painter->setPen(Qt::NoPen);
                 painter->setBrush(controlColor(option->palette));
-                painter->drawRoundedRect(option->rect, kControlRadius, kControlRadius);
+                painter->drawRoundedRect(option->rect, kWindowControlRadius, kWindowControlRadius);
                 if (option->state.testFlag(State_HasFocus))
-                    drawFocus(painter, option->rect, kControlRadius, option->palette);
+                    drawFocus(painter, option->rect, kWindowControlRadius, option->palette);
             }
             break;
         default:
@@ -383,10 +380,10 @@ private:
         QFont font = painter->font();
         font.setWeight(QFont::Medium);
         painter->setFont(font);
-        painter->setPen(isMain ? accentTextColor(palette) : palette.color(QPalette::ButtonText));
+        painter->setPen(isMain ? Qt::white : palette.color(QPalette::ButtonText));
         painter->drawText(button->rect, Qt::AlignCenter, button->text);
         if (showsFocus(button))
-            drawFocus(painter, button->rect, kControlRadius, palette);
+            drawFocus(painter, button->rect, kWindowControlRadius, palette);
     }
 
     static void drawCombo(const QStyleOption *option, QPainter *painter, const QWidget *widget)
@@ -400,7 +397,7 @@ private:
             painter->drawPolyline(QPolygonF{center + QPointF(-3, side * 2.5), center + QPointF(0, side * 5.5),
                                             center + QPointF(3, side * 2.5)});
         if (showsFocus(option))
-            drawFocus(painter, option->rect, kControlRadius, palette);
+            drawFocus(painter, option->rect, kWindowControlRadius, palette);
     }
 
     void drawNumber(const QStyleOptionSpinBox *number, QPainter *painter) const
@@ -408,7 +405,7 @@ private:
         const QPalette &palette = number->palette;
         painter->setPen(Qt::NoPen);
         painter->setBrush(controlColor(palette));
-        painter->drawRoundedRect(number->rect, kControlRadius, kControlRadius);
+        painter->drawRoundedRect(number->rect, kWindowControlRadius, kWindowControlRadius);
         for (const auto &[part, step] : {std::pair(SC_SpinBoxDown, QAbstractSpinBox::StepDownEnabled),
                                          std::pair(SC_SpinBoxUp, QAbstractSpinBox::StepUpEnabled)}) {
             const QRectF area = subControlRect(CC_SpinBox, number, part, nullptr);
@@ -416,19 +413,20 @@ private:
             if (canStep && number->activeSubControls == part) {
                 const bool isPressed = number->state.testFlag(State_Sunken);
                 painter->setPen(Qt::NoPen);
-                painter->setBrush(
-                    withOpacity(palette.color(QPalette::WindowText), isPressed ? kPressedOpacity : kHoverOpacity));
-                painter->drawRoundedRect(area.adjusted(2, 2, -2, -2), kControlRadius - 2, kControlRadius - 2);
+                painter->setBrush(withOpacity(palette.color(QPalette::WindowText),
+                                              isPressed ? kWindowPressedOpacity : kWindowHoverOpacity));
+                painter->drawRoundedRect(area.adjusted(2, 2, -2, -2), kWindowControlRadius - 2,
+                                         kWindowControlRadius - 2);
             }
             const QColor color = palette.color(QPalette::PlaceholderText);
-            painter->setPen(roundPen(canStep ? color : withOpacity(color, kDisabledOpacity), 1.5));
+            painter->setPen(roundPen(canStep ? color : withOpacity(color, kWindowDisabledOpacity), 1.5));
             const QPointF center = area.center();
             painter->drawLine(center - QPointF(kStepSize / 2, 0), center + QPointF(kStepSize / 2, 0));
             if (part == SC_SpinBoxUp)
                 painter->drawLine(center - QPointF(0, kStepSize / 2), center + QPointF(0, kStepSize / 2));
         }
         if (number->state.testFlag(State_HasFocus))
-            drawFocus(painter, number->rect, kControlRadius, palette);
+            drawFocus(painter, number->rect, kWindowControlRadius, palette);
     }
 
     static void drawScrollBar(const QStyleOptionSlider *bar, QPainter *painter)
@@ -439,7 +437,8 @@ private:
         constexpr qreal inset = (kScrollBarWidth - kScrollHandleWidth) / 2;
         const bool isUsed = bar->state.testAnyFlags(State_MouseOver | State_Sunken);
         painter->setPen(Qt::NoPen);
-        painter->setBrush(withOpacity(bar->palette.color(QPalette::WindowText), isUsed ? 0.4 : 0.2));
+        painter->setBrush(
+            withOpacity(bar->palette.color(QPalette::WindowText), isUsed ? 0.4 : kWindowScrollBarOpacity));
         painter->drawRoundedRect(QRectF(scrollPart(bar, SC_ScrollBarSlider)).adjusted(inset, inset, -inset, -inset),
                                  kScrollHandleWidth / 2, kScrollHandleWidth / 2);
     }
@@ -457,7 +456,7 @@ private:
         painter->setPen(Qt::NoPen);
         painter->setBrush(palette.color(QPalette::Accent));
         painter->drawRoundedRect(box, kCheckRadius, kCheckRadius);
-        painter->setPen(roundPen(accentTextColor(palette), 1.8));
+        painter->setPen(roundPen(Qt::white, 1.8));
         painter->setBrush(Qt::NoBrush);
         painter->drawPolyline(QPolygonF{box.topLeft() + QPointF(4.2, 8.3), box.topLeft() + QPointF(6.9, 11),
                                         box.topLeft() + QPointF(11.8, 5.2)});
@@ -477,7 +476,7 @@ private:
         QPainterPath groove;
         groove.addRoundedRect(QRectF(area.x(), area.center().y() - kGrooveHeight / 2, length, kGrooveHeight),
                               kGrooveHeight / 2, kGrooveHeight / 2);
-        painter->fillPath(groove, withOpacity(palette.color(QPalette::WindowText), 0.12));
+        painter->fillPath(groove, withOpacity(palette.color(QPalette::WindowText), kWindowGrooveOpacity));
         // 和底槽一样长的长条从左边移进来，露在底槽里的就是已完成的部分，进度很小时也不会超出底槽的圆角。
         const qreal done = length * bar->progress / bar->maximum;
         painter->fillPath(groove.intersected(groove.translated(done - length, 0)), palette.color(QPalette::Accent));
@@ -498,12 +497,7 @@ QColor controlColor(const QPalette &palette)
 
 QColor lineColor(const QPalette &palette)
 {
-    return withOpacity(palette.color(QPalette::Active, QPalette::WindowText), 0.07);
-}
-
-QColor accentTextColor(const QPalette &palette)
-{
-    return qGray(palette.color(QPalette::Accent).rgb()) > 160 ? Qt::black : Qt::white;
+    return withOpacity(palette.color(QPalette::Active, QPalette::WindowText), kWindowLineOpacity);
 }
 
 void drawCard(QPainter *painter, const QRectF &area, const QPalette &palette)

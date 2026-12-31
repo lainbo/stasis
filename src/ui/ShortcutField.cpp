@@ -14,7 +14,6 @@ namespace stasis::ui {
 namespace {
 
 constexpr QSize kSize(128, 28);
-constexpr qreal kRadius = 7;
 constexpr int kPadding = 6;
 
 } // namespace
@@ -116,9 +115,9 @@ void ShortcutField::paintEvent(QPaintEvent *)
     const QColor text = palette().color(QPalette::WindowText);
     painter.setPen(Qt::NoPen);
     painter.setBrush(underMouse() ? withOpacity(text, 0.12) : controlColor(palette()));
-    painter.drawRoundedRect(rect(), kRadius, kRadius);
+    painter.drawRoundedRect(rect(), kWindowControlRadius, kWindowControlRadius);
     if (m_recording || hasFocus())
-        drawFocus(&painter, rect(), kRadius, palette());
+        drawFocus(&painter, rect(), kWindowControlRadius, palette());
     painter.setPen(withOpacity(text, m_recording || m_shown.isEmpty() ? 0.6 : 1));
     // 按着三四个修饰键的快捷键太长，缩小到放得下。字号越小字距越宽，只改字号仍然可能超出，所以整个缩小。
     const qreal textWidth = QFontMetricsF(font()).horizontalAdvance(this->text());

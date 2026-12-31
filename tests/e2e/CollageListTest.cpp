@@ -328,15 +328,15 @@ void CollageListTest::canvasAndListSelectTogether()
     // 在列表里选中以后，画布里这张图片的四周有外框。
     const QPoint beside(shownInCollage(kGreen).left() - 1, shownInCollage(kGreen).center().y());
     const auto colorBeside = [&] { return collageCanvas()->grab().toImage().pixelColor(beside); };
-    QVERIFY(colorBeside() != ui::kBlue);
+    QVERIFY(colorBeside() != accentColor());
     QTest::mouseClick(collageList(), Qt::LeftButton, {}, rowCenter(1));
     QCOMPARE(selectedRow(), 1);
-    QCOMPARE(colorBeside(), ui::kBlue);
+    QCOMPARE(colorBeside(), accentColor());
 
     // 点画布的空白处，两边都没有选中的。
     QTest::mouseClick(collageCanvas(), Qt::LeftButton, {}, {3, 3});
     QCOMPARE(selectedRow(), -1);
-    QVERIFY(colorBeside() != ui::kBlue);
+    QVERIFY(colorBeside() != accentColor());
 }
 
 // 在画布里拖动图片换顺序，列表跟着变，反过来也一样。

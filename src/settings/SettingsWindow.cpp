@@ -69,7 +69,7 @@ public:
             painter->setBrush(ui::withOpacity(text, kMenuHoverOpacity * std::min(distance, 1.0)));
             painter->drawRoundedRect(cell, kMenuItemRadius, kMenuItemRadius);
         }
-        const QColor color = ui::mixed(ui::accentTextColor(option.palette), text, std::min(distance, 1.0));
+        const QColor color = ui::mixed(Qt::white, text, std::min(distance, 1.0));
         const QRect content = cell.adjusted(kMenuItemPadding, 0, -kMenuItemPadding, 0);
         drawIcon(painter, {content.left(), content.center().y() - kIconSize.height() / 2 + 1},
                  index.data(Qt::DecorationRole).value<QIcon>(), color);

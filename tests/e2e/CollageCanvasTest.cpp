@@ -167,6 +167,7 @@ private slots:
     void secondClickCanDrag();
     void gapCanBeDragged_data();
     void gapCanBeDragged();
+    void gapColorFollowsAppearance();
     void gapIsLimited();
     void smallGapStaysWhenZoomedIn();
     void gapSnapsToSpacing();
@@ -538,16 +539,16 @@ void CollageCanvasTest::clickSelects()
     QCOMPARE(window.document.selected(), 1);
     // 外框在图片的外面，不挡住图片。
     QCOMPARE(window.areaOf(kGreen), QRect(200, 250, 200, 100));
-    QCOMPARE(window.areaOf(ui::kBlue), QRect(198, 248, 204, 104));
+    QCOMPARE(window.areaOf(accentColor()), QRect(198, 248, 204, 104));
     window.click({300, 200});
-    QCOMPARE(window.areaOf(ui::kBlue), QRect(198, 148, 204, 104));
+    QCOMPARE(window.areaOf(accentColor()), QRect(198, 148, 204, 104));
     // 右键不改变选中的图片。
     QTest::mouseClick(window.view, Qt::RightButton, {}, {300, 300});
     QCOMPARE(window.document.selected(), 0);
     // 点在图片外面取消选中。
     window.click({100, 200});
     QCOMPARE(window.document.selected(), -1);
-    QVERIFY(window.areaOf(ui::kBlue).isEmpty());
+    QVERIFY(window.areaOf(accentColor()).isEmpty());
 
     // 缩得很小，两张图片中间的缝隙旁边也点得到图片。
     window.canvas.setZoom(0.08);
@@ -599,7 +600,7 @@ void CollageCanvasTest::draggingChangesOrder()
     // 过了以后马上让位，空位在第二张的下面。
     window.move(at(330, 265));
     QCOMPARE(window.areaOf(kGreen).topLeft(), at(200, 130));
-    QCOMPARE(window.areaOf(ui::kBlue).topLeft(), at(198, 188));
+    QCOMPARE(window.areaOf(accentColor()).topLeft(), at(198, 188));
     QCOMPARE(window.shown().pixelColor(at(210, 200)), Qt::white);
     QVERIFY(!isLifted(at(425, 210)));
     QVERIFY(isLifted(at(425, 220)));
@@ -607,7 +608,7 @@ void CollageCanvasTest::draggingChangesOrder()
 
     // 选中的还是拖动的那张。
     QCOMPARE(window.document.selected(), 1);
-    QCOMPARE(window.areaOf(ui::kBlue), area(198, 188, 204, 104));
+    QCOMPARE(window.areaOf(accentColor()), area(198, 188, 204, 104));
     window.deselect();
     QCOMPARE(window.areaOf(kGreen), area(200, 130, 200, 60));
     QCOMPARE(window.areaOf(kRed), area(200, 190, 200, 100));
@@ -653,7 +654,7 @@ void CollageCanvasTest::undoKeepsSelectedImage()
 {
     CanvasWindow window({solid({200, 100}, kRed)});
     window.document.change([](collage::Collage &collage) { collage.add({solid({200, 100}, kGreen)}); });
-    const auto outline = [&] { return window.areaOf(ui::kBlue); };
+    const auto outline = [&] { return window.areaOf(accentColor()); };
     window.hold({300, 200}, {300, 320});
     window.release({300, 320});
     QCOMPARE(outline(), QRect(198, 248, 204, 104));
@@ -817,13 +818,13 @@ void CollageCanvasTest::gapCanBeDragged()
     // 鼠标移到交界处才出现手柄。
     hover(window.view, at(300, 215));
     QCOMPARE(window.view->cursor().shape(), Qt::ArrowCursor);
-    QVERIFY(window.areaOf(ui::kBlue).isEmpty());
+    QVERIFY(window.areaOf(accentColor()).isEmpty());
     hover(window.view, at(280, 203));
     QCOMPARE(window.view->cursor().shape(), horizontal ? Qt::SplitHCursor : Qt::SplitVCursor);
-    QVERIFY(window.areaOf(ui::kBlue).contains(at(300, 200)));
+    QVERIFY(window.areaOf(accentColor()).contains(at(300, 200)));
     QEvent leave(QEvent::Leave);
     QApplication::sendEvent(window.view, &leave);
-    QVERIFY(window.areaOf(ui::kBlue).isEmpty());
+    QVERIFY(window.areaOf(accentColor()).isEmpty());
 
     window.hold(at(280, 203), at(280, 215));
     QCOMPARE(window.gapText(), "12 px");
@@ -843,6 +844,23 @@ void CollageCanvasTest::gapCanBeDragged()
     window.document.undo();
     QCOMPARE(window.areaOf(kGreen).topLeft(), at(200, 200));
     QVERIFY(window.document.canUndo());
+}
+
+// 窗口开着时换外观，手柄和旁边的数值也换成那种外观的强调色。
+void CollageCanvasTest::gapColorFollowsAppearance()
+{
+    CanvasWindow window({solid({200, 100}, kRed), solid({200, 100}, kGreen)});
+    auto *label = window.view->findChild<QLabel *>("gap");
+    for (const Qt::ColorScheme system : {Qt::ColorScheme::Light, Qt::ColorScheme::Dark, Qt::ColorScheme::Light}) {
+        FakeAppearance::current->changeSystem(system);
+        QCoreApplication::processEvents();
+        window.hold({300, 250}, {300, 280});
+        QCOMPARE(window.gapText(), "30 px");
+        QCOMPARE(label->grab().toImage().pixelColor(label->width() / 2, 2), accentColor());
+        QVERIFY(!window.areaOf(accentColor()).isEmpty());
+        window.release({300, 280});
+        window.document.undo();
+    }
 }
 
 void CollageCanvasTest::gapIsLimited()
