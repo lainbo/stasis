@@ -294,6 +294,11 @@ std::unique_ptr<VideoExport> exportVideo(const QString &path, const QString &tar
     return std::make_unique<FakeVideoExport>(path, target, kept, std::move(onProgress), std::move(done));
 }
 
+bool hasRoomToRecord(const QString &)
+{
+    return roomToRecord;
+}
+
 bool hasMicrophoneAccess()
 {
     return microphoneAllowed;

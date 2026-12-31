@@ -325,6 +325,7 @@
   "recording.failed.write": "没能写入文件，可能是磁盘满了。",
   "recording.failed.nothing": "没有录到画面，请再录一次。",
   "recording.stopped": "录制中断",
+  "recording.stopped.full": "磁盘快满了，再录下去文件会损坏。",
   "recording.stopped.saved": "已经录到的部分保存在 %1",
 
   "trim.title": "视频剪辑",

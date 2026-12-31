@@ -310,6 +310,8 @@ struct FakeKeyPresses : platform::KeyPressWatcher {
     std::function<void(QKeyCombination)> onPress;
 };
 
+// 磁盘还有没有地方接着录。
+inline bool roomToRecord = true;
 // 有没有录屏时另外用到的权限，和用户会不会同意使用麦克风。
 inline bool microphoneAllowed = false;
 inline bool microphoneWillBeAllowed = false;

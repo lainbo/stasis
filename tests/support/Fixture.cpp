@@ -80,6 +80,7 @@ void Fixture::init()
     glassInset = 0;
     takenHotkeys.clear();
     FakeRecording::error.clear();
+    roomToRecord = true;
     microphoneAllowed = false;
     microphoneWillBeAllowed = false;
     keyPressesAllowed = false;

@@ -379,7 +379,10 @@ void ScreenRecorder::startRecording()
                     if (m_writer)
                         m_writer->addFrame(frame, time);
                     if (time / 1000 != m_time.exchange(time) / 1000)
-                        QMetaObject::invokeMethod(this, [this, time] { setStatus(ui::timeText(time)); });
+                        QMetaObject::invokeMethod(this, [this, time] {
+                            setStatus(ui::timeText(time));
+                            stopWhenDiskIsFull();
+                        });
                 },
             .onSound = [this](const QByteArray &packet, qint64 time) { m_writer->addSound(packet, time); },
             .onStopped =
@@ -419,6 +422,15 @@ void ScreenRecorder::stopWatching()
     m_clicks.reset();
     m_keys.reset();
     emit recordingChanged(RecordingState::Stopped);
+}
+
+void ScreenRecorder::stopWhenDiskIsFull()
+{
+    // 已经放弃，或者正在写完。
+    if (!m_recording || !m_recordingActions->isEnabled() || platform::hasRoomToRecord(m_path))
+        return;
+    m_stopReason = tr("recording.stopped.full");
+    stopRecording();
 }
 
 void ScreenRecorder::stopRecording()

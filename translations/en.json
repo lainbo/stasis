@@ -325,6 +325,7 @@
   "recording.failed.write": "Couldn’t write the file. The disk may be full.",
   "recording.failed.nothing": "Nothing was recorded. Please try again.",
   "recording.stopped": "Recording stopped early",
+  "recording.stopped.full": "Your disk is almost full, and recording further would damage the file.",
   "recording.stopped.saved": "What was recorded so far is saved here:\n%1",
 
   "trim.title": "Trim video",

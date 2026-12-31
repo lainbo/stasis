@@ -54,6 +54,12 @@ public:
 // 录下屏幕上的一块范围，本程序的窗口里只录贴图和设置这类普通窗口。
 std::unique_ptr<ScreenRecording> startScreenRecording(const RecordingOptions &options, RecordingHandlers handlers);
 
+// 剩下的空间少于这么多就不再录。每秒检查一次，留出这一秒里要写的。
+inline constexpr qint64 kReservedSpace = 200 * 1024 * 1024;
+
+// 磁盘还有没有地方，能把录进 path 的内容接着录下去并写完。
+bool hasRoomToRecord(const QString &path);
+
 bool hasMicrophoneAccess();
 
 // 申请使用麦克风，第一次由系统询问用户。done 在主线程调用，参数是有没有得到允许。

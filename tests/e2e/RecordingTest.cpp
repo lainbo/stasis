@@ -51,6 +51,8 @@ private slots:
     void recordingCanBeDiscarded();
     void menuBarIconShowsRecording();
     void interruptedRecordingIsKept();
+    void fullDiskKeepsRecording_data();
+    void fullDiskKeepsRecording();
     void quittingKeepsRecording();
     void failedRecordingIsReported_data();
     void failedRecordingIsReported();
@@ -768,6 +770,39 @@ void RecordingTest::interruptedRecordingIsKept()
     // 说明为什么停了，录好的部分存在哪里。
     QCOMPARE(savedRecordings().size(), 1);
     QVERIFY2(detail.startsWith("录制中断") && detail.contains("用户停止了录制")
+                 && detail.contains(QDir::toNativeSeparators(QDir(m_recordingDir).filePath(savedRecordings().first()))),
+             qPrintable(detail));
+}
+
+void RecordingTest::fullDiskKeepsRecording_data()
+{
+    QTest::addColumn<QString>("format");
+    for (const char *format : {"MP4", "GIF", "WebM"})
+        QTest::newRow(format) << format;
+}
+
+// 磁盘写满以后文件就坏了，所以快满时先停下，存好已经录到的。
+void RecordingTest::fullDiskKeepsRecording()
+{
+    QFETCH(QString, format);
+    startRecording({format});
+    FakeRecording::send(FakeRecording::blank(), 0);
+    FakeRecording::send(FakeRecording::blank(), 1000);
+    QSignalSpy finished(m_session.get(), &CaptureSession::finished);
+    QString detail;
+    answerDialogs({[&](QDialog *dialog) {
+        auto *box = qobject_cast<QMessageBox *>(dialog);
+        detail = box->text() + box->informativeText();
+        box->close();
+    }});
+    roomToRecord = false;
+    FakeRecording::send(FakeRecording::blank(), 2000);
+    // 正在结束时又送来一帧，不会再停一次。
+    if (FakeRecording::current)
+        FakeRecording::send(FakeRecording::blank(), 3000);
+    QTRY_COMPARE(finished.count(), 1);
+    QCOMPARE(savedRecordings().size(), 1);
+    QVERIFY2(detail.startsWith("录制中断") && detail.contains("磁盘快满了")
                  && detail.contains(QDir::toNativeSeparators(QDir(m_recordingDir).filePath(savedRecordings().first()))),
              qPrintable(detail));
 }

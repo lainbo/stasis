@@ -8,6 +8,8 @@
 
 #include <QByteArray>
 #include <QDesktopServices>
+#include <QDir>
+#include <QFileInfo>
 #include <QGuiApplication>
 #include <QImage>
 #include <QScreen>
@@ -15,6 +17,7 @@
 
 #import <AVFoundation/AVFoundation.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <utility>
@@ -501,6 +504,21 @@ std::unique_ptr<ScreenRecording> startScreenRecording(const RecordingOptions &op
                                      });
                                  }];
     return std::make_unique<DisplayRecording>(recorder);
+}
+
+bool hasRoomToRecord(const QString &path)
+{
+    // MP4 先写进旁边的临时文件，录完再整个抄到 path，这时要两份的空间。
+    const QFileInfo file(path);
+    qint64 needed = kReservedSpace;
+    for (const QFileInfo &part : file.dir().entryInfoList({file.fileName() + QStringLiteral(".sb-*")}, QDir::Files))
+        needed += part.size();
+    // 后一个包括系统在需要时能清理出来的，但在有的磁盘上总是 0。
+    NSArray<NSURLResourceKey> *keys =
+        @[ NSURLVolumeAvailableCapacityKey, NSURLVolumeAvailableCapacityForImportantUsageKey ];
+    NSDictionary *values = [[NSURL fileURLWithPath:file.path().toNSString()] resourceValuesForKeys:keys error:nil];
+    // 查不到时照常录。
+    return !values || std::max([values[keys[0]] longLongValue], [values[keys[1]] longLongValue]) > needed;
 }
 
 bool hasMicrophoneAccess()

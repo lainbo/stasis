@@ -76,6 +76,8 @@ private:
     void setPaused(bool paused);
     // 不再接收点击和按键。
     void stopWatching();
+    // 磁盘快满时停下。写满了文件就不完整，前面录到的也没有了。
+    void stopWhenDiskIsFull();
     // 不再录了，等文件写完。
     void stopRecording();
     // 文件写完了，保存或复制它。error 是失败的原因。
@@ -129,7 +131,7 @@ private:
 
     // 正在录或录好的文件，还没有开始录时为空。
     QString m_path;
-    // 录制被系统停止的原因。
+    // 不是用户要停时，停下的原因。
     QString m_stopReason;
     // 最后一帧的时间，单位是毫秒。在后台线程里更新。
     std::atomic<qint64> m_time = 0;

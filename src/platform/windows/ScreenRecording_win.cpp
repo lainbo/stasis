@@ -12,8 +12,10 @@
 #include <QByteArray>
 #include <QCoreApplication>
 #include <QDesktopServices>
+#include <QFileInfo>
 #include <QGuiApplication>
 #include <QScreen>
+#include <QStorageInfo>
 #include <QUrl>
 
 #include <d2d1_1.h>
@@ -365,6 +367,13 @@ std::unique_ptr<ScreenRecording> startScreenRecording(const RecordingOptions &op
     const QScreen *screen = QGuiApplication::screenAt(options.area.center().toPoint());
     const Display display = displayOf(screen->nativeInterface<QNativeInterface::QWindowsScreen>()->handle());
     return std::make_unique<DisplayRecording>(display, options, std::move(handlers));
+}
+
+bool hasRoomToRecord(const QString &path)
+{
+    const QStorageInfo disk(QFileInfo(path).path());
+    // 查不到时照常录。
+    return !disk.isValid() || disk.bytesAvailable() > kReservedSpace;
 }
 
 bool hasMicrophoneAccess()
