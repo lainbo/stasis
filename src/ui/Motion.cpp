@@ -1,5 +1,6 @@
 #include "ui/Motion.h"
 
+#include "platform/ScreenRefresh.h"
 #include "ui/Colors.h"
 #include "ui/Panel.h"
 #include "ui/Style.h"
@@ -9,18 +10,16 @@
 #include <QElapsedTimer>
 #include <QEvent>
 #include <QGraphicsOpacityEffect>
-#include <QGuiApplication>
 #include <QPainter>
 #include <QPainterPath>
 #include <QPen>
 #include <QPointer>
-#include <QScreen>
 #include <QSignalBlocker>
 #include <QStackedWidget>
-#include <QTimer>
 #include <QWidget>
 
 #include <algorithm>
+#include <memory>
 #include <utility>
 
 namespace stasis::ui {
@@ -46,39 +45,57 @@ constexpr qreal kInStart = 0.18;
 
 class SmoothAnimationDriver : public QAnimationDriver {
 public:
-    explicit SmoothAnimationDriver(QObject *parent)
-        : QAnimationDriver(parent)
-    {
-        m_timer.setTimerType(Qt::PreciseTimer);
-        connect(&m_timer, &QTimer::timeout, this, &SmoothAnimationDriver::advance);
-    }
-
+    using QAnimationDriver::QAnimationDriver;
     ~SmoothAnimationDriver() override { stop(); }
 
-    qint64 elapsed() const override { return m_clock.elapsed(); }
+    qint64 elapsed() const override { return m_clock.elapsed() - m_skipped; }
+
+    void play(QVariantAnimation *animation)
+    {
+        animation->start();
+        // 别的动画正在播时，Qt 也是先排队，之后才让新的跟着走。
+        QMetaObject::invokeMethod(this, [this] { m_isStarting = true; }, Qt::QueuedConnection);
+    }
 
 protected:
     void start() override
     {
-        // 几块屏幕的刷新率不同时按最高的。显示器可能中途换过，每次重新看。
-        qreal rate = 0;
-        for (const QScreen *screen : QGuiApplication::screens())
-            rate = std::max(rate, screen->refreshRate());
         m_clock.start();
-        m_timer.start(int(1000 / rate));
+        m_lastRefresh = 0;
+        m_skipped = 0;
+        m_isStarting = true;
+        m_watcher = platform::watchScreenRefresh([this](int interval) { refresh(interval); });
         QAnimationDriver::start();
     }
 
     void stop() override
     {
-        m_timer.stop();
+        m_watcher.reset();
         QAnimationDriver::stop();
     }
 
 private:
-    QTimer m_timer;
+    void refresh(int interval)
+    {
+        const qint64 now = m_clock.elapsed();
+        // 动画启动时还要布局和画第一帧，这段时间最多算一帧，否则画面一出来就已经走了一大截。
+        if (std::exchange(m_isStarting, false))
+            m_skipped += std::max(now - m_lastRefresh - interval, qint64(0));
+        m_lastRefresh = now;
+        advance();
+    }
+
+    // 只在有动画时监听，平时不占用资源。
+    std::unique_ptr<platform::ScreenRefreshWatcher> m_watcher;
     QElapsedTimer m_clock;
+    qint64 m_lastRefresh = 0;
+    // 动画的时间比 m_clock 少走了多少。
+    qint64 m_skipped = 0;
+    // 上次刷新以后有动画启动。
+    bool m_isStarting = false;
 };
+
+SmoothAnimationDriver *driver = nullptr;
 
 QEasingCurve cubicBezier(qreal x1, qreal y1, qreal x2, qreal y2)
 {
@@ -369,7 +386,8 @@ SlideOverlay *findSlideOverlay(const QWidget *container, PanelLayer layer)
 
 void installSmoothAnimations()
 {
-    (new SmoothAnimationDriver(qApp))->install();
+    driver = new SmoothAnimationDriver(qApp);
+    driver->install();
 }
 
 QEasingCurve easeOut()
@@ -422,7 +440,7 @@ void Motion::play(const QVariant &target, int duration, const QEasingCurve &curv
         setStartValue(m_value);
         setEndValue(target);
     }
-    start();
+    driver->play(this);
 }
 
 void Motion::jump(const QVariant &value)
@@ -510,7 +528,7 @@ void fadeIn(QWidget *widget, int duration)
                      [effect](const QVariant &value) { effect->setOpacity(value.toReal()); });
     QObject::connect(animation, &QVariantAnimation::finished, widget, [widget] { widget->setGraphicsEffect(nullptr); });
     widget->show();
-    animation->start();
+    driver->play(animation);
 }
 
 void fadeWindowIn(QWidget *window, int duration)
@@ -524,7 +542,7 @@ void fadeWindowIn(QWidget *window, int duration)
                      [window](const QVariant &value) { window->setWindowOpacity(value.toReal()); });
     window->setWindowOpacity(start);
     window->show();
-    animation->start();
+    driver->play(animation);
 }
 
 void fadeWindowOut(QWidget *window, int duration, std::function<void()> onFinished)
@@ -534,7 +552,7 @@ void fadeWindowOut(QWidget *window, int duration, std::function<void()> onFinish
     QObject::connect(animation, &QVariantAnimation::valueChanged, window,
                      [window](const QVariant &value) { window->setWindowOpacity(value.toReal()); });
     QObject::connect(animation, &QVariantAnimation::finished, window, [done = std::move(onFinished)] { done(); });
-    animation->start();
+    driver->play(animation);
 }
 
 void stopWindowFade(QWidget *window)

@@ -41,6 +41,8 @@ private slots:
     void historyCardHoverAndCopiedAnimate();
     void interruptedHoverDoesNotJump();
     void toolbarFadesInOnce();
+    void slowFirstFrameIsNotSkipped_data();
+    void slowFirstFrameIsNotSkipped();
     void capturePanelsFadeIn();
     void toolTipFadesInAndOut();
     void settingsSidebarGlidesAndPagesFade();
@@ -248,6 +250,49 @@ void AnimationTest::toolbarFadesInOnce()
     QVERIFY(before > 0.5);
     QVERIFY(found.count() == 1 || found.wait());
     QVERIFY2(opacity() >= before, qPrintable(QString("%1 → %2").arg(before).arg(opacity())));
+}
+
+void AnimationTest::slowFirstFrameIsNotSkipped_data()
+{
+    QTest::addColumn<bool>("othersPlaying");
+    QTest::newRow("没有别的动画") << false;
+    QTest::newRow("别的动画正在播") << true;
+}
+
+// 工具栏第一次画出来很慢时，淡入从画出来以后才开始走，不会一出现就快要播完。
+void AnimationTest::slowFirstFrameIsNotSkipped()
+{
+    // 第一次重画用 100 毫秒，和淡入的时间差不多。
+    struct SlowPaint : QObject {
+        bool eventFilter(QObject *, QEvent *event) override
+        {
+            if (event->type() == QEvent::UpdateRequest && !std::exchange(painted, true))
+                QThread::msleep(100);
+            return false;
+        }
+        bool painted = false;
+    } slowPaint;
+
+    QFETCH(bool, othersPlaying);
+    open({plainFrame()});
+    ui::Motion other(m_overlay, 0.0);
+    if (othersPlaying) {
+        other.play(1.0, 60'000, QEasingCurve::Linear);
+        QTRY_VERIFY(other.value() > 0);
+    }
+    drag(m_overlay, kSelection.topLeft(), kSelection.topLeft() + QPoint(kSelection.width(), kSelection.height()));
+    const auto *fade = runningAnimation(toolbar(), "stasisFade");
+    QVERIFY(fade && fade->currentTime() == 0);
+    m_overlay->installEventFilter(&slowPaint);
+    int firstStep = 0;
+    connect(fade, &QVariantAnimation::valueChanged, this, [&] {
+        if (!firstStep)
+            firstStep = fade->currentTime();
+    });
+    QTRY_VERIFY(firstStep > 0);
+    QVERIFY(slowPaint.painted);
+    // 离屏模式每秒刷新 60 次，一帧不到 17 毫秒。
+    QVERIFY2(firstStep <= 17, qPrintable(QString("第一步就走到了 %1 毫秒").arg(firstStep)));
 }
 
 // 截图界面的工具栏淡入，二级菜单和三级菜单按向左退场再向左入场的顺序切换，选色面板窗口淡入。

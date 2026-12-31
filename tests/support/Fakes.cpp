@@ -5,6 +5,7 @@
 #include "platform/FontNames.h"
 #include "platform/Glass.h"
 #include "platform/GlobalHotkey.h"
+#include "platform/ScreenRefresh.h"
 #include "platform/TrayIcon.h"
 #include "platform/Windowing.h"
 
@@ -283,6 +284,25 @@ std::unique_ptr<OutsideClickWatcher> watchOutsideClicks(std::function<void(Qt::M
 std::unique_ptr<ScreenRecording> startScreenRecording(const RecordingOptions &options, RecordingHandlers handlers)
 {
     return std::make_unique<FakeRecording>(options, std::move(handlers));
+}
+
+// 离屏模式没有真实的屏幕，用定时器代替，每秒 60 次。
+std::unique_ptr<ScreenRefreshWatcher> watchScreenRefresh(std::function<void(int)> onRefresh)
+{
+    struct Watcher : ScreenRefreshWatcher {
+        ~Watcher() override
+        {
+            timer->stop();
+            // 可能正在它的回调里。
+            timer->deleteLater();
+        }
+        QTimer *timer = new QTimer;
+    };
+    auto watcher = std::make_unique<Watcher>();
+    watcher->timer->setTimerType(Qt::PreciseTimer);
+    QObject::connect(watcher->timer, &QTimer::timeout, qApp, [onRefresh = std::move(onRefresh)] { onRefresh(17); });
+    watcher->timer->start(16);
+    return watcher;
 }
 
 void showInFolder(const QString &path)
