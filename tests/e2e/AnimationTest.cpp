@@ -20,6 +20,9 @@
 
 namespace {
 
+// 离屏模式每秒刷新 60 次，一帧不到 17 毫秒。
+constexpr int kFrameTime = 17;
+
 QWidget *anyHistoryStrip()
 {
     for (QWidget *window : QApplication::topLevelWidgets()) {
@@ -43,12 +46,18 @@ private slots:
     void toolbarFadesInOnce();
     void slowFirstFrameIsNotSkipped_data();
     void slowFirstFrameIsNotSkipped();
+    void previewStartIsNotSkipped_data() { slowFirstFrameIsNotSkipped_data(); }
+    void previewStartIsNotSkipped();
     void capturePanelsFadeIn();
     void toolTipFadesInAndOut();
     void settingsSidebarGlidesAndPagesFade();
     void resizingFinishesPageSwitch();
     void collageDropHintAndSuggestionFade();
     void trimTransitionsAreSmooth();
+
+private:
+    // animation 刚开始播。window 这时第一次重画用 100 毫秒，返回动画的第一步走到了多少毫秒。
+    int firstStepAfterSlowPaint(const QVariantAnimation *animation, QWidget *window);
 };
 
 // 历史横条打开时从顶部滑下并更早显实玻璃，收起时向上轻快退场；截图前立即收起，不会进到画面里。
@@ -262,17 +271,6 @@ void AnimationTest::slowFirstFrameIsNotSkipped_data()
 // 工具栏第一次画出来很慢时，淡入从画出来以后才开始走，不会一出现就快要播完。
 void AnimationTest::slowFirstFrameIsNotSkipped()
 {
-    // 第一次重画用 100 毫秒，和淡入的时间差不多。
-    struct SlowPaint : QObject {
-        bool eventFilter(QObject *, QEvent *event) override
-        {
-            if (event->type() == QEvent::UpdateRequest && !std::exchange(painted, true))
-                QThread::msleep(100);
-            return false;
-        }
-        bool painted = false;
-    } slowPaint;
-
     QFETCH(bool, othersPlaying);
     open({plainFrame()});
     ui::Motion other(m_overlay, 0.0);
@@ -283,16 +281,50 @@ void AnimationTest::slowFirstFrameIsNotSkipped()
     drag(m_overlay, kSelection.topLeft(), kSelection.topLeft() + QPoint(kSelection.width(), kSelection.height()));
     const auto *fade = runningAnimation(toolbar(), "stasisFade");
     QVERIFY(fade && fade->currentTime() == 0);
-    m_overlay->installEventFilter(&slowPaint);
+    const int firstStep = firstStepAfterSlowPaint(fade, m_overlay);
+    QVERIFY2(firstStep > 0 && firstStep <= kFrameTime, qPrintable(QString("第一步就走到了 %1 毫秒").arg(firstStep)));
+}
+
+// 预览框开始移动时画得很慢，也从画出来以后才开始走，不会一下子跳过大半路。
+void AnimationTest::previewStartIsNotSkipped()
+{
+    QFETCH(bool, othersPlaying);
+    open({plainFrame()}, kWindows);
+    hover(m_overlay, kInPost);
+    FakeFinder::current->answer(kPostElements);
+    QCOMPARE(brightArea(), kPostText);
+    ui::Motion other(m_overlay, 0.0);
+    if (othersPlaying) {
+        other.play(1.0, 60'000, QEasingCurve::Linear);
+        QTRY_VERIFY(other.value() > 0);
+    }
+    // 用滚轮扩大到整条帖子，马上开始移动。
+    turnWheel(m_overlay, kInPost, 1);
+    const auto *motion = m_session->findChild<QVariantAnimation *>();
+    QVERIFY(motion->state() == QAbstractAnimation::Running && motion->currentTime() == 0);
+    const int firstStep = firstStepAfterSlowPaint(motion, m_overlay);
+    QVERIFY2(firstStep > 0 && firstStep <= kFrameTime, qPrintable(QString("第一步就走到了 %1 毫秒").arg(firstStep)));
+    QTRY_COMPARE(shownArea(), kPost);
+}
+
+int AnimationTest::firstStepAfterSlowPaint(const QVariantAnimation *animation, QWidget *window)
+{
+    struct SlowPaint : QObject {
+        bool eventFilter(QObject *, QEvent *event) override
+        {
+            if (event->type() == QEvent::UpdateRequest && !std::exchange(painted, true))
+                QThread::msleep(100);
+            return false;
+        }
+        bool painted = false;
+    } slowPaint;
+    window->installEventFilter(&slowPaint);
     int firstStep = 0;
-    connect(fade, &QVariantAnimation::valueChanged, this, [&] {
+    connect(animation, &QVariantAnimation::valueChanged, &slowPaint, [&] {
         if (!firstStep)
-            firstStep = fade->currentTime();
+            firstStep = animation->currentTime();
     });
-    QTRY_VERIFY(firstStep > 0);
-    QVERIFY(slowPaint.painted);
-    // 离屏模式每秒刷新 60 次，一帧不到 17 毫秒。
-    QVERIFY2(firstStep <= 17, qPrintable(QString("第一步就走到了 %1 毫秒").arg(firstStep)));
+    return QTest::qWaitFor([&] { return firstStep > 0; }) && slowPaint.painted ? firstStep : 0;
 }
 
 // 截图界面的工具栏淡入，二级菜单和三级菜单按向左退场再向左入场的顺序切换，选色面板窗口淡入。

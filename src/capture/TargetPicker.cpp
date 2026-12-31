@@ -31,13 +31,6 @@ TargetPicker::TargetPicker(const QList<QRect> &screens, QObject *parent)
     m_settle.setSingleShot(true);
     m_settle.setInterval(kSettleTime);
     connect(&m_settle, &QTimer::timeout, this, &TargetPicker::moveToTarget);
-    m_motion.setDuration(kMotionTime);
-    // 一开始就走得快，跟得上鼠标，到达时慢下来。
-    m_motion.setEasingCurve(QEasingCurve::OutCubic);
-    connect(&m_motion, &QVariantAnimation::valueChanged, this, [this](const QVariant &value) {
-        m_shown = value.toRect();
-        emit previewChanged();
-    });
 }
 
 void TargetPicker::setWindows(const QList<platform::ScreenWindow> &windows)
@@ -164,10 +157,8 @@ void TargetPicker::moveToTarget()
     if (target() == m_framed)
         return;
     m_framed = target();
-    m_motion.stop();
-    m_motion.setStartValue(m_shown);
-    m_motion.setEndValue(m_framed);
-    m_motion.start();
+    // 一开始就走得快，跟得上鼠标，到达时慢下来。
+    m_motion.play(m_framed, kMotionTime, QEasingCurve::OutCubic);
     // 尺寸标签马上换成新的范围。
     emit previewChanged();
 }
@@ -175,10 +166,8 @@ void TargetPicker::moveToTarget()
 void TargetPicker::showTarget()
 {
     m_settle.stop();
-    m_motion.stop();
     m_framed = target();
-    m_shown = m_framed;
-    emit previewChanged();
+    m_motion.jump(m_framed);
 }
 
 } // namespace stasis

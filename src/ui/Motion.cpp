@@ -420,13 +420,18 @@ QEasingCurve backOut()
     return cubicBezier(0.33, 1.53, 0.69, 0.99);
 }
 
-Motion::Motion(QWidget *widget, const QVariant &value, std::function<void()> onChanged)
-    : QVariantAnimation(widget)
+Motion::Motion(QWidget *widget, const QVariant &value)
+    : Motion(widget, value, [widget] { widget->update(); })
+{
+}
+
+Motion::Motion(QObject *parent, const QVariant &value, std::function<void()> onChanged)
+    : QVariantAnimation(parent)
     , m_value(value)
-    , m_onChanged(onChanged ? std::move(onChanged) : [widget] { widget->update(); })
+    , m_onChanged(std::move(onChanged))
 {
     setObjectName(kMotionName);
-    connect(this, &QVariantAnimation::valueChanged, widget, [this](const QVariant &now) { change(now); });
+    connect(this, &QVariantAnimation::valueChanged, parent, [this](const QVariant &now) { change(now); });
 }
 
 void Motion::play(const QVariant &target, int duration, const QEasingCurve &curve)

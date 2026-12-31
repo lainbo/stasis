@@ -1,6 +1,7 @@
 #pragma once
 
 #include "platform/WindowDetection.h"
+#include "ui/Motion.h"
 
 #include <QDeadlineTimer>
 #include <QList>
@@ -8,7 +9,6 @@
 #include <QPoint>
 #include <QRect>
 #include <QTimer>
-#include <QVariantAnimation>
 
 #include <memory>
 #include <optional>
@@ -35,7 +35,7 @@ public:
     // 预览框要框住的范围。识别出的范围稳定下来以后才跟上，鼠标扫过的元素大小不一，跟着每一个变会闪。
     QRect framed() const { return m_framed; }
     // 预览框现在的位置，正在平滑地移到 framed()。
-    QRect shown() const { return m_shown; }
+    QRect shown() const { return m_motion.rect().toRect(); }
 
     // 已经有选区时不需要识别，停用后没有预览。
     void setEnabled(bool enabled);
@@ -86,10 +86,10 @@ private:
     // 鼠标停着不动时，隔多少毫秒再问一次。
     int m_retryDelay = 0;
     QRect m_framed;
-    QRect m_shown;
     // 识别出的范围这么久没有再变，就移动预览框。
     QTimer m_settle{this};
-    QVariantAnimation m_motion{this};
+    // 预览框现在的位置，见 shown()。
+    ui::Motion m_motion{this, QRect(), [this] { emit previewChanged(); }};
 };
 
 } // namespace stasis

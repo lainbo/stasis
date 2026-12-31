@@ -35,11 +35,13 @@ QEasingCurve easeExit();
 QEasingCurve ease();
 QEasingCurve backOut();
 
-// 控件自己画的过渡：从现在的值平滑变到新的值，中途改变目标时接着现在的值走。值可以是数或矩形。
+// 自己画的过渡：从现在的值平滑变到新的值，中途改变目标时接着现在的值走。值可以是数或矩形。
 class Motion : public QVariantAnimation {
 public:
-    // 每变一次调用一次 onChanged，不写时重画 widget。
-    Motion(QWidget *widget, const QVariant &value, std::function<void()> onChanged = {});
+    // 每变一次重画一次 widget。
+    Motion(QWidget *widget, const QVariant &value);
+    // 每变一次调用一次 onChanged。
+    Motion(QObject *parent, const QVariant &value, std::function<void()> onChanged);
 
     qreal value() const { return m_value.toReal(); }
     QRectF rect() const { return m_value.toRectF(); }
