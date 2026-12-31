@@ -7,7 +7,7 @@
 **面向 macOS 与 Windows 的原生截图、标注、录屏与拼图工具。**
 
 <p>
-  <a href="https://github.com/lainbo/stasis/releases/latest"><img src="https://img.shields.io/badge/release-v1.21.0-d84a2e?style=flat-square" alt="Release v1.21.0" /></a>
+  <a href="https://github.com/lainbo/stasis/releases/latest"><img src="https://img.shields.io/badge/release-v1.21.1-d84a2e?style=flat-square" alt="Release v1.21.1" /></a>
   <img src="https://img.shields.io/badge/macOS-15.2%2B%20Apple%20Silicon-282b33?style=flat-square" alt="macOS 15.2+ Apple Silicon" />
   <img src="https://img.shields.io/badge/Windows-10%202004%2B%20%7C%2011%20x64-282b33?style=flat-square" alt="Windows 10 2004+ / 11 x64" />
   <img src="https://img.shields.io/badge/C%2B%2B20-Qt%206-3a3a3c?style=flat-square" alt="C++20 / Qt 6" />
