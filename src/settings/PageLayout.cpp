@@ -5,6 +5,7 @@
 #include "ui/Motion.h"
 #include "ui/Style.h"
 
+#include <QApplication>
 #include <QCheckBox>
 #include <QCoreApplication>
 #include <QDir>
@@ -14,6 +15,7 @@
 #include <QPainter>
 #include <QPushButton>
 #include <QScrollBar>
+#include <QWheelEvent>
 
 #include <algorithm>
 
@@ -34,6 +36,8 @@ constexpr qreal kThumbInset = 2;
 // 按住时圆钮拉长这么多。
 constexpr qreal kThumbStretch = 4;
 constexpr int kSwitchDuration = 260;
+// 滚轮每转一格，页面用这么久滚到位。
+constexpr int kScrollDuration = 200;
 
 // 一行里的说明比名称小。Windows 上小于 12 像素的中文笔画会糊在一起。
 #ifdef Q_OS_WIN
@@ -176,6 +180,7 @@ void Card::paintEvent(QPaintEvent *)
 }
 
 ScrollingContent::ScrollingContent()
+    : m_scroll(this, 0, [this] { verticalScrollBar()->setValue(int(m_scroll.value())); })
 {
     auto *content = new QWidget;
     auto *layout = new QVBoxLayout(content);
@@ -198,7 +203,27 @@ void ScrollingContent::scrollTo(QWidget *row)
 {
     // 内容重新排好位置以后才能滚动到它。
     QCoreApplication::sendPostedEvents(nullptr, QEvent::LayoutRequest);
+    m_scroll.stop();
     ensureWidgetVisible(row);
+}
+
+void ScrollingContent::wheelEvent(QWheelEvent *event)
+{
+    // 触摸板跟着手指滚动，本来就是连续的。按住 Ctrl 或 Shift 时 Qt 一次滚一页。
+    if (event->phase() != Qt::NoScrollPhase
+        || event->modifiers().testAnyFlags(Qt::ControlModifier | Qt::ShiftModifier)) {
+        QScrollArea::wheelEvent(event);
+        return;
+    }
+    QScrollBar *bar = verticalScrollBar();
+    // 上一格还没滚到位又转了一格时，两格的距离加在一起。
+    const int from = m_scroll.state() == QAbstractAnimation::Running ? m_target : bar->value();
+    // 每格滚动的距离和 Qt 直接滚动时一样。
+    const int distance = event->angleDelta().y() * QApplication::wheelScrollLines() * bar->singleStep()
+        / QWheelEvent::DefaultDeltasPerStep;
+    m_target = std::clamp(from - distance, bar->minimum(), bar->maximum());
+    m_scroll.jump(bar->value());
+    m_scroll.play(m_target, kScrollDuration, ui::easeOut());
 }
 
 QLabel *createHeading(const QString &text, int size, QWidget *parent)

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "ui/Motion.h"
+
 #include <QScrollArea>
 #include <QWidget>
 
@@ -44,6 +46,14 @@ public:
     QVBoxLayout *contentLayout() const;
     // 滚动到能看见 row 的地方，它可以是刚加进来或刚变高的一行。
     void scrollTo(QWidget *row);
+
+protected:
+    void wheelEvent(QWheelEvent *event) override;
+
+private:
+    // 滚轮滚动时，页面从现在的位置平滑地走到 m_target。
+    ui::Motion m_scroll;
+    int m_target = 0;
 };
 
 QLabel *createHeading(const QString &text, int size, QWidget *parent);

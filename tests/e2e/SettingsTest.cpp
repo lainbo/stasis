@@ -36,6 +36,7 @@ private slots:
     void wrongRuleIsExplained_data();
     void wrongRuleIsExplained();
     void ownRulesScrollIntoView();
+    void wheelScrollsSmoothly();
     void settingsAreGrouped();
     void switchingTabCancelsChange();
     void everyGroupIsExplained();
@@ -358,6 +359,48 @@ void SettingsTest::ownRulesScrollIntoView()
     QVERIFY(area->widget()->width() <= area->viewport()->width());
 }
 
+// 滚轮每转一格，页面平滑地滚到和原来一样远的地方，连着转几格时距离加在一起。还在滚的时候添加规则，新的一行照样露出来。
+void SettingsTest::wheelScrollsSmoothly()
+{
+    openMosaicSettings();
+    for (int i = 0; i < 20; ++i)
+        addRule(QString("规则%1").arg(i));
+    finishFades(m_settings.get());
+    QScrollArea *area = shownContent();
+    QScrollBar *bar = area->verticalScrollBar();
+    const int notch = QApplication::wheelScrollLines() * bar->singleStep();
+    const int start = bar->value();
+    QVERIFY(start > 4 * notch);
+    const QPoint blank = area->mapTo(m_settings.get(), QPoint(settings::kMargin / 2, area->height() / 2));
+
+    turnWheel(m_settings.get(), blank, 1);
+    auto *scroll = runningAnimation(area, "stasisMotion");
+    QVERIFY(scroll);
+    scroll->setCurrentTime(scroll->duration() / 2);
+    QVERIFY(bar->value() < start && bar->value() > start - notch);
+    turnWheel(m_settings.get(), blank, 1);
+    turnWheel(m_settings.get(), blank, 1);
+    QTRY_VERIFY_WITH_TIMEOUT(!runningAnimation(area, "stasisMotion"), 1000);
+    QCOMPARE(bar->value(), start - 3 * notch);
+
+    // 滚到头就停下。
+    for (int i = 0; i < start / notch; ++i)
+        turnWheel(m_settings.get(), blank, 1);
+    QTRY_VERIFY_WITH_TIMEOUT(!runningAnimation(area, "stasisMotion"), 1000);
+    QCOMPARE(bar->value(), 0);
+
+    // 按住 Ctrl 时和原来一样，一下滚过一页。
+    turnWheel(m_settings.get(), blank, -1, Qt::ControlModifier);
+    QCOMPARE(bar->value(), bar->pageStep());
+    QVERIFY(!runningAnimation(area, "stasisMotion"));
+
+    turnWheel(m_settings.get(), blank, -1);
+    addRule("新规则");
+    QTest::qWait(400);
+    const QLineEdit *field = ruleFields().last();
+    QCOMPARE(field->visibleRegion().boundingRect(), field->rect());
+}
+
 // 左边选一类设置，右边再按标签页分开，不排成很长的一列。
 void SettingsTest::settingsAreGrouped()
 {
@@ -596,7 +639,7 @@ void SettingsTest::scrollingKeepsScreenshots()
         turnWheel(m_settings.get(), number->mapTo(m_settings.get(), number->rect().center()), -1);
     QCOMPARE(number->value(), value);
     QVERIFY(QFile::exists(old));
-    QVERIFY(shownContent()->verticalScrollBar()->value() > 0);
+    QTRY_VERIFY_WITH_TIMEOUT(shownContent()->verticalScrollBar()->value() > 0, 1000);
     QVERIFY(!number->hasFocus());
 }
 
