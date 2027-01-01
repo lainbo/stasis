@@ -219,6 +219,11 @@ void preparePopupWindow(QWidget *popup)
     preparedWindows.insert(popup);
 }
 
+void prepareShadowWindow(QWidget *shadow, QWidget *)
+{
+    preparedWindows.insert(shadow);
+}
+
 std::unique_ptr<DialogRaiser> raiseDialogs()
 {
     struct Raiser : DialogRaiser {

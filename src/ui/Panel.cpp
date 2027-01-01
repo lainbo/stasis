@@ -2,6 +2,7 @@
 
 #include "ui/Appearance.h"
 #include "ui/Colors.h"
+#include "ui/PanelShadow.h"
 #include "ui/Style.h"
 
 #include "ui/Icon.h"
@@ -9,11 +10,16 @@
 #include <QAbstractScrollArea>
 #include <QAction>
 #include <QEvent>
+#include <QMenu>
 #include <QPainter>
+#include <QProxyStyle>
+#include <QScreen>
+#include <QStyleOptionMenuItem>
 #include <QStyleOptionToolButton>
 #include <QStylePainter>
 #include <QToolButton>
 #include <QWidget>
+#include <QWindow>
 
 #include <algorithm>
 #include <utility>
@@ -30,6 +36,9 @@ QAbstractScrollArea[stasisPanel="true"] {
     background: $background;
     border: 1px solid rgba($text, $border);
     border-radius: $panelRadius;
+}
+QAbstractScrollArea[stasisPanel="true"][stasisShadow="true"] {
+    border-color: rgba($text, $shadowedBorder);
 }
 QLabel, QLineEdit, QListView, QTextEdit {
     color: rgb($text);
@@ -193,17 +202,29 @@ constexpr qreal kDarkPointedTint = 0.4;
 
 // 鼠标停留时底色的圆角最小是多少。
 constexpr qreal kMinInnerRadius = 4;
+// 平常的文字和图标。
+constexpr qreal kTextOpacity = 0.85;
+
+// 下拉菜单的一项里：图标和文字之间，文字右边，没有图标时文字左边。
+constexpr int kMenuIconGap = 8;
+constexpr int kMenuItemRight = 14;
+constexpr int kMenuTextLeft = 10;
+constexpr int kMenuFontSize = 13;
+// 分隔线上下一共占多高。
+constexpr int kMenuSeparatorHeight = 9;
+// 菜单和按钮所在的面板隔开这么远。
+constexpr int kMenuGap = 4;
 
 struct Look {
     PanelColors colors;
     PanelShape shape;
 };
 
-Look look()
+Look look(PanelTheme theme = panelTheme())
 {
     const bool dark = isDark();
-    if (panelTheme() == PanelTheme::Classic) {
-        const PanelShape shape{8, 6, 4, 2, 0.08, 0.16, 0.12, 0.18, 0.1};
+    if (theme == PanelTheme::Classic) {
+        const PanelShape shape{8, 6, 4, 2, 0.08, 0.16, 0.12, 0.18, 0.18, 0.1};
         if (dark)
             return {{QColor(40, 40, 42), QColor(26, 26, 28), Qt::white}, shape};
         return {{kLightBackground, kLightField, Qt::black}, shape};
@@ -214,9 +235,9 @@ Look look()
     // 深色的面板和压暗的画面差不多亮，鼠标停留、按下和分隔线都要比浅色时明显，四周的边框把面板和画面分开。
     if (dark)
         return {{QColor(46, 46, 50), QColor(30, 30, 33), kDarkWindowText},
-                {kRadius, kRadius - kPadding, kPadding, 1, 0.15, 0.24, 0.18, 0.13, 0.26}};
+                {kRadius, kRadius - kPadding, kPadding, 1, 0.15, 0.24, 0.18, 0.13, 0.13, 0.26}};
     return {{kLightField, QColor(243, 243, 245), kLightWindowText},
-            {kRadius, kRadius - kPadding, kPadding, 1, 0.08, 0.16, 0.13, 0.16, 0.16}};
+            {kRadius, kRadius - kPadding, kPadding, 1, 0.08, 0.16, 0.13, 0.16, 0.10, 0.16}};
 }
 
 // 面板上的强调色。面板的调色板在换外观时更新得比样式表晚，所以不从调色板取。
@@ -232,17 +253,32 @@ QColor tintedColor()
 }
 
 // 淡淡的强调色盖在面板上以后的颜色。
-QColor tintColor()
+QColor tintColor(PanelTheme theme = panelTheme())
 {
-    return mixed(look().colors.background, accentColor(), isDark() ? kDarkTint : kLightTint);
+    return mixed(look(theme).colors.background, accentColor(), isDark() ? kDarkTint : kLightTint);
 }
 
-bool isPanel(const QWidget *widget)
+// 强调色的底上，图标是白色的。
+QIcon onAccent(const QIcon &icon)
 {
-    return widget->property("stasisPanel").toBool();
+    return recolored(icon, Qt::white, accentColor());
 }
 
-// 画面板的底色和边框。样式表画带边框的圆角时，底色比控件小半个像素，边缘发虚，也和里面按钮的圆角对不齐。
+// 在 area 画面板的底色和边框，有阴影的面板边框淡一些。样式表画带边框的圆角时，底色比控件小半个像素，
+// 边缘发虚，也和里面按钮的圆角对不齐。
+void drawPanel(QPainter &painter, const QRectF &area, const Look &look, bool hasShadow)
+{
+    const auto &[colors, shape] = look;
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(colors.background);
+    painter.drawRoundedRect(area, shape.radius, shape.radius);
+    const qreal border = hasShadow ? shape.shadowedBorderOpacity : shape.borderOpacity;
+    painter.setPen(QPen(withOpacity(colors.text, border), 1));
+    painter.setBrush(Qt::NoBrush);
+    painter.drawRoundedRect(area.adjusted(0.5, 0.5, -0.5, -0.5), shape.radius - 0.5, shape.radius - 0.5);
+}
+
 class PanelBackground : public QObject {
 public:
     using QObject::QObject;
@@ -253,16 +289,8 @@ protected:
         if (event->type() != QEvent::Paint)
             return false;
         auto *panel = static_cast<QWidget *>(watched);
-        const auto [colors, shape] = look();
-        const QRectF area(panel->rect());
         QPainter painter(panel);
-        painter.setRenderHint(QPainter::Antialiasing);
-        painter.setPen(Qt::NoPen);
-        painter.setBrush(colors.background);
-        painter.drawRoundedRect(area, shape.radius, shape.radius);
-        painter.setPen(QPen(withOpacity(colors.text, shape.borderOpacity), 1));
-        painter.setBrush(Qt::NoBrush);
-        painter.drawRoundedRect(area.adjusted(0.5, 0.5, -0.5, -0.5), shape.radius - 0.5, shape.radius - 0.5);
+        drawPanel(painter, panel->rect(), look(), hasPanelShadow(panel));
         return false;
     }
 };
@@ -351,8 +379,130 @@ private:
     bool isPrimary() const { return property("stasisPrimary").toBool(); }
     // 是不是放选项的面板里的按钮。
     bool isOption() const { return enclosingPanel(this)->property("stasisOptions").toBool(); }
-    // 强调色的底上，图标是白色的。
-    static QIcon onAccent(const QIcon &icon) { return recolored(icon, Qt::white, accentColor()); }
+};
+
+bool isIsland()
+{
+    return panelTheme() == PanelTheme::Island;
+}
+
+// 菜单画成浮岛样式的面板时的大小和画法。
+class PanelMenuStyle : public QProxyStyle {
+public:
+    int pixelMetric(PixelMetric metric, const QStyleOption *option, const QWidget *widget) const override
+    {
+        // 面板四周的空白在菜单的 contentsMargins 里。
+        const bool isMargin = metric == PM_MenuPanelWidth || metric == PM_MenuHMargin || metric == PM_MenuVMargin;
+        return isMargin ? 0 : QProxyStyle::pixelMetric(metric, option, widget);
+    }
+
+    QSize sizeFromContents(ContentsType type, const QStyleOption *option, const QSize &size,
+                           const QWidget *widget) const override
+    {
+        if (type != CT_MenuItem)
+            return QProxyStyle::sizeFromContents(type, option, size, widget);
+        const auto *item = static_cast<const QStyleOptionMenuItem *>(option);
+        if (item->menuItemType == QStyleOptionMenuItem::Separator)
+            return {kMenuTextLeft * 2, kMenuSeparatorHeight};
+        const int textWidth = QFontMetrics(itemFont(item)).horizontalAdvance(item->text);
+        // 和工具栏的按钮一样高。
+        return {textLeft(item) + textWidth + kMenuItemRight, kPanelIconSize.height() + shape().padding * 2};
+    }
+
+    // 菜单只用它画底板。
+    void drawPrimitive(PrimitiveElement, const QStyleOption *, QPainter *painter, const QWidget *widget) const override
+    {
+        painter->save();
+        drawPanel(*painter, widget->rect(), look(PanelTheme::Island), true);
+        painter->restore();
+    }
+
+    void drawControl(ControlElement element, const QStyleOption *option, QPainter *painter,
+                     const QWidget *) const override
+    {
+        // 各项以外的地方已经由面板画好。
+        if (element != CE_MenuItem)
+            return;
+        const auto *item = static_cast<const QStyleOptionMenuItem *>(option);
+        const Look island = look(PanelTheme::Island);
+        const PanelShape &shape = island.shape;
+        if (item->menuItemType == QStyleOptionMenuItem::Separator) {
+            // 两头和各项的文字对齐。
+            painter->fillRect(item->rect.left() + kMenuTextLeft, item->rect.center().y(),
+                              item->rect.width() - kMenuTextLeft * 2, 1,
+                              withOpacity(island.colors.text, shape.lineOpacity));
+            return;
+        }
+        QColor text = withOpacity(island.colors.text, kTextOpacity);
+        QIcon icon = item->icon;
+        painter->save();
+        painter->setRenderHint(QPainter::Antialiasing);
+        painter->setPen(Qt::NoPen);
+        if (item->state.testFlag(State_Selected)) {
+            painter->setBrush(accentColor());
+            painter->drawRoundedRect(item->rect, shape.buttonRadius, shape.buttonRadius);
+            text = Qt::white;
+            icon = onAccent(icon);
+        } else if (item->checked) {
+            painter->setBrush(tintColor(PanelTheme::Island));
+            painter->drawRoundedRect(item->rect, shape.buttonRadius, shape.buttonRadius);
+            text = tintedColor();
+        }
+        icon.paint(painter, QRect(item->rect.topLeft() + QPoint(shape.padding, shape.padding), kPanelIconSize));
+        painter->setFont(itemFont(item));
+        painter->setPen(text);
+        // 序号类型的按钮为了把折角放在右边，排列方向是从右到左的，菜单跟着它，文字仍然靠左。
+        painter->drawText(item->rect.adjusted(textLeft(item), 0, 0, 0),
+                          Qt::AlignAbsolute | Qt::AlignLeft | Qt::AlignVCenter, item->text);
+        painter->restore();
+    }
+
+private:
+    static PanelShape shape() { return panelShape(PanelTheme::Island); }
+
+    static QFont itemFont(const QStyleOptionMenuItem *item)
+    {
+        QFont font = item->font;
+        font.setPixelSize(kMenuFontSize);
+        return font;
+    }
+
+    // 文字从一项的左边往右多远开始。有图标时，图标和工具栏按钮里的一样放。
+    static int textLeft(const QStyleOptionMenuItem *item)
+    {
+        return item->icon.isNull() ? kMenuTextLeft : shape().padding + kPanelIconSize.width() + kMenuIconGap;
+    }
+};
+
+// 浮岛样式里，面板上的按钮的下拉菜单放在哪里。
+class PanelMenuPlace : public QObject {
+public:
+    using QObject::QObject;
+
+protected:
+    bool eventFilter(QObject *watched, QEvent *event) override
+    {
+        if (isIsland() && event->type() == QEvent::Show)
+            place(static_cast<QMenu *>(watched));
+        return false;
+    }
+
+private:
+    // 菜单放在按钮所在的那一条下面，菜单里的图标和按钮的图标对齐。下面放不下时放在上面。
+    static void place(QMenu *menu)
+    {
+        const QWidget *button = menu->parentWidget();
+        const QWidget *bar = enclosingPanel(button);
+        const QRect screen = button->screen()->geometry();
+        const int left = button->mapToGlobal(QPoint()).x() - panelShape().padding;
+        const int x = std::clamp(left, screen.left(), screen.right() + 1 - menu->width());
+        int y = bar->mapToGlobal(QPoint(0, bar->height())).y() + kMenuGap;
+        if (y + menu->height() > screen.bottom() + 1)
+            y = bar->mapToGlobal(QPoint()).y() - kMenuGap - menu->height();
+        // 按钮弹出菜单时，菜单的系统窗口先按默认的大小建好，到这里还没有换成菜单的大小，直接移动会让菜单变成那么大。
+        menu->windowHandle()->resize(menu->size());
+        menu->move(x, y);
+    }
 };
 
 } // namespace
@@ -370,6 +520,11 @@ QColor panelIconColor()
 PanelShape panelShape()
 {
     return look().shape;
+}
+
+PanelShape panelShape(PanelTheme theme)
+{
+    return look(theme).shape;
 }
 
 void applyPanelStyle(QWidget *panel)
@@ -393,7 +548,7 @@ void applyPanelControlStyle(QWidget *widget)
         const bool island = panelTheme() == PanelTheme::Island;
         const bool dark = isDark();
         const QString text = rgb(colors.text);
-        const QString normal = QStringLiteral("rgba(%1, 0.85)").arg(text);
+        const QString normal = QStringLiteral("rgba(%1, %2)").arg(text).arg(kTextOpacity);
         const QString pressed = QStringLiteral("rgba(%1, %2)").arg(text).arg(shape.pressedOpacity);
         QString style = QString::fromUtf8(kStyleSheet);
         for (const auto &[name, value] : {
@@ -416,6 +571,7 @@ void applyPanelControlStyle(QWidget *widget)
                  std::pair("$disabled", QString::number(kPanelDisabledOpacity)),
                  std::pair("$line", QString::number(shape.lineOpacity)),
                  std::pair("$border", QString::number(shape.borderOpacity)),
+                 std::pair("$shadowedBorder", QString::number(shape.shadowedBorderOpacity)),
                  std::pair("$groove", QString::number(shape.grooveOpacity)),
                  std::pair("$scrollBar", QString::number(kPanelScrollBarOpacity)),
                  std::pair("$menuSpace", pixels(island ? shape.padding + kMenuSpace : kClassicMenuSpace)),
@@ -435,6 +591,36 @@ void applyPanelControlStyle(QWidget *widget)
     };
     update();
     onLookChanged(widget, update);
+}
+
+void applyPanelMenuStyle(QMenu *menu, bool followsTheme)
+{
+    auto *style = new PanelMenuStyle;
+    style->setParent(menu);
+    const auto update = [menu, style, followsTheme] {
+        const bool island = !followsTheme || isIsland();
+        // 圆角外面要透出后面的画面。
+        menu->setWindowFlag(Qt::FramelessWindowHint, island);
+        menu->setAttribute(Qt::WA_TranslucentBackground, island);
+        const int padding = island ? panelShape(PanelTheme::Island).padding : 0;
+        menu->setContentsMargins(padding, padding, padding, padding);
+        // 经典样式里菜单整个交还给程序的样式。换样式时，样式给菜单做的准备会重做一次。
+        menu->setStyle(island ? style : nullptr);
+    };
+    update();
+    if (followsTheme)
+        onLookChanged(menu, update);
+    addPopupShadow(menu, menu, !followsTheme);
+}
+
+void placeMenuBelowPanel(QMenu *menu)
+{
+    menu->installEventFilter(new PanelMenuPlace(menu));
+}
+
+bool isPanel(const QWidget *widget)
+{
+    return widget->property("stasisPanel").toBool();
 }
 
 const QWidget *enclosingPanel(const QWidget *widget)

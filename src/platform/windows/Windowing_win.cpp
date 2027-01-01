@@ -184,6 +184,11 @@ void preparePopupWindow(QWidget *popup)
     SetWindowPos(nativeWindow(popup), HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
 }
 
+// 阴影的窗口和提示是同一种，Qt 已经让它显示在最上层。
+void prepareShadowWindow(QWidget *, QWidget *)
+{
+}
+
 // Windows 不会自己换掉程序的鼠标指针。
 void refreshCursor()
 {

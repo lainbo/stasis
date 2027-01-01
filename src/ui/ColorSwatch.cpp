@@ -1,11 +1,15 @@
 #include "ui/ColorSwatch.h"
 
+#include "ui/Appearance.h"
 #include "ui/Colors.h"
 #include "ui/Panel.h"
 #include "ui/Style.h"
 
+#include <QColorSpace>
 #include <QConicalGradient>
 #include <QPainter>
+
+#include <algorithm>
 
 namespace stasis::ui {
 
@@ -14,6 +18,21 @@ namespace {
 constexpr int kSwatchSize = 24;
 constexpr qreal kDotRadius = 8;
 constexpr int kCheckerCell = 4;
+// 色块和面板的底色对比度低于它时，圈用灰色。WCAG 要求表示状态的图形至少是 3：白色在白色面板上是 1，
+// 黑色在深色面板上是 1.5，看不清；其余的常用色最低是橙色在白色面板上的 3.04。
+constexpr qreal kMinRingContrast = 3;
+
+// 两个颜色的对比度，按 WCAG 的公式算，从 1（一样）到 21（黑和白）。
+qreal contrastRatio(const QColor &a, const QColor &b)
+{
+    const QColorTransform toLinear = QColorSpace(QColorSpace::SRgb).transformationToColorSpace(QColorSpace::SRgbLinear);
+    const auto luminance = [&](const QColor &color) {
+        const QColor linear = toLinear.map(color);
+        return 0.2126 * linear.redF() + 0.7152 * linear.greenF() + 0.0722 * linear.blueF();
+    };
+    const auto [darker, lighter] = std::minmax({luminance(a), luminance(b)});
+    return (lighter + 0.05) / (darker + 0.05);
+}
 
 } // namespace
 
@@ -54,9 +73,14 @@ void ColorSwatch::paintEvent(QPaintEvent *)
         painter.drawRoundedRect(rect(), radius, radius);
     }
     if (m_selected) {
-        painter.setPen(QPen(withOpacity(colors.text, 0.588), 1.5));
+        // 拼图窗口里也有色块，它不在面板里，不跟着面板的样式变。
+        const bool ownColor = !m_custom && panelTheme() == PanelTheme::Island && enclosingPanel(this) != this
+            && contrastRatio(m_color, colors.background) >= kMinRingContrast;
+        // 用自己的颜色时，圈和圆点之间空出 2，露出面板的底色。
+        const qreal radius = kDotRadius + (ownColor ? 2.75 : 2.5);
+        painter.setPen(QPen(ownColor ? m_toDisplay.map(m_color) : withOpacity(colors.text, 0.588), 1.5));
         painter.setBrush(Qt::NoBrush);
-        painter.drawEllipse(center, kDotRadius + 2.5, kDotRadius + 2.5);
+        painter.drawEllipse(center, radius, radius);
     }
 
     if (!m_custom) {

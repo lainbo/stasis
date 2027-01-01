@@ -97,7 +97,7 @@ public:
         setObjectName(QStringLiteral("outlineMenu"));
         ui::applyPanelStyle(this);
         setCursor(Qt::ArrowCursor);
-        m_color->setPresets(QList<QColor>{Qt::white, Qt::black, ui::kPrimaryColor} + ui::kPresetColors);
+        m_color->setPresets(QList<QColor>{Qt::white, Qt::black, ui::kRed} + ui::kPresetColors);
 
         auto *layout = new QHBoxLayout(this);
         const int padding = ui::panelShape().padding;
@@ -317,6 +317,8 @@ PropertyBar::PropertyBar(ToolState *tools, const QColorTransform &toDisplay, QWi
 void PropertyBar::createNumberGroup()
 {
     auto *menu = new QMenu(m_numbering);
+    ui::applyPanelMenuStyle(menu);
+    ui::placeMenuBelowPanel(menu);
     connect(menu, &QMenu::aboutToShow, menu, [menu] { platform::preparePopupWindow(menu); });
     m_numbering->setObjectName(QStringLiteral("numbering"));
     m_numbering->setToolTip(tr("options.numbering"));

@@ -207,15 +207,16 @@ void SettingsWindow::changeEvent(QEvent *event)
     if (event->type() != QEvent::LanguageChange)
         return;
     const int page = m_menu->currentRow();
-    // 只有“语言”是下拉框，用键盘换语言时可以接着换。
-    const bool choosesWithKeyboard = qobject_cast<QComboBox *>(focusWidget());
+    // 用键盘换语言时可以接着换。
+    const QString language = QStringLiteral("language");
+    const bool choosesWithKeyboard = focusWidget() && focusWidget()->objectName() == language;
     qDeleteAll(findChildren<QWidget *>(Qt::FindDirectChildrenOnly));
     delete layout();
     createContent();
     static_cast<SidebarMenu *>(m_menu)->jumpToRow(page);
     findChild<QStackedWidget *>(Qt::FindDirectChildrenOnly)->setCurrentIndex(page);
     if (choosesWithKeyboard)
-        findChild<QComboBox *>()->setFocus();
+        findChild<QComboBox *>(language)->setFocus();
 }
 
 void SettingsWindow::closeEvent(QCloseEvent *event)

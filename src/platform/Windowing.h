@@ -38,6 +38,9 @@ void releaseMouse(QWidget *window);
 // Qt 可能在每次弹出时重建原生窗口，所以每次显示之前都要调用。
 void preparePopupWindow(QWidget *popup);
 
+// 让画阴影的窗口 shadow 和 owner 显示在同一层、同样的桌面空间里。owner 的层级要已经定好，每次显示 shadow 之前调用。
+void prepareShadowWindow(QWidget *shadow, QWidget *owner);
+
 // 让本程序弹出的对话框显示在覆盖窗口上层，销毁时停止。
 class DialogRaiser {
 public:

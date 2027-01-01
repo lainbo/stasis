@@ -100,6 +100,8 @@ void NumberTest::numbersCanStartAnywhere()
     QVERIFY(openTool(toolSpec(Tool::Number)));
     variantButtons()[kPlainNumber]->click();
     propertyBar()->findChild<QSlider *>()->setValue(40);
+    // 单独的 0 很像字母 O，识别成哪个随颜色变，用默认的红色时会认成 O，所以用蓝色。
+    QTest::mouseClick(colorButtons()[3], Qt::LeftButton);
     typeNextNumber("0");
     clickView({140, 200});
     clickView({220, 200});

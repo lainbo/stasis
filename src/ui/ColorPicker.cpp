@@ -5,6 +5,7 @@
 #include "ui/Colors.h"
 #include "ui/Motion.h"
 #include "ui/Panel.h"
+#include "ui/PanelShadow.h"
 #include "ui/RecentColors.h"
 
 #include <QHBoxLayout>
@@ -136,6 +137,7 @@ ColorPicker::ColorPicker(const QColorTransform &toDisplay, QWidget *parent)
     auto *windowLayout = new QVBoxLayout(this);
     windowLayout->setContentsMargins(0, 0, 0, 0);
     windowLayout->addWidget(panel);
+    addPopupShadow(this, panel);
 
     // 横向是饱和度，纵向是明度。
     m_field = new GradientArea(

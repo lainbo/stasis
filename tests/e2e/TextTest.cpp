@@ -86,7 +86,7 @@ void TextTest::textIsTypedAtClick()
                                      [&](const QPoint &pixel) { return sameColor(typing.pixelColor(pixel), color); });
     };
     // 红字，四周有白色描边。
-    QVERIFY(count(ui::kPrimaryColor) > 200);
+    QVERIFY(count(ui::kRed) > 200);
     QVERIFY(count(Qt::white) > 200);
     QTest::keyClick(m_overlay, Qt::Key_Backspace);
     QCOMPARE(exported(), blank);
@@ -263,7 +263,7 @@ void TextTest::textCanBeSelectedAndEditedAgain()
     const QImage image = exported();
     const QList<QPoint> glyphs = changedPixels(blank, image);
     const auto solid = std::ranges::find_if(glyphs, [&](const QPoint &pixel) {
-        const auto color = ui::fromSRgb(QColorSpace::DisplayP3).map(ui::kPrimaryColor);
+        const auto color = ui::fromSRgb(QColorSpace::DisplayP3).map(ui::kRed);
         return sameColor(image.pixelColor(pixel), color);
     });
     QVERIFY(solid != glyphs.end());
@@ -526,7 +526,10 @@ void TextTest::outlineCanBeChanged()
 
     // 默认是 2 像素的白色。
     QCOMPARE(slider->value(), 2);
-    QCOMPARE(colors.first()->toolTip(), "#ffffff");
+    QStringList listed;
+    for (const QAbstractButton *color : colors)
+        listed.append(color->toolTip());
+    QCOMPARE(listed, (QStringList{"#ffffff", "#000000", "#e43c3b", "#e77412", "#25a351", "#2a76f1", "自定义颜色"}));
     QVERIFY(has(Qt::white));
     const QRect two = changedArea(blank, exported());
     // 粗细按像素计算，四周各多出这么多，和字号无关。调的时候键盘仍然属于正在输入的文字。
@@ -537,7 +540,7 @@ void TextTest::outlineCanBeChanged()
 
     // 换描边的颜色，文字的颜色不变；换文字的颜色，描边不变。
     QTest::mouseClick(colors[1], Qt::LeftButton);
-    QVERIFY(has(Qt::black) && !has(Qt::white) && has(ui::kPrimaryColor));
+    QVERIFY(has(Qt::black) && !has(Qt::white) && has(ui::kRed));
     QTest::mouseClick(colorButtons()[4], Qt::LeftButton);
     QVERIFY(has(Qt::black) && has(Qt::white));
     QTest::mouseClick(colors[0], Qt::LeftButton);

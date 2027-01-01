@@ -8,11 +8,13 @@
 #include "ui/Appearance.h"
 #include "ui/ColorControl.h"
 #include "ui/Language.h"
+#include "ui/PanelShadow.h"
 #include "ui/ShortcutField.h"
 
 #include <QAction>
 #include <QApplication>
 #include <QClipboard>
+#include <QComboBox>
 #include <QContextMenuEvent>
 #include <QCursor>
 #include <QFontDatabase>
@@ -116,6 +118,9 @@ void Fixture::cleanup()
         delete qobject_cast<trim::TrimWindow *>(window);
     qDeleteAll(pins());
     HistoryStrip::closeAll();
+    const QStringList unshadowed = std::exchange(m_monitor.unshadowed, {});
+    QVERIFY2(unshadowed.isEmpty(),
+             qPrintable("浮岛样式的面板要有阴影，用 ui/PanelShadow.h 里的 add…Shadow()：" + unshadowed.join(", ")));
     const QStringList unprepared = std::exchange(m_monitor.unprepared, {});
     QVERIFY2(unprepared.isEmpty(),
              qPrintable("显示之前没有用 platform::prepare…Window() 设置层级：" + unprepared.join(", ")));
@@ -330,7 +335,7 @@ void Fixture::typeColor(const QString &color) const
 
 QWidget *Fixture::outlineMenu() const
 {
-    auto *menu = m_overlay->findChild<QWidget *>("outlineMenu");
+    auto *menu = m_view->findChild<QWidget *>("outlineMenu");
     return menu && menu->isVisible() ? menu : nullptr;
 }
 
@@ -348,7 +353,7 @@ void Fixture::typeKeys(const QString &text) const
 
 QListWidget *Fixture::fontList() const
 {
-    auto *list = m_overlay->findChild<QListWidget *>();
+    auto *list = m_view->findChild<QListWidget *>();
     return list && list->isVisible() ? list : nullptr;
 }
 
@@ -637,6 +642,35 @@ QWidget *Fixture::recordingEdge(const QPoint &pos) const
     return nullptr;
 }
 
+QWidget *Fixture::shadowWindow(const QWidget *panel)
+{
+    const QRect around = QRect(panel->mapToGlobal(QPoint()), panel->size()) + ui::panelShadowReach();
+    for (QWidget *window : QApplication::topLevelWidgets()) {
+        if (window->isVisible() && window->objectName() == "panelShadow" && window->geometry().contains(around))
+            return window;
+    }
+    return nullptr;
+}
+
+int Fixture::windowShadowAt(const QWidget *panel, const QPoint &pos)
+{
+    QWidget *shadow = shadowWindow(panel);
+    if (!shadow)
+        return -1;
+    QImage image(shadow->size(), QImage::Format_ARGB32_Premultiplied);
+    image.fill(Qt::transparent);
+    shadow->render(&image, QPoint(), QRegion(), QWidget::DrawChildren);
+    const QPoint inWindow = panel->mapToGlobal(pos) - shadow->pos();
+    return image.rect().contains(inWindow) ? qAlpha(image.pixel(inWindow)) : 0;
+}
+
+QMenu *Fixture::openList(QComboBox *box)
+{
+    QTest::mouseClick(box, Qt::LeftButton);
+    auto *menu = box->findChild<QMenu *>();
+    return menu && QTest::qWaitFor([menu] { return menu->isVisible(); }) ? menu : nullptr;
+}
+
 void Fixture::openRecorder(const QStringList &options, const QRect &selection)
 {
     open({plainFrame(), plainFrame({kScreenSize.width(), 0})});
@@ -849,6 +883,14 @@ void Fixture::chooseOption(const QString &page, const QString &name)
         if (button->text() == name)
             QTest::mouseClick(button, Qt::LeftButton, {}, QPoint(10, button->height() / 2));
     }
+    for (auto *box : m_settings->findChildren<QComboBox *>()) {
+        const int wanted = box->findText(name);
+        if (!box->isVisible() || wanted < 0)
+            continue;
+        QMenu *menu = openList(box);
+        QVERIFY(menu);
+        QTest::mouseClick(menu, Qt::LeftButton, {}, menu->actionGeometry(menu->actions().at(wanted)).center());
+    }
     QVERIFY(chosenOptions().contains(name));
 }
 
@@ -858,6 +900,10 @@ QStringList Fixture::chosenOptions() const
     for (const auto *button : m_settings->findChildren<QRadioButton *>()) {
         if (button->isVisible() && button->isChecked())
             chosen.append(button->text());
+    }
+    for (const auto *box : m_settings->findChildren<QComboBox *>()) {
+        if (box->isVisible())
+            chosen.append(box->currentText());
     }
     return chosen;
 }

@@ -2,6 +2,8 @@
 #include "support/VoiceOver.h"
 
 #include "collage/SettingsPanel.h"
+#include "ui/Colors.h"
+#include "ui/Panel.h"
 
 #include <QApplication>
 #include <QClipboard>
@@ -34,6 +36,7 @@ private slots:
     void sizeIsAtLeastOnePixel();
     void marginsChangeTogetherOrAlone();
     void backgroundFillsEmptyParts();
+    void chosenBackgroundIsRingedInGray();
     void transparentCollageStaysTransparent();
 #ifdef Q_OS_MACOS
     void transparentCollageCanBeSavedAsAvif();
@@ -503,6 +506,19 @@ void CollageSettingsTest::backgroundFillsEmptyParts()
     QCOMPARE(copiedCollage().pixelColor(empty), QColor(Qt::black));
     pressInCollage(QKeySequence::Undo);
     QCOMPARE(copiedCollage().pixelColor(empty), QColor(Qt::white));
+}
+
+// 截图工具栏的样式不影响拼图窗口，选中的背景颜色外面都是灰色的圈。
+void CollageSettingsTest::chosenBackgroundIsRingedInGray()
+{
+    openCollage({kWide, kNarrow});
+    for (QAbstractButton *swatch : colorButtons(collage::collageWindow()).first(3)) {
+        QTest::mouseClick(swatch, Qt::LeftButton);
+        const QImage image = swatch->grab().toImage();
+        const QColor ring = image.pixelColor(1, image.height() / 2);
+        QVERIFY2(sameColor(ring, ui::mixed(image.pixelColor(0, 0), ui::panelColors().text, 0.588)),
+                 qPrintable(swatch->toolTip() + "的圈是 " + ring.name()));
+    }
 }
 
 void CollageSettingsTest::transparentCollageStaysTransparent()

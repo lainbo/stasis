@@ -26,6 +26,7 @@ ToolbarButton buttonFor(const QList<Tool> &group)
     ToolbarButton button = buttonFor(toolCommand(toolSpec(group.first())));
     for (const Tool tool : group.sliced(1))
         button.name += tr("list.separator") + toolSpec(tool).name();
+    button.hasMenu = group.size() > 1;
     return button;
 }
 

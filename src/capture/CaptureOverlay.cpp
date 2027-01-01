@@ -10,6 +10,7 @@
 #include "capture/TargetPicker.h"
 #include "capture/ToolState.h"
 #include "capture/ToolbarLayout.h"
+#include "ui/PanelShadow.h"
 
 #include <QColorSpace>
 #include <QFontMetrics>
@@ -102,6 +103,7 @@ CaptureOverlay::CaptureOverlay(const platform::ScreenFrame &frame, const QList<Q
     connect(m_preview, &ScrollPreview::viewRequested, this,
             [this](qreal ratio) { setViewStart(qRound(ratio * lastViewStart())); });
     m_codes = new QrCodes(this);
+    ui::addPanelShadows(this);
     connect(m_codes, &QrCodes::found, this, &CaptureOverlay::updatePanels);
     connect(m_codes, &QrCodes::copyRequested, this, &CaptureOverlay::copyTextRequested);
     connect(m_codes, &QrCodes::openRequested, this, &CaptureOverlay::openRequested);
@@ -120,6 +122,7 @@ void CaptureOverlay::setDelayMenu(QAction *action, const QList<QList<QAction *>>
     m_delayMenu = new CaptureToolbar(items, this);
     m_delayMenu->setObjectName(QStringLiteral("delayMenu"));
     m_delayMenu->hide();
+    ui::addPanelShadow(m_delayMenu);
     // 选了工具时菜单由工具决定，等它换好按钮再一起切换。
     connect(action, &QAction::toggled, this, [this] {
         if (!m_tools->tool())
@@ -816,6 +819,7 @@ void CaptureOverlay::onSelectionUpdated()
 void CaptureOverlay::showSelection()
 {
     const QRect selection = shownSelection().toAlignedRect();
+    ui::keepPanelShadowsOff(this, selection);
     // 选中标注的骨架可以伸到选区外面，选区离开这块屏幕时一起消失，铺过来时一起出现。
     if (const CaptureOverlay *owner = holder();
         owner && owner->m_annotations.selected() && selection.isEmpty() != m_shownSelection.frame.isEmpty())

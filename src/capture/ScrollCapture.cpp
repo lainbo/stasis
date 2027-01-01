@@ -7,6 +7,7 @@
 #include "capture/RegionSelector.h"
 #include "capture/ScrollPreview.h"
 #include "platform/Windowing.h"
+#include "ui/PanelShadow.h"
 
 #include <QMouseEvent>
 #include <QPainter>
@@ -152,6 +153,8 @@ ScrollCapture::ScrollCapture(const QRect &screen, const QRectF &selection, qreal
     m_endHandle = createHandle(QStringLiteral("scrollEnd"), false);
     m_toolbarWindow->addActions(shortcuts);
     MouseKeys::enableIn(m_toolbarWindow.get());
+    ui::addWindowShadow(m_toolbar);
+    ui::addWindowShadow(m_preview);
 }
 
 ScrollCapture::~ScrollCapture() = default;

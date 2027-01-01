@@ -239,8 +239,21 @@ def check_source(path, preset_colors, keys):
             report(path, text, match.start(), "面板里的图标用 ui::createIcon()，深色外观下才看得清")
     # 弹出窗口默认和截图窗口同一层级，可能被截图窗口盖住。
     if layer in {"capture", "ui"} and "preparePopupWindow(" not in code:
-        for match in re.finditer(r"\bnew (?:QMenu|QComboBox)\b|\bQt::Popup\b", code):
+        for match in re.finditer(r"\bnew QMenu\b|\bQt::Popup\b", code):
             report(path, text, match.start(), "弹出窗口每次显示之前要调用 platform::preparePopupWindow()")
+    # 菜单、下拉列表和阴影各只有一种画法，新写的界面才和原有的一个样子。菜单栏图标的菜单在 macOS 上由系统显示。
+    styled = any(
+        "applyPanelMenuStyle(" in (ROOT / path.with_suffix(suffix)).read_text()
+        for suffix in (".h", ".cpp")
+        if (ROOT / path.with_suffix(suffix)).exists()
+    )
+    if layer != "app" and not styled:
+        for match in re.finditer(r"\bnew QMenu\b|^ *QMenu \w+;", code, re.M):
+            report(path, text, match.start(), "菜单用 ui::applyPanelMenuStyle() 画成面板，和别的菜单一个样子")
+    for match in re.finditer(r"\bnew QComboBox\b", code):
+        report(path, text, match.start(), "下拉框用 settings::ComboBox，展开的列表才和菜单一个样子")
+    for match in re.finditer(r"\bQGraphicsDropShadowEffect\b", code):
+        report(path, text, match.start(), "阴影用 ui/PanelShadow.h 里的 add…Shadow()，浓淡和范围才和别的面板一样")
 
 
 def check_test(path):

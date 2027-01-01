@@ -53,7 +53,7 @@ const QList<ToolSpec> &toolSpecs()
             // 顺序和 ArrowAnnotation::Variant 一致。
             .variants = {{QT_TR_NOOP("tool.arrow.even"), QStringLiteral(":/icons/arrow.svg")},
                          {QT_TR_NOOP("tool.arrow.tapered"), QStringLiteral(":/icons/arrow-tapered.svg")}},
-            .defaultStyle = {ui::kPrimaryColor, kDefaultWidth, ArrowAnnotation::Uniform},
+            .defaultStyle = {ui::kRed, kDefaultWidth, ArrowAnnotation::Uniform},
         },
         {
             .tool = Tool::Line,
@@ -64,7 +64,7 @@ const QList<ToolSpec> &toolSpecs()
             // 顺序和 LineAnnotation::Variant 一致。
             .variants = {{QT_TR_NOOP("tool.line.straight"), QStringLiteral(":/icons/line.svg")},
                          {QT_TR_NOOP("tool.line.wavy"), QStringLiteral(":/icons/line-wavy.svg")}},
-            .defaultStyle = {ui::kPrimaryColor, kDefaultWidth, LineAnnotation::Straight},
+            .defaultStyle = {ui::kRed, kDefaultWidth, LineAnnotation::Straight},
         },
         {
             .tool = Tool::Rectangle,
@@ -75,7 +75,7 @@ const QList<ToolSpec> &toolSpecs()
             // 顺序和 ShapeAnnotation::Variant 一致。
             .variants = {{QT_TR_NOOP("tool.rectangle.outlined"), QStringLiteral(":/icons/rectangle.svg")},
                          {QT_TR_NOOP("tool.rectangle.filled"), QStringLiteral(":/icons/rectangle-filled.svg"), false}},
-            .defaultStyle = {ui::kPrimaryColor, kDefaultWidth, ShapeAnnotation::Outlined},
+            .defaultStyle = {ui::kRed, kDefaultWidth, ShapeAnnotation::Outlined},
             .isShape = true,
             .hasCornerRadius = true,
         },
@@ -88,7 +88,7 @@ const QList<ToolSpec> &toolSpecs()
             // 顺序和 ShapeAnnotation::Variant 一致。
             .variants = {{QT_TR_NOOP("tool.ellipse.outlined"), QStringLiteral(":/icons/ellipse.svg")},
                          {QT_TR_NOOP("tool.ellipse.filled"), QStringLiteral(":/icons/ellipse-filled.svg"), false}},
-            .defaultStyle = {ui::kPrimaryColor, kDefaultWidth, ShapeAnnotation::Outlined},
+            .defaultStyle = {ui::kRed, kDefaultWidth, ShapeAnnotation::Outlined},
             .isShape = true,
         },
         {
@@ -101,7 +101,7 @@ const QList<ToolSpec> &toolSpecs()
             .variants = {{QT_TR_NOOP("tool.spotlight.rectangle"), QStringLiteral(":/icons/rectangle.svg"), false},
                          {QT_TR_NOOP("tool.spotlight.ellipse"), QStringLiteral(":/icons/ellipse.svg"), false}},
             // 颜色和粗细用不到。
-            .defaultStyle = {ui::kPrimaryColor, kDefaultWidth, SpotlightAnnotation::Rectangle},
+            .defaultStyle = {ui::kRed, kDefaultWidth, SpotlightAnnotation::Rectangle},
             .isShape = true,
             .hasColor = false,
         },
@@ -114,7 +114,7 @@ const QList<ToolSpec> &toolSpecs()
             // 顺序和 TextAnnotation::Variant 一致。
             .variants = {{QT_TR_NOOP("tool.text.outlined"), QStringLiteral(":/icons/text-outlined.svg"), true, true},
                          {QT_TR_NOOP("tool.text.plain"), QStringLiteral(":/icons/text-plain.svg")}},
-            .defaultStyle = {ui::kPrimaryColor, kDefaultFontSize, TextAnnotation::WithOutline},
+            .defaultStyle = {ui::kRed, kDefaultFontSize, TextAnnotation::WithOutline},
         },
         {
             .tool = Tool::Number,
@@ -128,7 +128,7 @@ const QList<ToolSpec> &toolSpecs()
                          {QT_TR_NOOP("tool.number.outlined"), QStringLiteral(":/icons/number-outlined.svg")},
                          {QT_TR_NOOP("tool.number.plain"), QStringLiteral(":/icons/number-plain.svg")},
                          {QT_TR_NOOP("tool.number.square"), QStringLiteral(":/icons/number-square.svg")}},
-            .defaultStyle = {ui::kPrimaryColor, kDefaultNumberSize, NumberAnnotation::Filled},
+            .defaultStyle = {ui::kRed, kDefaultNumberSize, NumberAnnotation::Filled},
         },
         {
             .tool = Tool::Pen,
@@ -137,7 +137,7 @@ const QList<ToolSpec> &toolSpecs()
             .settingsKey = QStringLiteral("pen"),
             .defaultShortcut = Qt::Key_0,
             .variants = {{QT_TR_NOOP("tool.pen.solid"), QStringLiteral(":/icons/pen.svg")}},
-            .defaultStyle = {ui::kPrimaryColor, kDefaultWidth},
+            .defaultStyle = {ui::kRed, kDefaultWidth},
         },
         {
             .tool = Tool::Highlighter,
@@ -166,7 +166,7 @@ const QList<ToolSpec> &toolSpecs()
             .isShape = true,
             .hasCornerRadius = true,
             .hasColor = false,
-            .presetColors = {ui::kPresetColors[0], ui::kPresetColors[1], ui::kPrimaryColor, Qt::white, Qt::black},
+            .presetColors = {ui::kPresetColors[0], ui::kPresetColors[1], ui::kRed, Qt::white, Qt::black},
         },
     };
     return specs;

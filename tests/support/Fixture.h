@@ -22,13 +22,17 @@
 #include "platform/GlobalHotkey.h"
 #include "settings/SettingsWindow.h"
 #include "trim/TrimWindow.h"
+#include "ui/Appearance.h"
 #include "ui/FontBox.h"
 #include "ui/NumberField.h"
+#include "ui/Panel.h"
+#include "ui/PanelShadow.h"
 #include "ui/ToolTip.h"
 #include "update/Updater.h"
 
 #include <QAbstractButton>
 #include <QCheckBox>
+#include <QComboBox>
 #include <QFileDialog>
 #include <QJsonArray>
 #include <QJsonObject>
@@ -53,10 +57,11 @@ QString nativeKeys(QString text);
 // 让程序不能在文件夹里新建文件，或者恢复。
 void setWritable(const QString &directory, bool writable);
 
-// 记录两件事：没有先设置层级就显示的窗口，以及每个截图窗口连同里面的控件重绘过的范围。
+// 记录三件事：没有先设置层级就显示的窗口，浮岛样式里没有阴影的面板，以及每个截图窗口连同里面的控件重绘过的范围。
 class WindowMonitor : public QObject {
 public:
     QStringList unprepared;
+    QStringList unshadowed;
     QHash<QWidget *, QRegion> painted;
     bool updated = false;
 
@@ -80,6 +85,12 @@ public:
             const QPoint offset = widget->mapTo(widget->window(), QPoint());
             painted[widget->window()] |= static_cast<QPaintEvent *>(event)->region().translated(offset);
         }
+        // 拼图窗口是普通的窗口，面板嵌在窗口里面。
+        if (event->type() == QEvent::Show && ui::isPanel(widget) && ui::panelTheme() == ui::PanelTheme::Island
+            && !ui::hasPanelShadow(widget) && !qobject_cast<collage::CollageWindow *>(widget->window()))
+            unshadowed.append(QString("%1 里的 %2 %3")
+                                  .arg(widget->window()->metaObject()->className(), widget->metaObject()->className(),
+                                       widget->objectName()));
         // 最小化以后恢复时，显示的通知来自系统，层级还是原来的。
         if (event->type() == QEvent::Show && !event->spontaneous() && widget->isWindow()
             && !qobject_cast<QDialog *>(widget) && !belongsToSettings(widget) && !preparedWindows.remove(widget))
@@ -127,6 +138,12 @@ void dragBy(QWidget *widget, const QPoint &offset, Qt::MouseButton button = Qt::
 
 // 移动鼠标，不按键。QTest::mouseMove() 移到和上次相同的位置时不发送事件。
 void hover(QWidget *widget, const QPoint &pos);
+
+// 截图窗口里的 panel 正下方、有阴影的地方。
+QPoint belowPanel(const QWidget *panel);
+
+// 白色画面的截图窗口里，pos 比选区外面没有阴影的地方暗多少。
+int shadowAt(CaptureOverlay *overlay, const QPoint &pos);
 
 // 和用户双击时一样发送完整的事件，QTest::mouseDClick() 只发送其中一个。
 void doubleClick(QWidget *widget, const QPoint &pos);
@@ -302,7 +319,7 @@ protected:
     // 打开设置窗口里的 page，选 name。
     void chooseOption(const QString &page, const QString &name);
     void chooseAppearance(const QString &name) { chooseOption("外观", name); }
-    // 打开着的页面里选中的选项，每组一个，从上到下。
+    // 打开着的页面里选中的选项，每组一个：先是排成一行的，再是下拉框里的。
     QStringList chosenOptions() const;
     // 第一组选中的那个。
     QString chosenOption() const { return chosenOptions().value(0); }
@@ -391,6 +408,12 @@ protected:
     void answerDialogs(QList<std::function<void(QDialog *)>> answers);
     // 录屏现在显示的工具栏，没有时为空。
     CaptureToolbar *recordingBar() const;
+    // 屏幕上围着 panel 的阴影窗口，没有时为空。
+    static QWidget *shadowWindow(const QWidget *panel);
+    // 那个窗口在 panel 的坐标 pos 处有多浓（0 到 255），没有窗口时是 -1。
+    static int windowShadowAt(const QWidget *panel, const QPoint &pos);
+    // 点开设置里的下拉框，返回展开的菜单。
+    static QMenu *openList(QComboBox *box);
     // 录屏范围的边框。
     QWidget *recordingFrame() const;
     // 在屏幕的 pos 按下鼠标时，能调整录屏范围的窗口。为空时点击交给下面的程序。

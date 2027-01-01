@@ -247,6 +247,15 @@ void preparePopupWindow(QWidget *popup)
     nativeWindow(popup).level = kOverlayLevel + 1;
 }
 
+void prepareShadowWindow(QWidget *shadow, QWidget *owner)
+{
+    NSWindow *ownerWindow = nativeWindow(owner);
+    NSWindow *shadowWindow = nativeWindow(shadow);
+    shadowWindow.level = ownerWindow.level;
+    shadowWindow.collectionBehavior = ownerWindow.collectionBehavior;
+    shadowWindow.animationBehavior = NSWindowAnimationBehaviorNone;
+}
+
 std::unique_ptr<DialogRaiser> raiseDialogs()
 {
     return std::make_unique<ModalRaiser>();

@@ -3,6 +3,7 @@
 #include "platform/Windowing.h"
 #include "ui/Motion.h"
 #include "ui/Panel.h"
+#include "ui/PanelShadow.h"
 
 #include <QApplication>
 #include <QEvent>
@@ -65,6 +66,7 @@ ToolTip::ToolTip()
     // 窗口始终正好放下内容。
     windowLayout->setSizeConstraint(QLayout::SetFixedSize);
     windowLayout->addWidget(panel);
+    addPopupShadow(this, panel);
 
     m_name = createLabel(13, panel);
     m_name->setWordWrap(true);

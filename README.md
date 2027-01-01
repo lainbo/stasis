@@ -139,7 +139,7 @@ Click a tool button to open it and click again to close; use the small arrow on 
 <summary>Persisted defaults, color palette, cursor indicators, and undo granularity</summary>
 
 - **Persisted settings**: Stasis remembers each tool's color, width, style, and corner radius, text font/size/outline, spotlight dimming, and the last 8 custom colors (shared across tools and text outline).
-- **Initial defaults**: Arrow, line, pen, rectangle, ellipse, and text default to `#d84a2e`; highlighter defaults to `#ffff00`. Preset palette: orange `#ff7d00`, green `#00b42a`, blue `#165eff`, white `#ffffff`, black `#000000` (highlighter omits white and black). Text defaults to system font, 20 px, 2 px white outline.
+- **Initial defaults**: Arrow, line, pen, rectangle, ellipse, and text default to `#e43c3b`; highlighter defaults to `#ffff00`. Preset palette: orange `#e77412`, green `#25a351`, blue `#2a76f1`, white `#ffffff`, black `#000000` (highlighter omits white and black). Text defaults to system font, 20 px, 2 px white outline.
 - **Drawing cursors**: Arrow, line, pen, and highlighter show a crosshair with a center dot reflecting current width and color (translucent for highlighter), collapsing to four short ticks while drawing. Rectangles, ellipses, spotlights, and numbers show a cross centered on the start corner or number center.
 - **Undo granularity**: Pen and mosaic brush strokes undo one stroke at a time. A single slider drag or continuous scroll counts as one step. While typing text, undo reverts text edits before earlier annotations. Drawing after an undo clears the redo stack. Selection changes are excluded; reselecting resets undo history.
 
@@ -323,7 +323,7 @@ Add custom patterns in “Settings… → Smart redact” (one PCRE regular expr
 
 Set “Match system” (default), “Light”, or “Dark” under “Settings… → Appearance”. Applies immediately to settings, alerts, toolbars, and menus.
 
-“Screenshot toolbar” on the same page switches between “Island” (default) and “Classic” for the toolbar, its submenus, and tooltips shown while capturing. Island uses white or dark-gray rounded panels, a blue button with a white icon for the selected tool, and a labeled “Copy” button; Classic is the earlier look.
+“Screenshot toolbar” on the same page switches between “Island” (default) and “Classic”, with a sample toolbar shown below it. It sets the look of toolbars, their submenus, dropdown menus, and tooltips while capturing, annotating a pinned image, recording, and taking a scrolling capture, as well as the pinned image’s context menu. Island uses white or dark-gray rounded panels with a shadow, a blue button with a white icon for the selected tool, and a labeled “Copy” button; Classic is the earlier look.
 
 Toolbar and tool options (light left, dark right):
 

@@ -452,8 +452,9 @@ void OutputTest::imageCanBeSavedInEachFormat()
     QFETCH(int, tolerance);
     QFETCH(bool, keepsScale);
     openWithSelection(gradientFrame());
-    // 彩色的细线最容易在压缩时发糊。
+    // 彩色的细线最容易在压缩时发糊。糊多少随颜色变，下面允许的差别是按这个颜色定的。
     QVERIFY(openTool(toolSpec(Tool::Rectangle)));
+    typeColor("#d84a2e");
     drag(m_overlay, {200, 150}, {301, 251});
     closeTool();
     const QImage image = exported();

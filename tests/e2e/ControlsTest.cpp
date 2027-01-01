@@ -274,7 +274,7 @@ void ControlsTest::focusIsShown()
     QCOMPARE(seen.size(), 4);
 
     openSettingsPage("通用");
-    auto *language = m_settings->findChild<QComboBox *>();
+    auto *language = m_settings->findChild<QComboBox *>("language");
     QVERIFY(!hasRing(language));
     for (int i = 0; i < 5 && !language->hasFocus(); ++i)
         QTest::keyClick(m_settings.get(), Qt::Key_Tab);

@@ -62,6 +62,17 @@ void hover(QWidget *widget, const QPoint &pos)
     QApplication::sendEvent(widget, &event);
 }
 
+QPoint belowPanel(const QWidget *panel)
+{
+    return {panel->geometry().center().x(), panel->geometry().bottom() + 6};
+}
+
+int shadowAt(CaptureOverlay *overlay, const QPoint &pos)
+{
+    const QImage image = overlay->grab().toImage();
+    return qGray(image.pixel(2, 2)) - qGray(image.pixel(pos));
+}
+
 void doubleClick(QWidget *widget, const QPoint &pos)
 {
     QTest::mouseClick(widget, Qt::LeftButton, {}, pos);

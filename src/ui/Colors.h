@@ -12,7 +12,7 @@ class QColorTransform;
 
 namespace stasis::ui {
 
-// 主色，大多数标注的默认颜色。
+// 主色，用在录制时的边框、出错时的文字这些界面上的红色。标注的红色是 kRed。
 inline const QColor kPrimaryColor = QColor::fromRgb(0xd84a2e);
 // 荧光笔的默认颜色，和浏览器页内搜索标出结果用的黄色一样。
 inline const QColor kHighlighterColor = QColor::fromRgb(0xffff00);
@@ -22,12 +22,14 @@ inline const QColor kHighlighterColor = QColor::fromRgb(0xffff00);
 inline constexpr QColor kAccent(0x0A, 0x84, 0xFF);
 inline constexpr QColor kLightAccent(0x0B, 0x6B, 0xDE);
 
-inline const QColor kBlue = QColor::fromRgb(0x165eff);
+// 标注的常用色，画在白底和黑底上都看得清。红色是大多数标注的默认颜色，蓝色是噪点的默认颜色。
+inline const QColor kRed = QColor::fromRgb(0xe43c3b);
+inline const QColor kBlue = QColor::fromRgb(0x2a76f1);
 
 // 选颜色时列出的常用色，排在工具的默认颜色后面。
 inline const QList<QColor> kPresetColors{
-    QColor::fromRgb(0xff7d00),
-    QColor::fromRgb(0x00b42a),
+    QColor::fromRgb(0xe77412),
+    QColor::fromRgb(0x25a351),
     kBlue,
 };
 inline const QList<QColor> kPresetColorsWithBlackAndWhite =

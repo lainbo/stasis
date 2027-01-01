@@ -9,7 +9,10 @@
 #include "output/ImageOutput.h"
 #include "platform/ScreenCapture.h"
 #include "platform/Windowing.h"
+#include "ui/Appearance.h"
 #include "ui/Icon.h"
+#include "ui/Panel.h"
+#include "ui/PanelShadow.h"
 
 #include <QAction>
 #include <QColorSpace>
@@ -115,6 +118,15 @@ PinnedImage::PinnedImage(const QImage &image, const QPoint &topLeft, const QRect
     setToolbarItems(m_tools->toolbarItems()
                     + QList<QList<QAction *>>{{}, {m_undoAction}, {m_redoAction}, {}, {m_finishAction}});
     setAnnotating(false);
+    ui::addWindowShadows(this);
+    ui::onLookChanged(this, [this] {
+        if (!m_opacity)
+            return;
+        updateSystemShadow();
+        // 改了窗口标志，层级要重新设。
+        platform::preparePinnedWindow(this);
+    });
+    ui::applyPanelMenuStyle(&m_menu);
 
     const QSizeF natural = naturalSize();
     const QSize size = sizeAt(std::min({1.0, screen.width() / natural.width(), screen.height() / natural.height()}));
@@ -535,6 +547,11 @@ void PinnedImage::setTakesKeyboard(bool takes)
         platform::releaseKeyboard(this);
 }
 
+void PinnedImage::updateSystemShadow()
+{
+    windowHandle()->setFlag(Qt::NoDropShadowWindowHint, m_opacity && ui::hasPanelShadow(m_toolbar));
+}
+
 void PinnedImage::setAnnotating(bool annotating)
 {
     m_tools->setEnabled(annotating);
@@ -548,6 +565,7 @@ void PinnedImage::annotate()
     m_opacityWindow.hide();
     setAnnotating(true);
     updatePanels();
+    updateSystemShadow();
     setTakesKeyboard(true);
 }
 
@@ -560,6 +578,7 @@ void PinnedImage::finish()
     m_draggingToolbar = false;
     setAnnotating(false);
     updatePanels();
+    updateSystemShadow();
     setTakesKeyboard(false);
 }
 

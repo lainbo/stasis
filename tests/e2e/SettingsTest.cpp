@@ -560,7 +560,7 @@ void SettingsTest::pagesFillTheWindowInNewLanguage()
 {
     openSettingsPage("通用");
     resizeWindow(1000, 640);
-    QTest::keyClick(m_settings->findChild<QComboBox *>(), Qt::Key_Up);
+    QTest::keyClick(m_settings->findChild<QComboBox *>("language"), Qt::Key_Up);
     QCoreApplication::processEvents();
     QCOMPARE(m_settings->windowTitle(), "Stasis settings");
     QCOMPARE(m_settings->size(), QSize(1000, 640));

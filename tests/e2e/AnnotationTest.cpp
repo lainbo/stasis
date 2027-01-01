@@ -92,7 +92,22 @@ void AnnotationTest::everyVariantCanBeDrawnAndEdited()
     const QList<QPoint> pixels = changedPixels(blank, drawn);
     QVERIFY(!pixels.isEmpty());
     if (spec.hasColor || (spec.tool == Tool::Mosaic && variant == 1)) {
-        const QColor color = mainColor(drawn, pixels);
+        QColor color = mainColor(drawn, pixels);
+        // 噪点每一格的明暗不同，合起来才是设定的颜色。
+        if (spec.tool == Tool::Mosaic) {
+            qint64 red = 0;
+            qint64 green = 0;
+            qint64 blue = 0;
+            for (const QPoint &pixel : pixels) {
+                const QColor shade = drawn.pixelColor(pixel);
+                red += shade.red();
+                green += shade.green();
+                blue += shade.blue();
+            }
+            const qint64 count = pixels.size();
+            const QColor average(int(red / count), int(green / count), int(blue / count));
+            color = drawn.colorSpace().transformationToColorSpace(QColorSpace::SRgb).map(average);
+        }
         QVERIFY2(sameColor(color, spec.defaultStyle.color), qPrintable("导出的颜色是 " + color.name()));
     }
 

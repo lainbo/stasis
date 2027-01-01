@@ -455,7 +455,11 @@ void MosaicTest::noiseCoversOriginal()
     QVERIFY(openTool(toolSpec(Tool::Mosaic)));
     variantButtons()[1]->click();
     QVERIFY(colorButtons().first()->isVisible());
-    QCOMPARE(colorButtons().first()->toolTip(), "#165eff");
+    // 噪点默认是蓝色，常用色里蓝色的位置换成红色。
+    QStringList listed;
+    for (const QAbstractButton *button : colorButtons())
+        listed.append(button->toolTip());
+    QCOMPARE(listed, (QStringList{"#2a76f1", "#e77412", "#25a351", "#e43c3b", "#ffffff", "#000000", "自定义颜色"}));
     QVERIFY(!propertyBar()->findChild<QSlider *>("blockSize")->isVisible());
     drag(m_overlay, {200, 150}, {400, 250});
     const QRect area(200, 140, 400, 200);
@@ -467,8 +471,8 @@ void MosaicTest::noiseCoversOriginal()
         for (int x = 0; x < blue.width(); ++x)
             shades.insert(blue.pixel(x, y));
     QVERIFY(shades.size() >= 8);
-    const QColor base = ui::fromSRgb(QColorSpace::DisplayP3).map(QColor("#165eff"));
-    QVERIFY(sameColor(mainColor(blue, changedPixels(white, blue)), QColor("#165eff")));
+    const QColor base = ui::fromSRgb(QColorSpace::DisplayP3).map(QColor("#2a76f1"));
+    QVERIFY(sameColor(mainColor(blue, changedPixels(white, blue)), QColor("#2a76f1")));
     for (QRgb shade : shades) {
         QCOMPARE(qAlpha(shade), 255);
         QVERIFY(std::abs(qBlue(shade) - base.blue()) < 35);

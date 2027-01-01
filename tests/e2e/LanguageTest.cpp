@@ -29,7 +29,7 @@ private slots:
     void openSourceListIsInEnglishByDefault();
 
 private:
-    QComboBox *languageMenu() const { return m_settings->findChild<QComboBox *>(); }
+    QComboBox *languageMenu() const { return m_settings->findChild<QComboBox *>("language"); }
     // 在“语言”里选 name，等设置窗口换好。
     void chooseLanguage(const QString &name) const;
     // 打开着的一页的标题。
@@ -69,14 +69,11 @@ private:
 
 void LanguageTest::chooseLanguage(const QString &name) const
 {
-    QComboBox *menu = languageMenu();
-    QTest::mouseClick(menu, Qt::LeftButton);
-    QVERIFY(QTest::qWaitFor([menu] { return menu->view()->isVisible(); }));
-    const QModelIndex item = menu->model()->index(menu->findText(name), 0);
-    QVERIFY2(item.isValid(), qPrintable("“语言”里没有：" + name));
-    // 刚展开时的点击会被当成展开它的那一次双击。
-    QTest::qWait(QApplication::doubleClickInterval() + 50);
-    QTest::mouseClick(menu->view()->viewport(), Qt::LeftButton, {}, menu->view()->visualRect(item).center());
+    const int item = languageMenu()->findText(name);
+    QVERIFY2(item >= 0, qPrintable("“语言”里没有：" + name));
+    QMenu *list = openList(languageMenu());
+    QVERIFY(list);
+    QTest::mouseClick(list, Qt::LeftButton, {}, list->actionGeometry(list->actions().at(item)).center());
     QCoreApplication::processEvents();
 }
 

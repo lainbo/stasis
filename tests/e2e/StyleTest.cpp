@@ -282,7 +282,7 @@ void StyleTest::defaultColorCanBeChosenAgain()
             continue;
         QVERIFY(openTool(spec));
         for (const auto &[button, expected] :
-             {std::pair(1, QColor(0xff, 0x7d, 0x00)), std::pair(0, spec.defaultStyle.color)}) {
+             {std::pair(1, QColor("#e77412")), std::pair(0, spec.defaultStyle.color)}) {
             QTest::mouseClick(colorButtons()[button], Qt::LeftButton);
             QCOMPARE(colorButtons()[button]->toolTip(), expected.name());
             draw(spec, {200, 150}, {420, 260});
@@ -298,8 +298,8 @@ void StyleTest::commonColorsAreListedInOrder()
     // 灰色的画面，黑色和白色都看得出来。
     open({makeFrame({}, [](int, int) { return qRgb(128, 128, 128); })});
     drag(m_overlay, kSelection.topLeft(), kSelection.topLeft() + QPoint(kSelection.width(), kSelection.height()));
-    // 第一个是工具的默认颜色，后面是橙、绿、蓝、白、黑，最后是自定义颜色。荧光笔没有白和黑。
-    const QStringList common{"#ff7d00", "#00b42a", "#165eff", "#ffffff", "#000000"};
+    // 依次是红、橙、绿、蓝、白、黑，最后是自定义颜色，默认是红色。荧光笔默认是黄色，没有红、白和黑。
+    const QStringList common{"#e43c3b", "#e77412", "#25a351", "#2a76f1", "#ffffff", "#000000"};
     for (const ToolSpec &spec : toolSpecs()) {
         if (!spec.hasColor)
             continue;
@@ -308,8 +308,9 @@ void StyleTest::commonColorsAreListedInOrder()
         for (const QAbstractButton *button : colorButtons())
             listed.append(button->toolTip());
         QCOMPARE(listed,
-                 QStringList{spec.defaultStyle.color.name()}
-                     + (spec.tool == Tool::Highlighter ? common.first(3) : common) + QStringList{"自定义颜色"});
+                 (spec.tool == Tool::Highlighter ? QStringList{"#ffff00"} + common.sliced(1, 3) : common)
+                     + QStringList{"自定义颜色"});
+        QCOMPARE(spec.defaultStyle.color.name(), listed.first());
         // 色块的数量变了，菜单的大小跟着变。
         QCOMPARE(propertyBar()->size(), propertyBar()->sizeHint());
     }
@@ -317,7 +318,7 @@ void StyleTest::commonColorsAreListedInOrder()
     QVERIFY(openTool(toolSpec(Tool::Line)));
     const QImage blank = exported();
     for (int i = 0; i < common.size(); ++i) {
-        QTest::mouseClick(colorButtons()[i + 1], Qt::LeftButton);
+        QTest::mouseClick(colorButtons()[i], Qt::LeftButton);
         drag(m_overlay, {200, 150}, {420, 260});
         const QColor color = mainColor(exported(), changedPixels(blank, exported()));
         QVERIFY2(sameColor(color, QColor(common[i])), qPrintable("导出的颜色是 " + color.name()));
@@ -433,7 +434,7 @@ void StyleTest::customColorsCanBeReused()
     QVERIFY(isShownWhole(picker->findChild<QLabel *>()));
     picker->close();
     // 常用色在二级菜单里就能点到，不用列出。
-    typeColor("#00b42a");
+    typeColor("#25a351");
     // 在渐变里挑颜色时经过很多种，只列出最后停下的。
     picker = openColorPicker();
     QCOMPARE(recentColorNames(picker), QStringList{"#8a2be2"});
@@ -620,7 +621,7 @@ void StyleTest::drawingCursorShowsWidthAndColor()
         QTest::mouseClick(colorButtons()[2], Qt::LeftButton);
         propertyBar()->findChild<QSlider *>()->setValue(annotation::kMaxWidth);
         QTest::mouseMove(m_overlay, blank);
-        const QColor green(0x00, 0xb4, 0x2a);
+        const QColor green("#25a351");
         QVERIFY2(showsDot(spec, annotation::kMaxWidth, green), qPrintable(spec.name()));
 
         // 正在画的时候只有四条短线跟着鼠标，中间没有圆点，按住 Shift、线条不经过鼠标时也一样。

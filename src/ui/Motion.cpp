@@ -3,6 +3,7 @@
 #include "platform/ScreenRefresh.h"
 #include "ui/Colors.h"
 #include "ui/Panel.h"
+#include "ui/PanelShadow.h"
 #include "ui/Style.h"
 
 #include <QAnimationDriver>
@@ -154,7 +155,7 @@ public:
 protected:
     SnapshotOverlay(QWidget *parent, const QString &name)
         : QWidget(parent)
-        , m_motion(this, 0.0)
+        , m_motion(this, 0.0, [this] { showProgress(); })
     {
         setObjectName(name);
         setAttribute(Qt::WA_TransparentForMouseEvents);
@@ -162,6 +163,8 @@ protected:
     }
 
     qreal progress() const { return m_motion.value(); }
+    // 进度变了以后重画。
+    virtual void showProgress() { update(); }
 
     void start(int duration, const QEasingCurve &curve)
     {
@@ -247,6 +250,12 @@ public:
             effect->setOpacity(0.0);
             m_incoming->setGraphicsEffect(effect);
             m_incoming->installEventFilter(this);
+            updatePanelShadow(m_incoming);
+        }
+        if (m_outgoing.hasShadow || m_incomingShot.hasShadow) {
+            m_shadow = new PanelShadowLayer(container, [this](QPainter &painter) { paintShadows(painter); });
+            m_shadow->cover(bounds);
+            m_shadow->show();
         }
 
         if (m_outgoing.isValid() && m_incomingShot.isValid())
@@ -257,7 +266,11 @@ public:
             start(kSlideOutDuration, easeExit());
     }
 
-    ~SlideOverlay() override { restoreIncoming(); }
+    ~SlideOverlay() override
+    {
+        restoreIncoming();
+        delete m_shadow;
+    }
 
     // 只在退场动画时把旧快照交出去，让紧随其后的入场衔接为交叠切换。
     Snapshot takeOutgoingIfClosing() { return m_incoming ? Snapshot{} : std::exchange(m_outgoing, {}); }
@@ -265,10 +278,18 @@ public:
     void finish() override
     {
         restoreIncoming();
+        delete m_shadow;
         SnapshotOverlay::finish();
     }
 
 protected:
+    void showProgress() override
+    {
+        update();
+        if (m_shadow)
+            m_shadow->refresh();
+    }
+
     bool eventFilter(QObject *watched, QEvent *event) override
     {
         if (event->type() == QEvent::Hide)
@@ -283,17 +304,10 @@ protected:
             paintMorph(painter);
             return;
         }
-        const bool hasOut = m_outgoing.isValid();
-        const bool hasIn = m_incomingShot.isValid();
-        if (hasOut && hasIn) {
-            paintOutgoing(painter, exited(progress(), kOutEnd));
-            paintIncoming(painter, entered(progress()));
-            return;
-        }
-        if (hasOut)
-            paintOutgoing(painter, progress());
-        else
-            paintIncoming(painter, progress());
+        if (m_outgoing.isValid())
+            paintOutgoing(painter, outgoingProgress());
+        if (m_incomingShot.isValid())
+            paintIncoming(painter, incomingProgress());
     }
 
 private:
@@ -313,14 +327,46 @@ private:
         painter.drawPixmap(target, pixmap, source);
     }
 
-    void paintMorph(QPainter &painter) const
+    // 旧面板退出了多少，新面板进入了多少。两块都有时交叠着切换。
+    qreal outgoingProgress() const { return m_incomingShot.isValid() ? exited(progress(), kOutEnd) : progress(); }
+    qreal incomingProgress() const { return m_outgoing.isValid() ? entered(progress()) : progress(); }
+
+    // 交叠切换时底板现在的位置，container 的坐标。
+    QRectF shellRect() const
     {
         const qreal shellE = easeInOut().valueForProgress(progress());
-        const QRectF from(m_outRect.topLeft() - pos(), m_outRect.size());
-        const QRectF to(m_inRect.topLeft() - pos(), m_inRect.size());
-        const QRectF shell(from.x() + (to.x() - from.x()) * shellE, from.y() + (to.y() - from.y()) * shellE,
-                           from.width() + (to.width() - from.width()) * shellE,
-                           from.height() + (to.height() - from.height()) * shellE);
+        const QRectF from(m_outRect);
+        const QRectF to(m_inRect);
+        return {from.x() + (to.x() - from.x()) * shellE, from.y() + (to.y() - from.y()) * shellE,
+                from.width() + (to.width() - from.width()) * shellE,
+                from.height() + (to.height() - from.height()) * shellE};
+    }
+
+    // 阴影和快照一起移动、一起淡入淡出。
+    void paintShadows(QPainter &painter) const
+    {
+        if (m_morph) {
+            paintPanelShadow(painter, parentWidget(), shellRect(), m_inRect.size());
+            return;
+        }
+        if (m_outgoing.isValid()) {
+            painter.setOpacity(1.0 - outgoingProgress());
+            paintPanelShadow(painter, parentWidget(),
+                             QRectF(m_outRect).translated(-kSlideOffset * outgoingProgress(), 0), m_outRect.size());
+        }
+        if (m_incomingShot.isValid()) {
+            painter.setOpacity(incomingProgress());
+            paintPanelShadow(painter, parentWidget(),
+                             QRectF(m_inRect).translated(kSlideOffset * (1.0 - incomingProgress()), 0),
+                             m_inRect.size());
+        }
+    }
+
+    void paintMorph(QPainter &painter) const
+    {
+        const QPointF from = m_outRect.topLeft() - pos();
+        const QPointF to = m_inRect.topLeft() - pos();
+        const QRectF shell = shellRect().translated(-pos());
 
         const PanelColors colors = panelColors();
         const PanelShape shape = panelShape();
@@ -336,12 +382,13 @@ private:
         painter.save();
         painter.setClipPath(clipPath);
         const qreal out = exited(progress(), kOutEnd);
-        drawCropped(painter, m_outgoing.pixmap, from.topLeft() + QPointF(-kSlideOffset * out, 0), 1.0 - out);
+        drawCropped(painter, m_outgoing.pixmap, from + QPointF(-kSlideOffset * out, 0), 1.0 - out);
         const qreal in = entered(progress());
-        drawCropped(painter, m_incomingShot.pixmap, to.topLeft() + QPointF(kSlideOffset * (1.0 - in), 0), in);
+        drawCropped(painter, m_incomingShot.pixmap, to + QPointF(kSlideOffset * (1.0 - in), 0), in);
         painter.restore();
 
-        painter.setPen(QPen(withOpacity(colors.text, shape.borderOpacity), 1.0));
+        const qreal border = m_shadow ? shape.shadowedBorderOpacity : shape.borderOpacity;
+        painter.setPen(QPen(withOpacity(colors.text, border), 1.0));
         painter.setBrush(Qt::NoBrush);
         painter.drawPath(borderPath);
     }
@@ -366,6 +413,7 @@ private:
             return;
         m_incoming->removeEventFilter(this);
         m_incoming->setGraphicsEffect(nullptr);
+        updatePanelShadow(m_incoming);
         m_incoming = nullptr;
     }
 
@@ -375,6 +423,8 @@ private:
     QRect m_outRect;
     QRect m_inRect;
     bool m_morph = false;
+    // 窗口销毁时可能先于这一层销毁。
+    QPointer<PanelShadowLayer> m_shadow;
 };
 
 SlideOverlay *findSlideOverlay(const QWidget *container, PanelLayer layer)
@@ -475,7 +525,7 @@ Snapshot captureSnapshot(QWidget *widget)
     widget->render(&pixmap, QPoint(), QRegion(), QWidget::DrawChildren);
     if (effect)
         effect->setEnabled(true);
-    return {pixmap, QRect(widget->mapToGlobal(QPoint()), widget->size())};
+    return {pixmap, QRect(widget->mapToGlobal(QPoint()), widget->size()), hasPanelShadow(widget)};
 }
 
 void crossfadeSwitch(QStackedWidget *stack, int index, int duration)
@@ -530,8 +580,10 @@ void fadeIn(QWidget *widget, int duration)
     effect->setOpacity(0.0);
     widget->setGraphicsEffect(effect);
     QVariantAnimation *animation = createAnimation(widget, kFadeName, 0.0, 1.0, duration, easeOut());
-    QObject::connect(animation, &QVariantAnimation::valueChanged, effect,
-                     [effect](const QVariant &value) { effect->setOpacity(value.toReal()); });
+    QObject::connect(animation, &QVariantAnimation::valueChanged, effect, [widget, effect](const QVariant &value) {
+        effect->setOpacity(value.toReal());
+        updatePanelShadow(widget);
+    });
     QObject::connect(animation, &QVariantAnimation::finished, widget, [widget] { widget->setGraphicsEffect(nullptr); });
     widget->show();
     driver->play(animation);

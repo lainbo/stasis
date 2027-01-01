@@ -61,6 +61,8 @@ private:
 struct Snapshot {
     QPixmap pixmap;
     QRect globalRect;
+    // 控件有没有阴影。画面里不包括它。
+    bool hasShadow = false;
 
     bool isValid() const { return !pixmap.isNull(); }
 };

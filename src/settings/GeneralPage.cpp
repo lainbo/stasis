@@ -1,12 +1,12 @@
 #include "settings/GeneralPage.h"
 
 #include "platform/LoginItem.h"
+#include "settings/ComboBox.h"
 #include "settings/PageLayout.h"
 #include "ui/Alerts.h"
 #include "ui/Language.h"
 
 #include <QCheckBox>
-#include <QComboBox>
 #include <QGuiApplication>
 #include <QSignalBlocker>
 #include <QVBoxLayout>
@@ -46,7 +46,8 @@ GeneralPage::GeneralPage()
     Card *card = addCard(content->contentLayout());
     content->contentLayout()->addStretch();
 
-    auto *language = new QComboBox(card);
+    auto *language = new ComboBox(card);
+    language->setObjectName(QStringLiteral("language"));
     language->addItem(tr("settings.general.language.system"));
     for (const ui::Language &each : ui::languages())
         language->addItem(each.name, each.tag);

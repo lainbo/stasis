@@ -61,8 +61,9 @@ void ClosingTest::checkFade(const std::function<void()> &finish)
     // 前台马上交还，鼠标也马上能操作下面的程序。
     QVERIFY(previousAppRestored);
     QCOMPARE(shownWindows(), windows);
+    // 阴影的窗口本来就不接收鼠标。
     for (const QWidget *window : windows)
-        QVERIFY(releasedWindows.contains(window));
+        QVERIFY(releasedWindows.contains(window) || window->objectName() == "panelShadow");
 
     QList<qreal> opacities;
     while (windows.first()->isVisible()) {
@@ -115,12 +116,12 @@ void ClosingTest::captureFadesAway()
     checkFade([&] { QTest::keySequence(m_overlay, keys); });
 }
 
-// 滚动时截图窗口已经收起，淡出的是选区外的遮罩、把手、工具栏和缩略图。
+// 滚动时截图窗口已经收起，淡出的是选区外的遮罩、把手、工具栏和缩略图，还有后两个的阴影。
 void ClosingTest::longCaptureFadesAway()
 {
     ScrollingPage page;
     startLongCapture(page);
-    QCOMPARE(shownWindows().size(), 5);
+    QCOMPARE(shownWindows().size(), 7);
     // 离屏模式会激活后来显示的缩略图，真实系统不会。
     QCoreApplication::processEvents();
     scrollToolbar()->activateWindow();

@@ -49,6 +49,7 @@ private slots:
     void previewStartIsNotSkipped_data() { slowFirstFrameIsNotSkipped_data(); }
     void previewStartIsNotSkipped();
     void capturePanelsFadeIn();
+    void shadowsFollowPanels();
     void toolTipFadesInAndOut();
     void settingsSidebarGlidesAndPagesFade();
     void resizingFinishesPageSwitch();
@@ -507,6 +508,88 @@ void AnimationTest::capturePanelsFadeIn()
     QVERIFY(runningAnimation(picker, "stasisWindowFade"));
     QTRY_COMPARE_WITH_TIMEOUT(picker->windowOpacity(), 1.0, 400);
     picker->close();
+}
+
+// 面板淡入、滑动和切换时，阴影和面板一起出现、一起消失，动画结束的那一下浓淡不变。
+void AnimationTest::shadowsFollowPanels()
+{
+    open({plainFrame()});
+    // 选区在上面，字体列表在下面放得下。
+    drag(m_overlay, {100, 80}, {600, 200});
+    // animation 依次走到开头、中间和快要结束时，以及结束以后，pos 处的阴影有多浓。
+    const auto follow = [this](QVariantAnimation *animation, const QPoint &pos) {
+        QList<int> shadows;
+        const int duration = animation->duration();
+        for (const int time : {0, duration / 4, duration - 1, duration}) {
+            animation->setCurrentTime(time);
+            shadows.append(shadowAt(m_overlay, pos));
+        }
+        return shadows;
+    };
+    const auto text = [](const QList<int> &shadows) {
+        QStringList numbers;
+        for (const int shadow : shadows)
+            numbers.append(QString::number(shadow));
+        return numbers.join(u'，');
+    };
+    const auto appears = [](const QList<int> &shadows, int before) {
+        return std::abs(shadows[0] - before) <= 1 && shadows[1] > before + 2 && shadows[3] >= before + 10
+            && std::abs(shadows[3] - shadows[2]) <= 1;
+    };
+    const auto slide = [this](ui::PanelLayer layer) {
+        return runningAnimation(
+            m_overlay->findChild<QWidget *>(QString("stasisSlide%1").arg(int(layer)), Qt::FindDirectChildrenOnly),
+            "stasisMotion");
+    };
+
+    auto *fade = runningAnimation(toolbar(), "stasisFade");
+    QVERIFY(fade);
+    QList<int> shadows = follow(fade, belowPanel(toolbar()));
+    QVERIFY2(appears(shadows, 0), qPrintable(text(shadows)));
+
+    // 二级菜单滑入。它的下面原来有一点工具栏的阴影。
+    const QPoint below(toolbar()->geometry().right() - 60, toolbar()->geometry().bottom() + 4 + 40 + 6);
+    const int before = shadowAt(m_overlay, below);
+    QVERIFY(openTool(toolSpec(Tool::Rectangle)));
+    QCOMPARE(belowPanel(propertyBar()).y(), below.y());
+    shadows = follow(slide(ui::PanelLayer::Secondary), below);
+    QVERIFY2(appears(shadows, before), qPrintable(text(shadows)));
+    const int opened = shadows.last();
+
+    // 换工具时，两块菜单都盖住的地方一直有阴影。
+    QVERIFY(openTool(toolSpec(Tool::Text)));
+    shadows = follow(slide(ui::PanelLayer::Secondary), below);
+    for (const int shadow : shadows)
+        QVERIFY2(std::abs(shadow - opened) <= 1, qPrintable(text(shadows)));
+
+    // 三级菜单从描边换成更高的字体列表，阴影跟着列表的下边往下移。
+    pointAt(variantButtons()[0]);
+    QVERIFY(outlineMenu());
+    finishFades(m_overlay);
+    QTest::mouseClick(fontBox(), Qt::LeftButton);
+    QVERIFY(fontList());
+    shadows = follow(slide(ui::PanelLayer::Tertiary), belowPanel(fontList()));
+    QVERIFY2(shadows[0] <= 1 && std::ranges::is_sorted(shadows) && shadows[3] >= 10 && shadows[3] - shadows[2] <= 1,
+             qPrintable(text(shadows)));
+
+    // 收起时和菜单一起淡出。
+    closeTool();
+    finishFades(m_overlay);
+    QVERIFY(openTool(toolSpec(Tool::Rectangle)));
+    finishFades(m_overlay);
+    QCOMPARE(shadowAt(m_overlay, below), opened);
+    closeTool();
+    shadows = follow(slide(ui::PanelLayer::Secondary), below);
+    QVERIFY2(std::abs(shadows[0] - opened) <= 1 && shadows[1] < opened && std::abs(shadows[2] - before) <= 1
+                 && shadows[3] == before,
+             qPrintable(text(shadows)));
+
+    // 重新框选时面板马上收起，阴影也是。
+    const QPoint belowToolbar = belowPanel(toolbar());
+    QTest::mousePress(m_overlay, Qt::LeftButton, {}, {300, 140});
+    QVERIFY(!toolbar()->isVisible());
+    QCOMPARE(shadowAt(m_overlay, belowToolbar), 0);
+    QTest::mouseRelease(m_overlay, Qt::LeftButton, {}, {300, 140});
 }
 
 // ToolTip 出现时淡入，离开时淡出，中途移到相邻按钮时取消淡出不闪烁，点击时立刻收起。

@@ -20,6 +20,8 @@ struct ToolbarButton {
     QString icon;
     // 只能换位置，不能移除。
     bool isRequired = false;
+    // 是一组工具，右边有下拉菜单。
+    bool hasMenu = false;
 };
 
 ToolbarButton undoButton();

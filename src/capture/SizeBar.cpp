@@ -4,6 +4,7 @@
 #include "platform/Windowing.h"
 #include "ui/Colors.h"
 #include "ui/NumberField.h"
+#include "ui/Panel.h"
 
 #include <QActionGroup>
 #include <QApplication>
@@ -235,6 +236,8 @@ SizeBar::SizeBar(const QActionGroup *ratios, QWidget *parent)
     ratio->setFocusPolicy(Qt::NoFocus);
     ratio->setPopupMode(QToolButton::InstantPopup);
     auto *menu = new QMenu(ratio);
+    ui::applyPanelMenuStyle(menu);
+    ui::placeMenuBelowPanel(menu);
     connect(menu, &QMenu::aboutToShow, menu, [menu] { platform::preparePopupWindow(menu); });
     menu->addActions(ratios->actions());
     ratio->setMenu(menu);

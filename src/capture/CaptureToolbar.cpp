@@ -44,6 +44,8 @@ protected:
 void addToolMenu(QToolButton *button, const QList<QAction *> &tools)
 {
     auto *menu = new QMenu(button);
+    ui::applyPanelMenuStyle(menu);
+    ui::placeMenuBelowPanel(menu);
     QObject::connect(menu, &QMenu::aboutToShow, menu, [menu] { platform::preparePopupWindow(menu); });
     for (QAction *tool : tools) {
         // 从菜单里选的工具总是打开，不像点按钮那样切换开关。

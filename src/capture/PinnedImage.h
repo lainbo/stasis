@@ -106,6 +106,8 @@ private:
     void showOpacity();
     // 平时点贴图不影响正在使用的程序，标注和拖动贴图时才接收键盘输入。
     void setTakesKeyboard(bool takes);
+    // 标注时工具栏和图片在同一个窗口里。面板有自己的阴影时，不要系统沿着窗口的形状再围一圈。
+    void updateSystemShadow();
     // 拖动贴图时它也接收键盘输入，不在标注时要停用标注的快捷键。
     void setAnnotating(bool annotating);
     void annotate();

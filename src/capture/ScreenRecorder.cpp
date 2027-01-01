@@ -12,6 +12,7 @@
 #include "ui/Alerts.h"
 #include "ui/Colors.h"
 #include "ui/Icon.h"
+#include "ui/PanelShadow.h"
 #include "ui/ShortcutField.h"
 #include "ui/TimeText.h"
 
@@ -489,6 +490,7 @@ void ScreenRecorder::setToolbar(const QList<QList<QAction *>> &items, const QStr
         m_toolbar->deleteLater();
     }
     m_toolbar = new CaptureToolbar(items, m_barWindow.get());
+    ui::addWindowShadow(m_toolbar);
     m_status = nullptr;
     if (!status.isEmpty()) {
         m_status = new QLabel(m_toolbar);
