@@ -382,6 +382,7 @@
   "pin.flipVertically": "Flip vertically",
   "pin.rotateLeft": "Rotate left 90°",
   "pin.rotateRight": "Rotate right 90°",
+  "pin.close": "Close",
   "pin.opacity": "Opacity: %1%",
 
   "collage.title": "Image collage",

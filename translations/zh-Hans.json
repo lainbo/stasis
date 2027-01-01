@@ -382,6 +382,7 @@
   "pin.flipVertically": "垂直翻转",
   "pin.rotateLeft": "向左旋转 90°",
   "pin.rotateRight": "向右旋转 90°",
+  "pin.close": "关闭",
   "pin.opacity": "不透明度：%1%",
 
   "collage.title": "图片拼接",

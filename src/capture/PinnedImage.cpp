@@ -165,6 +165,13 @@ void PinnedImage::fillMenu()
     m_menu.addAction(tr("pin.flipVertically"), this, [this] { transform(QTransform::fromScale(1, -1)); });
     m_menu.addAction(tr("pin.rotateLeft"), this, [this] { transform(QTransform().rotate(-90)); });
     m_menu.addAction(tr("pin.rotateRight"), this, [this] { transform(QTransform().rotate(90)); });
+    m_menu.addSeparator();
+    m_menu.addAction(tr("pin.close"), this, [this] {
+        // 标注时贴图接收键盘输入，先交还给原来的程序。
+        if (m_opacity)
+            setTakesKeyboard(false);
+        close();
+    });
 }
 
 void PinnedImage::showPinned()

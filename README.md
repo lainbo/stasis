@@ -231,7 +231,7 @@ Click the pushpin button, press `F`, or middle-click during capture to pin the s
 | Add to collage | Right-click → “Add to collage” (includes annotations; see [Image Collage](#image-collage)). |
 | Flip / Rotate | Right-click → “Flip horizontally”, “Flip vertically”, “Rotate left 90°”, or “Rotate right 90°” (repeatable). |
 | Annotate | Right-click → “Annotate” for the full annotation toolbar (ignores [Toolbar](#toolbar) customization) while other windows remain interactive. Finish via “Done annotating”, Return, or `Esc`. Re-editable anytime even after flipping, rotating, or resizing. |
-| Close | Double-click the image. |
+| Close | Double-click the image, or right-click → “Close”. |
 
 ## Image Collage
 

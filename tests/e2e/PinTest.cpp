@@ -5,6 +5,7 @@
 #include <QApplication>
 #include <QClipboard>
 #include <QLabel>
+#include <QMenu>
 #include <QSignalSpy>
 
 // 固定在屏幕上的贴图。
@@ -36,6 +37,8 @@ private slots:
     void pinMenuCopiesAndSaves();
     void pinCanBeFlippedAndRotated();
     void doubleClickClosesPin();
+    void pinCanBeClosedFromMenu_data();
+    void pinCanBeClosedFromMenu();
     void copiedScreenshotCanBePinnedLater();
     void copiedPinCanBePinnedAgain();
     void copiedScreenshotOutlivesItsScreen();
@@ -582,6 +585,38 @@ void PinTest::doubleClickClosesPin()
     doubleClick(first, {200, 100});
     QVERIFY(QTest::qWaitFor([&] { return pins().size() == 1; }));
     QCOMPARE(pins().first(), second);
+}
+
+void PinTest::pinCanBeClosedFromMenu_data()
+{
+    QTest::addColumn<bool>("annotating");
+    QTest::newRow("平时") << false;
+    QTest::newRow("正在标注") << true;
+}
+
+// 右键菜单的最后一项关闭这张贴图，别的贴图还在。
+void PinTest::pinCanBeClosedFromMenu()
+{
+    QFETCH(bool, annotating);
+    PinnedImage *pin = pinSelection(plainFrame());
+    PinnedImage *other = pinSelection(plainFrame(), QRect(10, 10, 80, 60));
+    if (annotating) {
+        annotatePin(pin);
+        // 文字还没写完也能关闭。
+        clickAndType({250, 200}, "文字");
+    }
+    keyboardReleased = false;
+    const QPoint center = pin->rect().center();
+    QContextMenuEvent event(QContextMenuEvent::Mouse, center, pin->mapToGlobal(center));
+    QApplication::sendEvent(pin, &event);
+    auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+    QVERIFY(menu);
+    QAction *last = menu->actions().last();
+    QCOMPARE(last->text(), "关闭");
+    QTest::mouseClick(menu, Qt::LeftButton, {}, menu->actionGeometry(last).center());
+    QTRY_COMPARE(pins(), QList{other});
+    // 标注时贴图接收键盘输入，关闭后交还给原来的程序。
+    QCOMPARE(keyboardReleased, annotating);
 }
 
 // 先复制，去做别的事，之后再固定在屏幕上。
