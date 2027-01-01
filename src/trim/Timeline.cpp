@@ -323,7 +323,7 @@ void Timeline::paintTip(QPainter &painter) const
     box.moveCenter({std::clamp(x, box.width() / 2 + 1, width() - box.width() / 2 - 1), box.center().y()});
     painter.save();
     painter.setOpacity(m_tipOpacity.value());
-    painter.setPen(ui::withOpacity(text, ui::kPanelBorderOpacity));
+    painter.setPen(ui::withOpacity(text, ui::panelShape().borderOpacity));
     painter.setBrush(ui::panelColors().background);
     painter.drawRoundedRect(box, 6, 6);
     painter.setPen(text);

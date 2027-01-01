@@ -125,6 +125,10 @@
   "settings.appearance.system": "Match system",
   "settings.appearance.light": "Light",
   "settings.appearance.dark": "Dark",
+  "settings.appearance.panelTheme": "Screenshot toolbar",
+  "settings.appearance.panelTheme.hint": "How the toolbar, its submenus and tooltips look while you take a screenshot. Classic is the earlier look.",
+  "settings.appearance.island": "Island",
+  "settings.appearance.classic": "Classic",
 
   "settings.general.title": "General",
   "settings.general.language": "Language",

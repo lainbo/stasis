@@ -15,4 +15,7 @@ namespace stasis::ui {
 // - 每种语言的 README 里都写了一些图标的样子，改了图标要一起改。
 QIcon createIcon(const QString &path);
 
+// icon 换一种颜色：线条和实心的部分是 line，实心里面的细节是 inside。icon 是 createIcon() 创建的。
+QIcon recolored(const QIcon &icon, const QColor &line, const QColor &inside);
+
 } // namespace stasis::ui

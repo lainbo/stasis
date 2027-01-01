@@ -302,8 +302,10 @@ protected:
     // 打开设置窗口里的 page，选 name。
     void chooseOption(const QString &page, const QString &name);
     void chooseAppearance(const QString &name) { chooseOption("外观", name); }
-    // 打开着的页面里现在选中的一项。
-    QString chosenOption() const;
+    // 打开着的页面里选中的选项，每组一个，从上到下。
+    QStringList chosenOptions() const;
+    // 第一组选中的那个。
+    QString chosenOption() const { return chosenOptions().value(0); }
     // 设置窗口里显示着的一个勾选框，没有时为空。
     QCheckBox *settingsOption(const QString &name) const;
     // 打开拼图窗口，加入 images。已经开着时加在后面。

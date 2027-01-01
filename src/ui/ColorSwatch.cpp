@@ -49,8 +49,9 @@ void ColorSwatch::paintEvent(QPaintEvent *)
 
     if (underMouse()) {
         painter.setPen(Qt::NoPen);
-        painter.setBrush(withOpacity(colors.text, kPanelHoverOpacity));
-        painter.drawRoundedRect(rect(), kPanelButtonRadius, kPanelButtonRadius);
+        const qreal radius = panelInnerRadius(this);
+        painter.setBrush(withOpacity(colors.text, panelShape().hoverOpacity));
+        painter.drawRoundedRect(rect(), radius, radius);
     }
     if (m_selected) {
         painter.setPen(QPen(withOpacity(colors.text, 0.588), 1.5));

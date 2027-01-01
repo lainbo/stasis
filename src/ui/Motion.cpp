@@ -323,10 +323,11 @@ private:
                            from.height() + (to.height() - from.height()) * shellE);
 
         const PanelColors colors = panelColors();
+        const PanelShape shape = panelShape();
         QPainterPath borderPath;
-        borderPath.addRoundedRect(shell.adjusted(0.5, 0.5, -0.5, -0.5), kPanelRadius - 0.5, kPanelRadius - 0.5);
+        borderPath.addRoundedRect(shell.adjusted(0.5, 0.5, -0.5, -0.5), shape.radius - 0.5, shape.radius - 0.5);
         QPainterPath clipPath;
-        clipPath.addRoundedRect(shell.adjusted(1.0, 1.0, -1.0, -1.0), kPanelRadius - 1.0, kPanelRadius - 1.0);
+        clipPath.addRoundedRect(shell.adjusted(1.0, 1.0, -1.0, -1.0), shape.radius - 1.0, shape.radius - 1.0);
 
         painter.setRenderHint(QPainter::Antialiasing);
         // 切换期间面板底板全程保持 100% 实心，在深色截图遮罩上绝不透底闪动。
@@ -340,7 +341,7 @@ private:
         drawCropped(painter, m_incomingShot.pixmap, to.topLeft() + QPointF(kSlideOffset * (1.0 - in), 0), in);
         painter.restore();
 
-        painter.setPen(QPen(withOpacity(colors.text, kPanelBorderOpacity), 1.0));
+        painter.setPen(QPen(withOpacity(colors.text, shape.borderOpacity), 1.0));
         painter.setBrush(Qt::NoBrush);
         painter.drawPath(borderPath);
     }

@@ -221,7 +221,8 @@ QLayout *CollageWindow::createMiddle()
     connect(actualSize, &QAction::triggered, m_canvas, [this] { m_canvas->setZoom(1); });
 
     auto *barLayout = new QGridLayout(bar);
-    barLayout->setContentsMargins(6, 4, 6, 4);
+    const int padding = ui::panelShape().padding;
+    barLayout->setContentsMargins(padding + 2, padding, padding + 2, padding);
     // 两边一样宽，尺寸才在正中。
     barLayout->setColumnStretch(0, 1);
     barLayout->setColumnStretch(2, 1);

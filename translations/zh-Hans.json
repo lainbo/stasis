@@ -125,6 +125,10 @@
   "settings.appearance.system": "跟随系统",
   "settings.appearance.light": "浅色",
   "settings.appearance.dark": "深色",
+  "settings.appearance.panelTheme": "截图工具栏",
+  "settings.appearance.panelTheme.hint": "截图时的工具栏、二级菜单和提示的样子。经典是以前的样式。",
+  "settings.appearance.island": "浮岛",
+  "settings.appearance.classic": "经典",
 
   "settings.general.title": "通用",
   "settings.general.language": "语言",

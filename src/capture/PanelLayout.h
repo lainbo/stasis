@@ -19,7 +19,7 @@ using ui::kAccent;
 inline constexpr QColor kDim(0, 0, 0, 110);
 // 面板和选区、屏幕边缘的间距。
 inline constexpr int kPanelGap = 8;
-// 调整选区大小的方块的边长。
+// 调整选区大小的圆点的直径。
 inline constexpr int kResizeHandleSize = 7;
 // 写着尺寸的标签：底色、圆角、文字四周的空白和字号。
 inline constexpr QColor kLabelBackground(0, 0, 0, 180);
@@ -27,7 +27,7 @@ inline constexpr int kLabelRadius = 4;
 inline constexpr QSize kLabelPadding(6, 3);
 inline constexpr int kLabelFontSize = 12;
 
-// 在选区的四个角和四条边中间画上调整大小的方块。
+// 在选区的四个角和四条边中间画上调整大小的圆点。
 void paintResizeHandles(QPainter &painter, const QRect &selection);
 
 // 工具栏（连同二级菜单）优先放在选区下方并与右边对齐；下方放不下就放到上方，上下都放不下就放进选区里。

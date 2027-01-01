@@ -88,6 +88,7 @@ CaptureSession::CaptureSession(const QList<platform::ScreenFrame> &frames, const
     };
     runOnTarget(createAction(saveCommand()), &CaptureSession::saveSelection);
     m_copyAction = createAction(copyCommand(), kConfirmKeys);
+    m_copyAction->setProperty("primary", true);
     runOnTarget(m_copyAction, &CaptureSession::copySelection);
     m_pinAction = createAction(pinCommand());
     runOnTarget(m_pinAction, &CaptureSession::pinSelection);
@@ -271,6 +272,7 @@ QList<QList<QAction *>> CaptureSession::createDelayMenu()
     auto *startAction =
         new QAction(ui::createIcon(QStringLiteral(":/icons/start.svg")), tr("delayedCapture.start"), this);
     startAction->setPriority(QAction::HighPriority);
+    startAction->setProperty("primary", true);
     startAction->setToolTip(tr("delayedCapture.start.hint"));
     connect(startAction, &QAction::triggered, this, &CaptureSession::startCountdown);
     return items << QList<QAction *>{} << QList<QAction *>{startAction};

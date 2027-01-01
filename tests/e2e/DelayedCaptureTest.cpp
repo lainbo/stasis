@@ -225,14 +225,19 @@ void DelayedCaptureTest::earlierSelectionIsCapturedAgain()
 
 void DelayedCaptureTest::countdownStaysOutOfTheWay()
 {
+    // 选区比工具栏宽，“开始”在选区的右下角，倒数的方块也要放在那里。
+    const QRect selection(60, 80, 700, 300);
+    open({plainFrame()});
+    drag(m_overlay, selection.topLeft(), selection.topLeft() + QPoint(selection.width(), selection.height()));
+    finishFades(m_overlay);
     startCountdown();
     // 要截的范围用边框标出来，里面能操作下面的程序。
     QVERIFY(frame()->windowFlags().testFlag(Qt::WindowTransparentForInput));
     const QImage border = frame()->grab().toImage();
     const qreal scale = border.devicePixelRatio();
-    QCOMPARE(border.pixelColor((kSelection.topLeft() + QPoint(-2, 50)) * scale), kAccent);
-    QCOMPARE(border.pixelColor(kSelection.center() * scale).alpha(), 0);
-    QVERIFY(!countdown()->geometry().intersects(kSelection));
+    QCOMPARE(border.pixelColor((selection.topLeft() + QPoint(-2, 50)) * scale), kAccent);
+    QCOMPARE(border.pixelColor(selection.center() * scale).alpha(), 0);
+    QVERIFY(!countdown()->geometry().intersects(selection));
     QVERIFY(QRect({}, kScreenSize).contains(countdown()->geometry()));
     // 刚点过“开始”的鼠标不能压在方块上，否则看不到数字，多点一下就取消了。
     QVERIFY(!countdown()->geometry().contains(QCursor::pos()));

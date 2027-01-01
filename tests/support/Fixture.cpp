@@ -849,17 +849,17 @@ void Fixture::chooseOption(const QString &page, const QString &name)
         if (button->text() == name)
             QTest::mouseClick(button, Qt::LeftButton, {}, QPoint(10, button->height() / 2));
     }
-    QCOMPARE(chosenOption(), name);
+    QVERIFY(chosenOptions().contains(name));
 }
 
-QString Fixture::chosenOption() const
+QStringList Fixture::chosenOptions() const
 {
     QStringList chosen;
     for (const auto *button : m_settings->findChildren<QRadioButton *>()) {
         if (button->isVisible() && button->isChecked())
             chosen.append(button->text());
     }
-    return chosen.join("、");
+    return chosen;
 }
 
 QCheckBox *Fixture::settingsOption(const QString &name) const

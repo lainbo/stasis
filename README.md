@@ -323,6 +323,8 @@ Add custom patterns in “Settings… → Smart redact” (one PCRE regular expr
 
 Set “Match system” (default), “Light”, or “Dark” under “Settings… → Appearance”. Applies immediately to settings, alerts, toolbars, and menus.
 
+“Screenshot toolbar” on the same page switches between “Island” (default) and “Classic” for the toolbar, its submenus, and tooltips shown while capturing. Island uses white or dark-gray rounded panels, a blue button with a white icon for the selected tool, and a labeled “Copy” button; Classic is the earlier look.
+
 Toolbar and tool options (light left, dark right):
 
 ![The toolbar in light and dark, with the options for arrow, rectangle, text, highlighter, redact, and spotlight](resources/screenshots/en/menus.webp)

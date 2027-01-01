@@ -126,7 +126,8 @@ public:
         text->addWidget(m_text);
         text->addStretch();
         auto *layout = new QVBoxLayout(this);
-        layout->setContentsMargins(4, 4, 4, 4);
+        const int padding = ui::panelShape().padding;
+        layout->setContentsMargins(padding, padding, padding, padding);
         layout->setSpacing(4);
         layout->addWidget(content);
         layout->addLayout(buttons);

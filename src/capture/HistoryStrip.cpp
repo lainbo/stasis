@@ -580,7 +580,7 @@ void HistoryStrip::paintEvent(QPaintEvent *)
     const auto [background, field, text] = ui::panelColors();
     QPainter painter(this);
     painter.setRenderHint(QPainter::Antialiasing);
-    painter.setPen(ui::withOpacity(text, ui::kPanelBorderOpacity));
+    painter.setPen(ui::withOpacity(text, ui::panelShape().borderOpacity));
     painter.setBrush(background);
     painter.drawRoundedRect(QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), kCornerRadius, kCornerRadius);
 }

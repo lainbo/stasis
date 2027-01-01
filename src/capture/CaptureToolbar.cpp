@@ -1,6 +1,7 @@
 #include "capture/CaptureToolbar.h"
 
 #include "platform/Windowing.h"
+#include "ui/Appearance.h"
 #include "ui/Icon.h"
 #include "ui/Panel.h"
 #include "ui/ShortcutField.h"
@@ -66,9 +67,10 @@ CaptureToolbar::CaptureToolbar(const QList<QList<QAction *>> &items, QWidget *pa
     ui::applyPanelStyle(this);
     setCursor(Qt::ArrowCursor);
 
+    const ui::PanelShape shape = ui::panelShape();
     auto *layout = new QHBoxLayout(this);
-    layout->setContentsMargins(4, 4, 4, 4);
-    layout->setSpacing(2);
+    layout->setContentsMargins(shape.padding, shape.padding, shape.padding, shape.padding);
+    layout->setSpacing(shape.spacing);
     for (const QList<QAction *> &item : items) {
         if (item.isEmpty()) {
             layout->addWidget(ui::createPanelSeparator(this));
@@ -78,9 +80,11 @@ CaptureToolbar::CaptureToolbar(const QList<QList<QAction *>> &items, QWidget *pa
         // 文字按钮本身比图标按钮矮，撑到一样高，底色才能对齐。
         button->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Preferred);
         button->setDefaultAction(item.first());
+        const bool isPrimary = item.first()->property("primary").toBool() && ui::panelTheme() == ui::PanelTheme::Island;
+        button->setProperty("stasisPrimary", isPrimary);
         if (item.first()->icon().isNull())
             button->setToolButtonStyle(Qt::ToolButtonTextOnly);
-        else if (item.first()->priority() == QAction::HighPriority)
+        else if (isPrimary || item.first()->priority() == QAction::HighPriority)
             button->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
         if (item.size() > 1)
             addToolMenu(button, item);

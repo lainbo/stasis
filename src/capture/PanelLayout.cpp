@@ -15,14 +15,14 @@ void paintResizeHandles(QPainter &painter, const QRect &selection)
     const int bottom = selection.y() + selection.height();
     const int midX = (left + right) / 2;
     const int midY = (top + bottom) / 2;
+    painter.save();
+    painter.setRenderHint(QPainter::Antialiasing);
     painter.setPen(QPen(kAccent, 1));
     painter.setBrush(Qt::white);
-    for (const QPoint &center :
-         {QPoint(left, top), QPoint(midX, top), QPoint(right, top), QPoint(right, midY), QPoint(right, bottom),
-          QPoint(midX, bottom), QPoint(left, bottom), QPoint(left, midY)}) {
-        painter.drawRect(QRectF(center.x() - kResizeHandleSize / 2.0, center.y() - kResizeHandleSize / 2.0,
-                                kResizeHandleSize, kResizeHandleSize));
-    }
+    for (const QPoint &center : {QPoint(left, top), QPoint(midX, top), QPoint(right, top), QPoint(right, midY),
+                                 QPoint(right, bottom), QPoint(midX, bottom), QPoint(left, bottom), QPoint(left, midY)})
+        painter.drawEllipse(QPointF(center), kResizeHandleSize / 2.0, kResizeHandleSize / 2.0);
+    painter.restore();
 }
 
 QPoint panelPosition(const QSize &size, const QRect &selection, const QSize &screen)

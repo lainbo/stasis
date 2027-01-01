@@ -33,8 +33,6 @@ namespace {
 
 constexpr int kSliderLength = 96;
 
-// 菜单的上下内边距，也是样式按钮到左边的距离。
-constexpr int kPadding = 4;
 // 菜单左右两边到滑杆、数值和色块看得见的部分的距离。
 constexpr int kSidePadding = 12;
 // 色块四周自带的空白。
@@ -102,7 +100,8 @@ public:
         m_color->setPresets(QList<QColor>{Qt::white, Qt::black, ui::kPrimaryColor} + ui::kPresetColors);
 
         auto *layout = new QHBoxLayout(this);
-        layout->setContentsMargins(kSidePadding, kPadding, kSidePadding - kSwatchPadding, kPadding);
+        const int padding = ui::panelShape().padding;
+        layout->setContentsMargins(kSidePadding, padding, kSidePadding - kSwatchPadding, padding);
         layout->setSpacing(4);
         layout->addWidget(new QLabel(PropertyBar::tr("options.outline"), this));
         layout->addWidget(m_width);
@@ -213,6 +212,7 @@ PropertyBar::PropertyBar(ToolState *tools, const QColorTransform &toDisplay, QWi
     , m_dimmingLabel(createValueLabel(annotation::kMaxDimming, m_dimmingGroup))
 {
     ui::applyPanelStyle(this);
+    ui::markOptionsPanel(this);
     setCursor(Qt::ArrowCursor);
 
     m_variantLayout->setSpacing(2);
@@ -380,9 +380,9 @@ void PropertyBar::rebuildVariants()
         button->setVisible(hasChoice);
     }
     m_variantSeparator->setVisible(hasChoice);
-    // 没有样式按钮时，最左边是滑杆。
-    layout()->setContentsMargins(hasChoice ? kPadding : kSidePadding, kPadding, kSidePadding - kSwatchPadding,
-                                 kPadding);
+    // 样式按钮到菜单的左边和上下一样远。没有样式按钮时，最左边是滑杆。
+    const int padding = ui::panelShape().padding;
+    layout()->setContentsMargins(hasChoice ? padding : kSidePadding, padding, kSidePadding - kSwatchPadding, padding);
     m_modes->setVisible(tool == Tool::Mosaic);
     m_dimmingGroup->setVisible(tool == Tool::Spotlight);
     m_color->setPresets(QList<QColor>{spec.defaultStyle.color} + spec.presetColors);
