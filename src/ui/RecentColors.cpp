@@ -1,6 +1,6 @@
 #include "ui/RecentColors.h"
 
-#include <QSettings>
+#include "config/Setting.h"
 
 #include <algorithm>
 
@@ -8,7 +8,7 @@ namespace stasis::ui {
 
 namespace {
 
-constexpr auto kRecentColorsKey = "colors/recent";
+const config::Setting<QStringList> kRecentColors("colors/recent");
 // 在选色面板里刚好排成一行。
 constexpr int kMaxRecentColors = 8;
 
@@ -17,18 +17,17 @@ constexpr int kMaxRecentColors = 8;
 QList<QColor> recentColors()
 {
     QList<QColor> colors;
-    for (const QString &name : QSettings().value(kRecentColorsKey).toStringList())
+    for (const QString &name : kRecentColors.saved().value_or(QStringList()))
         colors.append(QColor::fromString(name));
     return colors;
 }
 
 void addRecentColor(const QColor &color)
 {
-    QSettings settings;
-    QStringList names = settings.value(kRecentColorsKey).toStringList();
+    QStringList names = kRecentColors.saved().value_or(QStringList());
     names.removeOne(color.name());
     names.prepend(color.name());
-    settings.setValue(kRecentColorsKey, names.first(std::min<qsizetype>(names.size(), kMaxRecentColors)));
+    kRecentColors.save(names.first(std::min<qsizetype>(names.size(), kMaxRecentColors)));
 }
 
 } // namespace stasis::ui

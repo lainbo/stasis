@@ -35,7 +35,7 @@ public:
     // 用户最多可以设置成记住几次。
     static constexpr int kMaxLimit = 20;
 
-    // 记住最近的几次，保存在 QSettings 里。
+    // 记住最近的几次，会保存下来。
     int limit() const;
     // 改小时马上忘掉多出来的。
     void setLimit(int limit);

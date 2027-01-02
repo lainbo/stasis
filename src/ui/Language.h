@@ -15,7 +15,7 @@ struct Language {
 
 QList<Language> languages();
 
-// 用户选的语言标签，保存在 QSettings 里。为空时跟随系统。
+// 用户选的语言标签，会保存下来。为空时跟随系统。
 QString savedLanguage();
 // 保存用户选的语言，马上生效：之后的 tr() 都是新的语言，每个窗口都会收到 QEvent::LanguageChange。
 void setLanguage(const QString &tag);

@@ -182,7 +182,7 @@ void UpdateTest::latestVersionIsReported()
     QCOMPARE(updateStatus(), "点“检查更新”，看看有没有新版本");
 
     clickPushButton(m_settings.get(), "检查更新");
-    QCOMPARE(FakeHttpRequest::current->url,
+    QCOMPARE(FakeHttpRequest::current->call.url,
              QUrl("https://github.com/lainbo/stasis/releases/latest/download/latest.json"));
     QCOMPARE(updateStatus(), "正在检查…");
     QVERIFY(!updateControl<QPushButton>("check")->isEnabled());
@@ -289,7 +289,7 @@ void UpdateTest::updatesAreInstalledAutomatically()
 {
     QSignalSpy restart(m_updater.get(), &update::Updater::restartRequested);
     FakeHttpRequest::answer(latestRelease("0.2.0"));
-    QCOMPARE(FakeHttpRequest::current->url, packageUrl("0.2.0"));
+    QCOMPARE(FakeHttpRequest::current->call.url, packageUrl("0.2.0"));
     openUpdates();
     QCOMPARE(updateStatus(), "正在下载 0.2.0…");
     QVERIFY(updateControl<QPushButton>("update"));
@@ -487,7 +487,7 @@ void UpdateTest::newerVersionReplacesDownloadedOne()
     // 自动检查时照样可以安装下载好的。
     QCOMPARE(updateStatus(), "0.2.0 已准备好，重启 Stasis 就能用上");
     FakeHttpRequest::answer(latestRelease("0.3.0"));
-    QCOMPARE(FakeHttpRequest::current->url, packageUrl("0.3.0"));
+    QCOMPARE(FakeHttpRequest::current->call.url, packageUrl("0.3.0"));
     finishDownload();
     QCOMPARE(updateStatus(), "0.3.0 已准备好，重启 Stasis 就能用上");
     clickUpdate("重启以更新", "0.3.0");
@@ -546,7 +546,7 @@ void UpdateTest::updateInstallsLatestVersion()
         finishDownload();
     clickUpdate(downloaded ? "重启以更新" : "立即更新", "0.3.0");
     QCOMPARE(updateStatus(), "正在下载 0.3.0…");
-    QCOMPARE(FakeHttpRequest::current->url, packageUrl("0.3.0"));
+    QCOMPARE(FakeHttpRequest::current->call.url, packageUrl("0.3.0"));
     QCOMPARE(restart.count(), 0);
     finishDownload();
     QCOMPARE(FakeInstaller::current->version, "0.3.0");
@@ -581,7 +581,7 @@ void UpdateTest::automaticInstallUsesLatestVersion()
     QCOMPARE(FakeInstaller::current->installs, 0);
     passIdleTime();
     FakeHttpRequest::answer(latestRelease("0.3.0"));
-    QCOMPARE(FakeHttpRequest::current->url, packageUrl("0.3.0"));
+    QCOMPARE(FakeHttpRequest::current->call.url, packageUrl("0.3.0"));
     finishDownload();
     QCOMPARE(restart.count(), 0);
     passIdleTime();
@@ -692,7 +692,7 @@ void UpdateTest::failedAutomaticUpdateIsExplained()
     QVERIFY(!FakeHttpRequest::current);
     passHour();
     FakeHttpRequest::answer(latestRelease("0.2.0"));
-    QCOMPARE(FakeHttpRequest::current->url, packageUrl("0.2.0"));
+    QCOMPARE(FakeHttpRequest::current->call.url, packageUrl("0.2.0"));
     QCOMPARE(updateProblem(), "");
 }
 
@@ -714,12 +714,12 @@ void UpdateTest::updateIsInstalledAutomaticallyOnce()
     QCOMPARE(updateProblem(), "已经安装过 0.2.0，但现在运行的还是旧版本，请再试一次");
     QCOMPARE(clippedUpdateTexts(), QStringList());
     clickUpdate("立即更新");
-    QCOMPARE(FakeHttpRequest::current->url, packageUrl("0.2.0"));
+    QCOMPARE(FakeHttpRequest::current->call.url, packageUrl("0.2.0"));
 
     // 更新的版本照常自动安装。
     m_updater = std::make_unique<update::Updater>();
     FakeHttpRequest::answer(latestRelease("0.3.0"));
-    QCOMPARE(FakeHttpRequest::current->url, packageUrl("0.3.0"));
+    QCOMPARE(FakeHttpRequest::current->call.url, packageUrl("0.3.0"));
 }
 
 void UpdateTest::updateCanBeInstalled()
@@ -727,7 +727,7 @@ void UpdateTest::updateCanBeInstalled()
     offerUpdate();
     QSignalSpy restart(m_updater.get(), &update::Updater::restartRequested);
     clickUpdate("立即更新");
-    QCOMPARE(FakeHttpRequest::current->url, packageUrl("0.2.0"));
+    QCOMPARE(FakeHttpRequest::current->call.url, packageUrl("0.2.0"));
     QCOMPARE(updateStatus(), "正在下载 0.2.0…");
     QVERIFY(!updateControl<QPushButton>("update"));
     QVERIFY(!updateControl<QPushButton>("check")->isEnabled());

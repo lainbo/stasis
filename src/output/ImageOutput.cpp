@@ -1,5 +1,6 @@
 #include "output/ImageOutput.h"
 
+#include "config/Setting.h"
 #include "output/AvifEncoder.h"
 #include "output/SaveDialog.h"
 #include "output/WebpEncoder.h"
@@ -19,7 +20,6 @@
 #include <QImageReader>
 #include <QImageWriter>
 #include <QMimeData>
-#include <QSettings>
 #include <QStandardPaths>
 #include <QUrl>
 #include <QtConcurrentRun>
@@ -31,10 +31,14 @@ namespace stasis::output {
 
 namespace {
 
-constexpr auto kFormatKey = "output/imageFormat";
-constexpr auto kDirectKey = "output/savesDirectly";
-constexpr auto kCopiesKey = "output/savesCopies";
-constexpr auto kDirectoryKey = "output/imageDirectory";
+const config::Setting<QString> kFormat("output/imageFormat", {.isValid = [](const QString &suffix) {
+                                           return std::ranges::find(imageFormats(), suffix, &ImageFormat::suffix)
+                                               != imageFormats().end();
+                                       }});
+const config::Setting<bool> kDirect("output/savesDirectly");
+const config::Setting<bool> kCopies("output/savesCopies");
+const config::Setting<QString> kDirectory("output/imageDirectory",
+                                          {.isUsableHere = config::isFolderHere, .isPerSystem = true});
 constexpr int kUnlimited = std::numeric_limits<int>::max();
 #ifdef Q_OS_WIN
 constexpr int kAvifMaxSide = kAvifMaxCell.height();
@@ -294,44 +298,42 @@ const QList<ImageFormat> &imageFormats()
 
 QString defaultImageFormat()
 {
-    return QSettings().value(kFormatKey, imageFormats().first().suffix).toString();
+    return kFormat.saved().value_or(imageFormats().first().suffix);
 }
 
 void setDefaultImageFormat(const QString &suffix)
 {
-    QSettings().setValue(kFormatKey, suffix);
+    kFormat.save(suffix);
 }
 
 bool savesDirectly()
 {
-    return QSettings().value(kDirectKey).toBool();
+    return kDirect.saved().value_or(false);
 }
 
 void setSavesDirectly(bool direct)
 {
-    QSettings().setValue(kDirectKey, direct);
+    kDirect.save(direct);
 }
 
 bool savesCopies()
 {
-    return QSettings().value(kCopiesKey).toBool();
+    return kCopies.saved().value_or(false);
 }
 
 void setSavesCopies(bool saves)
 {
-    QSettings().setValue(kCopiesKey, saves);
+    kCopies.save(saves);
 }
 
 QString imageDirectory()
 {
-    return QSettings()
-        .value(kDirectoryKey, QStandardPaths::writableLocation(QStandardPaths::PicturesLocation))
-        .toString();
+    return kDirectory.saved().value_or(QStandardPaths::writableLocation(QStandardPaths::PicturesLocation));
 }
 
 void setImageDirectory(const QString &directory)
 {
-    QSettings().setValue(kDirectoryKey, directory);
+    kDirectory.save(directory);
 }
 
 bool saveImage(const QImage &image, ImageKind kind)

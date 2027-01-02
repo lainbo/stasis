@@ -3,3 +3,4 @@
 .DS_Store
 .cache/
 /WINDOWS.local.md
+.env.local

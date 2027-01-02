@@ -357,6 +357,16 @@ Settings window (“Toolbar” in light, “Shortcuts” in dark):
 
 ![The settings window in light and dark](resources/screenshots/en/settings.webp)
 
+### Backup
+
+Back up your settings under “Settings… → Backup” and restore them on a new computer or after reinstalling. A backup contains only settings: the shortcuts, toolbar, appearance, saving options, smart redact rules, and annotation tool styles you’ve changed. It doesn’t include screenshot history, recordings, launch at login, or the server address and password.
+
+- **To a file**: Click “Export…” to save a `.json` file, and “Import…” to restore it.
+- **To WebDAV**: Enter the WebDAV address, username, and password of your cloud storage or NAS, then click “Connect”. Stasis creates a `Stasis` folder at that address with a single `stasis-settings.json` inside. Each click on “Back up now” replaces the previous backup. Click “Restore…” to use the settings on the server.
+- **Password**: Stored in the macOS Keychain (Credential Manager on Windows) and deleted when you click “Disconnect”. On macOS, servers on the internet must use `https://`; servers on your local network can use `http://`.
+- **Restoring**: All current settings are replaced immediately. This can’t be undone. Settings that aren’t in the backup return to their defaults. If the backup comes from another version, only settings that exist in your version are restored; removed settings and options are skipped, as are save folders that don’t exist on this computer.
+- **Mac and Windows**: The same backup works on both. Shortcuts are kept as a separate set for each system, so backing up on a Mac doesn’t change the Windows set, and the other way around. The first time you restore on a system that hasn’t been backed up yet, global shortcuts stay as they are, and shortcuts used while capturing come from the other system. Those that use the Mac Control key or the Windows logo key, or that match a global shortcut already set on this computer, return to their defaults. The folders for saving screenshots and recordings are also kept per system and stay as they are when you restore on a system that hasn’t been backed up yet.
+
 ## Windows Differences
 
 | Area | Windows Behavior |

@@ -13,6 +13,7 @@
 #include "capture/TargetPicker.h"
 #include "capture/ToolState.h"
 #include "capture/ToolbarLayout.h"
+#include "config/Setting.h"
 #include "ocr/TextRecognizer.h"
 #include "output/ImageOutput.h"
 #include "platform/OutsideClicks.h"
@@ -26,11 +27,11 @@
 #include <QCursor>
 #include <QDesktopServices>
 #include <QGuiApplication>
-#include <QSettings>
 #include <QUrl>
 #include <QtConcurrentRun>
 
 #include <algorithm>
+#include <array>
 #include <functional>
 #include <utility>
 
@@ -42,7 +43,12 @@ namespace {
 constexpr int kFadeInterval = 15;
 constexpr int kFadeSteps = 12;
 
-constexpr auto kDelayKey = "delayedCapture/seconds";
+// 可以选的倒数时间，单位是秒。
+constexpr std::array kDelays{3, 5, 10, 30};
+constexpr int kDefaultDelay = 5;
+const config::Setting<int> kDelay("delayedCapture/seconds", {.isValid = [](int seconds) {
+                                      return std::ranges::find(kDelays, seconds) != kDelays.end();
+                                  }});
 
 } // namespace
 
@@ -258,9 +264,9 @@ void CaptureSession::startWith(const QRect &screen, const QRectF &selection)
 QList<QList<QAction *>> CaptureSession::createDelayMenu()
 {
     m_delays = new QActionGroup(this);
-    const int saved = QSettings().value(kDelayKey, 5).toInt();
+    const int saved = kDelay.saved().value_or(kDefaultDelay);
     QList<QList<QAction *>> items;
-    for (const int seconds : {3, 5, 10, 30}) {
+    for (const int seconds : kDelays) {
         QAction *option = m_delays->addAction(tr("delayedCapture.seconds").arg(seconds));
         option->setCheckable(true);
         option->setChecked(seconds == saved);
@@ -268,7 +274,7 @@ QList<QList<QAction *>> CaptureSession::createDelayMenu()
         items.append({option});
     }
     connect(m_delays, &QActionGroup::triggered, this,
-            [](const QAction *option) { QSettings().setValue(kDelayKey, option->data()); });
+            [](const QAction *option) { kDelay.save(option->data().toInt()); });
     auto *startAction =
         new QAction(ui::createIcon(QStringLiteral(":/icons/start.svg")), tr("delayedCapture.start"), this);
     startAction->setPriority(QAction::HighPriority);

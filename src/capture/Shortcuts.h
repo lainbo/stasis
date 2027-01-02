@@ -13,7 +13,7 @@ struct ToolSpec;
 
 // 可以在设置里改快捷键的功能。
 struct Command {
-    // 在 QSettings 里保存快捷键时用的名字，不随界面文字变化。
+    // 保存快捷键时用的名字，不随界面文字变化。
     QString settingsKey;
     QString name;
     QString icon;
@@ -70,7 +70,7 @@ inline const QList<QKeySequence> kConfirmKeys{Qt::Key_Return, Qt::Key_Enter};
 // Mac 键盘上的 delete 键在 Qt 里是 Backspace。
 inline const QList<QKeySequence> kDeleteKeys{Qt::Key_Backspace, Qt::Key_Delete};
 
-// 用户设置的快捷键，保存在 QSettings 里。
+// 用户设置的快捷键，会保存下来。
 class Shortcuts : public QObject {
     Q_OBJECT
 
@@ -82,6 +82,8 @@ public:
     QKeySequence shortcut(const Command &command) const;
     void setShortcut(const Command &command, const QKeySequence &shortcut);
     void restoreDefaults();
+    // 保存的快捷键在别处改过以后，让各处换成新的。
+    void reload();
     // shortcut 已经用在哪里，command 自己不算。没有用到时为空。
     QString useOf(const QKeySequence &shortcut, const Command &command) const;
 

@@ -1,10 +1,10 @@
 #include "capture/ToolbarLayout.h"
 
 #include "capture/Shortcuts.h"
+#include "config/Setting.h"
 #include "platform/Translation.h"
 
 #include <QAction>
-#include <QSettings>
 
 #include <algorithm>
 
@@ -12,7 +12,7 @@ namespace stasis {
 
 namespace {
 
-constexpr auto kButtonsKey = "toolbar/buttons";
+const config::Setting<QStringList> kButtons("toolbar/buttons");
 
 using platform::tr;
 
@@ -103,7 +103,7 @@ QStringList defaultToolbar()
 QStringList savedToolbar()
 {
     const QList<ToolbarButton> buttons = toolbarButtons();
-    QStringList items = QSettings().value(kButtonsKey).toStringList();
+    QStringList items = kButtons.saved().value_or(QStringList());
     // 换回旧版本时，可能有这个版本还没有的按钮。
     items.removeIf([&buttons](const QString &item) {
         return item != kToolbarSeparator && std::ranges::find(buttons, item, &ToolbarButton::id) == buttons.end();
@@ -115,9 +115,9 @@ void saveToolbar(const QStringList &items)
 {
     // 和默认的相同时不保存，以后改了默认值，没有改过的用户跟着变。
     if (items == defaultToolbar())
-        QSettings().remove(kButtonsKey);
+        kButtons.remove();
     else
-        QSettings().setValue(kButtonsKey, items);
+        kButtons.save(items);
 }
 
 QList<QList<QAction *>> arrangeToolbar(const QList<QList<QAction *>> &buttons)

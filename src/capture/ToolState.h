@@ -15,7 +15,7 @@ class QActionGroup;
 namespace stasis {
 
 // 截图界面里选中的标注工具，以及每种工具的样式。所有显示器上的截图窗口共用一份。
-// 样式保存在 QSettings 里，下次截图沿用。
+// 样式会保存下来，下次截图沿用。
 class ToolState : public QObject {
     Q_OBJECT
 

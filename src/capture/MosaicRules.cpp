@@ -1,9 +1,9 @@
 #include "capture/MosaicRules.h"
 
+#include "config/Setting.h"
 #include "platform/Translation.h"
 
 #include <QRegularExpression>
-#include <QSettings>
 
 #include <algorithm>
 
@@ -11,7 +11,7 @@ namespace stasis {
 
 namespace {
 
-constexpr auto kRulesKey = "smartMosaic/rules";
+const config::Setting<QStringList> kRules("smartMosaic/rules");
 
 using platform::tr;
 
@@ -29,12 +29,12 @@ QString exampleMosaicRule()
 
 QStringList mosaicRules()
 {
-    return QSettings().value(kRulesKey, QStringList{exampleMosaicRule()}).toStringList();
+    return kRules.saved().value_or(QStringList{exampleMosaicRule()});
 }
 
 void setMosaicRules(const QStringList &rules)
 {
-    QSettings().setValue(kRulesKey, rules);
+    kRules.save(rules);
 }
 
 QList<QRegularExpression> mosaicPatterns()

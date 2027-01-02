@@ -5,11 +5,11 @@
 #include "annotation/TextAnnotation.h"
 #include "capture/Shortcuts.h"
 #include "capture/ToolbarLayout.h"
+#include "config/Setting.h"
 
 #include <QAction>
 #include <QActionGroup>
 #include <QFontDatabase>
-#include <QSettings>
 
 #include <algorithm>
 #include <utility>
@@ -18,24 +18,27 @@ namespace stasis {
 
 namespace {
 
-constexpr auto kColorKey = "color";
-constexpr auto kWidthKey = "width";
-constexpr auto kVariantKey = "variant";
-constexpr auto kCornerRadiusKey = "cornerRadius";
-constexpr auto kBlockSizeKey = "blockSize";
-constexpr auto kBrushKey = "brush";
-constexpr auto kFontFamilyKey = "fontFamily";
-constexpr auto kOutlineWidthKey = "outlineWidth";
-constexpr auto kOutlineColorKey = "outlineColor";
-constexpr auto kNumberingKey = "numbering";
-constexpr auto kDimmingKey = "dimming";
+QStringList toolNames()
+{
+    QStringList names;
+    for (const ToolSpec &spec : toolSpecs())
+        names.append(spec.settingsKey);
+    return names;
+}
+
+const config::SettingGroup<QString> kColor("annotation/%1/color", toolNames);
+const config::SettingGroup<int> kWidth("annotation/%1/width", toolNames);
+const config::SettingGroup<int> kVariant("annotation/%1/variant", toolNames);
+const config::SettingGroup<int> kCornerRadius("annotation/%1/cornerRadius", toolNames);
+const config::SettingGroup<int> kBlockSize("annotation/%1/blockSize", toolNames);
+const config::SettingGroup<bool> kBrush("annotation/%1/brush", toolNames);
+const config::SettingGroup<QString> kFontFamily("annotation/%1/fontFamily", toolNames);
+const config::SettingGroup<int> kOutlineWidth("annotation/%1/outlineWidth", toolNames);
+const config::SettingGroup<QString> kOutlineColor("annotation/%1/outlineColor", toolNames);
+const config::SettingGroup<int> kNumbering("annotation/%1/numbering", toolNames);
+const config::SettingGroup<int> kDimming("annotation/%1/dimming", toolNames);
 
 constexpr int kDefaultDimming = 35;
-
-QString settingsGroup(const ToolSpec &spec)
-{
-    return QStringLiteral("annotation/") + spec.settingsKey;
-}
 
 // 粗细调的是不是字号。
 bool hasFontSize(Tool tool)
@@ -58,18 +61,17 @@ int maxWidthOf(Tool tool)
 // 设置文件可能被手动改过，或者来自样式更少的旧版本，读出的值不合理时用默认值。
 annotation::Style loadStyle(const ToolSpec &spec)
 {
-    QSettings settings;
-    settings.beginGroup(settingsGroup(spec));
+    const QString &tool = spec.settingsKey;
     const annotation::Style &defaults = spec.defaultStyle;
-    const QColor color = QColor::fromString(settings.value(kColorKey).toString());
-    const int width = settings.value(kWidthKey, defaults.width).toInt();
-    const int blockSize = settings.value(kBlockSizeKey, defaults.blockSize).toInt();
-    const int variant = settings.value(kVariantKey, defaults.variant).toInt();
-    const int cornerRadius = settings.value(kCornerRadiusKey, defaults.cornerRadius).toInt();
-    const QString fontFamily = settings.value(kFontFamilyKey).toString();
-    const int outlineWidth = settings.value(kOutlineWidthKey, defaults.outlineWidth).toInt();
-    const QColor outlineColor = QColor::fromString(settings.value(kOutlineColorKey).toString());
-    const int numbering = settings.value(kNumberingKey, defaults.numbering).toInt();
+    const QColor color = QColor::fromString(kColor.saved(tool).value_or(QString()));
+    const int width = kWidth.saved(tool).value_or(defaults.width);
+    const int blockSize = kBlockSize.saved(tool).value_or(defaults.blockSize);
+    const int variant = kVariant.saved(tool).value_or(defaults.variant);
+    const int cornerRadius = kCornerRadius.saved(tool).value_or(defaults.cornerRadius);
+    const QString fontFamily = kFontFamily.saved(tool).value_or(QString());
+    const int outlineWidth = kOutlineWidth.saved(tool).value_or(defaults.outlineWidth);
+    const QColor outlineColor = QColor::fromString(kOutlineColor.saved(tool).value_or(QString()));
+    const int numbering = kNumbering.saved(tool).value_or(defaults.numbering);
     return {
         .color = color.isValid() ? color : defaults.color,
         .width = std::clamp(width, minWidthOf(spec.tool), maxWidthOf(spec.tool)),
@@ -86,22 +88,21 @@ annotation::Style loadStyle(const ToolSpec &spec)
 
 void saveStyle(const ToolSpec &spec, const annotation::Style &style)
 {
-    QSettings settings;
-    settings.beginGroup(settingsGroup(spec));
-    settings.setValue(kColorKey, style.color.name());
-    settings.setValue(kWidthKey, style.width);
-    settings.setValue(kVariantKey, style.variant);
+    const QString &tool = spec.settingsKey;
+    kColor.save(tool, style.color.name());
+    kWidth.save(tool, style.width);
+    kVariant.save(tool, style.variant);
     if (spec.tool == Tool::Mosaic)
-        settings.setValue(kBlockSizeKey, style.blockSize);
+        kBlockSize.save(tool, style.blockSize);
     if (spec.tool == Tool::Text) {
-        settings.setValue(kFontFamilyKey, style.fontFamily);
-        settings.setValue(kOutlineWidthKey, style.outlineWidth);
-        settings.setValue(kOutlineColorKey, style.outlineColor.name());
+        kFontFamily.save(tool, style.fontFamily);
+        kOutlineWidth.save(tool, style.outlineWidth);
+        kOutlineColor.save(tool, style.outlineColor.name());
     }
     if (spec.tool == Tool::Number)
-        settings.setValue(kNumberingKey, style.numbering);
+        kNumbering.save(tool, style.numbering);
     if (spec.hasCornerRadius)
-        settings.setValue(kCornerRadiusKey, style.cornerRadius);
+        kCornerRadius.save(tool, style.cornerRadius);
 }
 
 int clampDimming(int dimming)
@@ -115,12 +116,8 @@ ToolState::ToolState(QObject *parent)
     : QObject(parent)
     , m_actionGroup(new QActionGroup(this))
 {
-    QSettings settings;
-    settings.beginGroup(settingsGroup(toolSpec(Tool::Mosaic)));
-    m_brush = settings.value(kBrushKey, false).toBool();
-    settings.endGroup();
-    settings.beginGroup(settingsGroup(toolSpec(Tool::Spotlight)));
-    m_dimming = clampDimming(settings.value(kDimmingKey, kDefaultDimming).toInt());
+    m_brush = kBrush.saved(toolSpec(Tool::Mosaic).settingsKey).value_or(false);
+    m_dimming = clampDimming(kDimming.saved(toolSpec(Tool::Spotlight).settingsKey).value_or(kDefaultDimming));
 
     m_actionGroup->setExclusionPolicy(QActionGroup::ExclusionPolicy::ExclusiveOptional);
     for (const ToolSpec &spec : toolSpecs()) {
@@ -281,9 +278,7 @@ void ToolState::setBrush(bool brush)
     if (m_brush == brush)
         return;
     m_brush = brush;
-    QSettings settings;
-    settings.beginGroup(settingsGroup(toolSpec(Tool::Mosaic)));
-    settings.setValue(kBrushKey, brush);
+    kBrush.save(toolSpec(Tool::Mosaic).settingsKey, brush);
     emit brushChanged();
 }
 
@@ -297,9 +292,7 @@ void ToolState::setBlockSize(int size)
 void ToolState::setDimming(int dimming)
 {
     m_dimming = clampDimming(dimming);
-    QSettings settings;
-    settings.beginGroup(settingsGroup(toolSpec(Tool::Spotlight)));
-    settings.setValue(kDimmingKey, m_dimming);
+    kDimming.save(toolSpec(Tool::Spotlight).settingsKey, m_dimming);
     emit dimmingChanged();
 }
 

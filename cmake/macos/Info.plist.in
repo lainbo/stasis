@@ -36,6 +36,8 @@
 	<true/>
 	<key>NSHighResolutionCapable</key>
 	<true/>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>${local_network_purpose}</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>${microphone_purpose}</string>
 	<key>NSPrincipalClass</key>

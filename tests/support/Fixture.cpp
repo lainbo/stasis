@@ -94,6 +94,7 @@ void Fixture::init()
     loginItemDenied = false;
     loginItemError.clear();
     FakeHttpRequest::signature.reset();
+    FakePasswords::reset();
     FakeInstaller::obstacle.clear();
     FakeInstaller::error.clear();
     FakeInstaller::folder = m_dataDir.filePath("更新");

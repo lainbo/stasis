@@ -36,6 +36,8 @@ public:
     void add(const QImage &image);
     void remove(qint64 time);
     void clear();
+    // 删除过期的和超出张数的。
+    void prune();
 
     bool isEnabled() const;
     void setEnabled(bool enabled);
@@ -53,8 +55,6 @@ private:
     QString imagePath(qint64 time) const;
     QString thumbnailPath(qint64 time) const;
     void removeFiles(qint64 time) const;
-    // 删除过期的和超出张数的。
-    void prune();
 
     const QString m_directory;
     const QString m_thumbnails;

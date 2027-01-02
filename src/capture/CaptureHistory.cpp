@@ -1,10 +1,11 @@
 #include "capture/CaptureHistory.h"
 
+#include "config/Setting.h"
+
 #include <QColorSpace>
 #include <QDir>
 #include <QFile>
 #include <QHash>
-#include <QSettings>
 #include <QUuid>
 
 #include <algorithm>
@@ -15,7 +16,8 @@ namespace stasis {
 
 namespace {
 
-constexpr auto kLimitKey = "history/limit";
+const config::Setting<int>
+    kLimit("history/limit", {.isValid = [](int limit) { return limit >= 1 && limit <= CaptureHistory::kMaxLimit; }});
 constexpr int kDefaultLimit = 3;
 // 临时文件夹里的文件名以它开头。
 const QString kFilePrefix = QStringLiteral("Stasis-history-");
@@ -71,12 +73,12 @@ CaptureHistory::CaptureHistory()
 
 int CaptureHistory::limit() const
 {
-    return QSettings().value(kLimitKey, kDefaultLimit).toInt();
+    return kLimit.saved().value_or(kDefaultLimit);
 }
 
 void CaptureHistory::setLimit(int limit)
 {
-    QSettings().setValue(kLimitKey, limit);
+    kLimit.save(limit);
     trim();
 }
 

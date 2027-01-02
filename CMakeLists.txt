@@ -218,6 +218,7 @@ target_link_libraries(StasisAnnotation PUBLIC Qt6::Gui)
 file(GLOB core_sources CONFIGURE_DEPENDS
     src/capture/*.cpp src/capture/*.h
     src/collage/*.cpp src/collage/*.h
+    src/config/*.cpp src/config/*.h
     src/ocr/*.cpp src/ocr/*.h
     src/output/*.cpp src/output/*.h
     src/recording/*.cpp src/recording/*.h
@@ -285,17 +286,28 @@ if(APPLE)
     # 不放 16 和 32 像素的版本，macOS 会给它们套上灰底；没有时系统从大图缩小，显示正常。
     set(app_icon "${CMAKE_SOURCE_DIR}/resources/Stasis.icns")
     set_source_files_properties("${app_icon}" PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
-    # 系统问用户能不能使用麦克风时显示的文字，也写在 translations/ 里。没有翻译的语言用 Info.plist 里的英文。
+    # 系统问用户能不能使用麦克风、能不能连接局域网时显示的文字，也写在 translations/ 里。
+    # 没有翻译的语言用 Info.plist 里的英文。
     foreach(file IN LISTS translations)
         set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${file}")
         cmake_path(GET file STEM language)
         string(APPEND bundle_languages "<string>${language}</string>")
         file(READ "${file}" texts)
-        string(JSON purpose ERROR_VARIABLE untranslated GET "${texts}" recording.microphone.purpose)
-        if(NOT untranslated)
+        set(strings "")
+        foreach(item NSMicrophoneUsageDescription=recording.microphone.purpose
+                     NSLocalNetworkUsageDescription=settings.backup.localNetwork.purpose)
+            string(REPLACE "=" ";" item "${item}")
+            list(GET item 0 info_key)
+            list(GET item 1 text_key)
+            string(JSON purpose ERROR_VARIABLE untranslated GET "${texts}" ${text_key})
+            if(NOT untranslated)
+                string(REPLACE "\"" "\\\"" purpose "${purpose}")
+                string(APPEND strings "${info_key} = \"${purpose}\";\n")
+            endif()
+        endforeach()
+        if(strings)
             set(info_strings "${CMAKE_BINARY_DIR}/translations/${language}.lproj/InfoPlist.strings")
-            string(REPLACE "\"" "\\\"" purpose "${purpose}")
-            file(CONFIGURE OUTPUT "${info_strings}" CONTENT "NSMicrophoneUsageDescription = \"@purpose@\";\n" @ONLY)
+            file(CONFIGURE OUTPUT "${info_strings}" CONTENT "@strings@" @ONLY)
             set_source_files_properties("${info_strings}" PROPERTIES
                 MACOSX_PACKAGE_LOCATION "Resources/${language}.lproj")
             list(APPEND bundle_strings "${info_strings}")
@@ -303,6 +315,7 @@ if(APPLE)
     endforeach()
     file(READ translations/en.json texts)
     string(JSON microphone_purpose GET "${texts}" recording.microphone.purpose)
+    string(JSON local_network_purpose GET "${texts}" settings.backup.localNetwork.purpose)
     qt_add_executable(Stasis MACOSX_BUNDLE ${app_sources} "${app_icon}" ${bundle_strings})
     target_compile_options(Stasis PRIVATE $<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>)
     target_link_libraries(Stasis PRIVATE

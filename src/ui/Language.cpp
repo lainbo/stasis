@@ -1,5 +1,7 @@
 #include "ui/Language.h"
 
+#include "config/Setting.h"
+
 #include <QCoreApplication>
 #include <QDir>
 #include <QEvent>
@@ -8,7 +10,6 @@
 #include <QJsonObject>
 #include <QLocale>
 #include <QResource>
-#include <QSettings>
 #include <QTranslator>
 #include <QVariantHash>
 
@@ -21,7 +22,7 @@ namespace stasis::ui {
 
 namespace {
 
-constexpr auto kLanguageKey = "language";
+const config::Setting<QString> kLanguage("language");
 // 系统的语言没有翻译时，和某种语言缺了几条文字时，都用英文。
 const QString kFallback = QStringLiteral("en");
 
@@ -97,12 +98,12 @@ QList<Language> languages()
 
 QString savedLanguage()
 {
-    return QSettings().value(kLanguageKey).toString();
+    return kLanguage.saved().value_or(QString());
 }
 
 void setLanguage(const QString &tag)
 {
-    QSettings().setValue(kLanguageKey, tag);
+    kLanguage.save(tag);
     applySavedLanguage();
 }
 

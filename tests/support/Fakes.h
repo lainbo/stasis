@@ -347,6 +347,19 @@ int usedMemory();
 // 到现在为止，识别文字的进程最多占用过多少内存，单位是 MB。Windows 上就在测试程序里识别，还包括测试程序自己用的。
 int peakRecognitionMemory();
 
+struct FakePasswords {
+    // 系统保管的密码。
+    static inline QHash<QString, QString> kept;
+    // 保存密码时为什么失败。
+    static inline QString error;
+
+    static void reset()
+    {
+        kept.clear();
+        error.clear();
+    }
+};
+
 // 开机时会不会自动启动。
 inline platform::LoginItem loginItemState = platform::LoginItem::Off;
 // 用户在系统设置里关掉了，程序自己打不开。
@@ -398,9 +411,9 @@ struct FakeHttpRequest : platform::HttpRequest {
     // 和更新清单一起发布的签名，为空时是正确的签名。
     static inline std::optional<platform::HttpResponse> signature;
 
-    FakeHttpRequest(const QUrl &url, std::function<void(const platform::HttpResponse &)> done,
+    FakeHttpRequest(const platform::HttpCall &call, std::function<void(const platform::HttpResponse &)> done,
                     std::function<void(QByteArrayView)> onData)
-        : url(url)
+        : call(call)
         , done(std::move(done))
         , onData(std::move(onData))
     {
@@ -416,9 +429,9 @@ struct FakeHttpRequest : platform::HttpRequest {
     static void receive(const QByteArray &content)
     {
         QVERIFY(current);
-        const auto call = current->onData;
+        const auto onPart = current->onData;
         const QByteArray part = content.sliced(std::exchange(current->received, content.size()));
-        call(part);
+        onPart(part);
     }
 
     // 结束这个请求。之后可能又开始了新的，current 是新的那个。收到更新清单以后接着要它的签名，一起回答。
@@ -432,14 +445,14 @@ struct FakeHttpRequest : platform::HttpRequest {
                 answer({.status = response.status});
             return;
         }
-        const auto call = std::exchange(current, nullptr)->done;
-        call(response);
+        const auto finish = std::exchange(current, nullptr)->done;
+        finish(response);
         if (current
-            && current->url == QUrl("https://github.com/lainbo/stasis/releases/latest/download/latest.json.sig"))
+            && current->call.url == QUrl("https://github.com/lainbo/stasis/releases/latest/download/latest.json.sig"))
             answer(signature.value_or(platform::HttpResponse{.status = 200, .body = signedByAuthor(response.body)}));
     }
 
-    QUrl url;
+    platform::HttpCall call;
     std::function<void(const platform::HttpResponse &)> done;
     std::function<void(QByteArrayView)> onData;
     qsizetype received = 0;

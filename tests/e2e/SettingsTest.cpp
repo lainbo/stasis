@@ -409,7 +409,7 @@ void SettingsTest::settingsAreGrouped()
     QStringList names;
     for (int row = 0; row < menu->count(); ++row)
         names.append(menu->item(row)->text());
-    QCOMPARE(names, (QStringList{"通用", "快捷键", "截图", "录屏", "工具栏", "智能打码", "更新", "关于"}));
+    QCOMPARE(names, (QStringList{"通用", "快捷键", "截图", "录屏", "工具栏", "智能打码", "备份", "更新", "关于"}));
     QCOMPARE(menu->currentItem()->text(), "通用");
     // 打开就能看到语言、自动启动和外观，不用再找别的页。
     QVERIFY(settingsOption("开机时自动启动"));
@@ -833,7 +833,8 @@ void SettingsTest::wordingSuitsTheSystem()
 #ifdef Q_OS_WIN
     const QRegularExpression foreign("[⌘⌃⌥⇧⇥⌫⎋]|Cmd|Opt|菜单栏|程序坞|访达|登录项");
 #else
-    const QRegularExpression foreign("[⌘⌃⌥⇧⇥⌫⎋]|Alt|Win|任务栏");
+    // 备份的说明里有 Windows 这个名字。
+    const QRegularExpression foreign("[⌘⌃⌥⇧⇥⌫⎋]|Alt|Win(?!dows)|任务栏");
 #endif
     const auto check = [&] {
         for (const QWidget *widget : QApplication::allWidgets()) {

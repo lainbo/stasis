@@ -22,7 +22,7 @@ class UpdateInstaller;
 namespace stasis::update {
 
 // 从 GitHub Release 里的更新清单检查新版本，下载并替换现在的程序。创建后马上检查一次，之后每天一次。
-// 找到以后要不要自动下载和安装由用户选择，保存在 QSettings 里。
+// 找到以后要不要自动下载和安装由用户选择，会保存下来。
 class Updater : public QObject {
     Q_OBJECT
 

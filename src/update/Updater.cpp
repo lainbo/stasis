@@ -1,5 +1,6 @@
 #include "update/Updater.h"
 
+#include "config/Setting.h"
 #include "platform/HttpRequest.h"
 #include "platform/UpdateInstaller.h"
 #include "update/Signature.h"
@@ -7,7 +8,6 @@
 #include <QApplication>
 #include <QJsonDocument>
 #include <QJsonObject>
-#include <QSettings>
 #include <QTimer>
 #include <QVersionNumber>
 #include <QWidget>
@@ -37,10 +37,10 @@ constexpr auto kTimerInterval = 1h;
 // 这么久没有截图，才算没有在用 Stasis。
 constexpr auto kIdleTime = 5min;
 
-constexpr auto kDownloadsKey = "update/downloadsAutomatically";
-constexpr auto kInstallsKey = "update/installsAutomatically";
+const config::Setting<bool> kDownloads("update/downloadsAutomatically");
+const config::Setting<bool> kInstalls("update/installsAutomatically");
 // 最近一次安装的版本。
-constexpr auto kInstalledKey = "update/installedVersion";
+const config::Setting<QString> kInstalled("update/installedVersion", {.staysHere = true});
 
 // 没有得到内容的原因，得到时为空。
 QString problemWith(const platform::HttpResponse &response)
@@ -106,12 +106,12 @@ void Updater::fail(const QString &problem)
 
 bool Updater::downloadsAutomatically() const
 {
-    return QSettings().value(kDownloadsKey, true).toBool();
+    return kDownloads.saved().value_or(true);
 }
 
 void Updater::setDownloadsAutomatically(bool automatic)
 {
-    QSettings().setValue(kDownloadsKey, automatic);
+    kDownloads.save(automatic);
     if (automatic && m_stage == Stage::Available) {
         offer();
     } else if (!automatic && m_stage == Stage::Downloading && !m_isRequested) {
@@ -124,12 +124,12 @@ void Updater::setDownloadsAutomatically(bool automatic)
 
 bool Updater::installsAutomatically() const
 {
-    return downloadsAutomatically() && QSettings().value(kInstallsKey, true).toBool();
+    return downloadsAutomatically() && kInstalls.saved().value_or(true);
 }
 
 void Updater::setInstallsAutomatically(bool automatic)
 {
-    QSettings().setValue(kInstallsKey, automatic);
+    kInstalls.save(automatic);
     emit changed();
 }
 
@@ -157,7 +157,7 @@ void Updater::requestManifest(std::function<void(const QByteArray &)> onManifest
                               std::function<void(const QString &)> onProblem)
 {
     m_request = platform::startHttpRequest(
-        QUrl(kLatestRelease),
+        {.url = QUrl(kLatestRelease)},
         [this, onManifest = std::move(onManifest),
          onProblem = std::move(onProblem)](const platform::HttpResponse &response) {
             if (const QString problem = problemWith(response); !problem.isEmpty()) {
@@ -166,7 +166,7 @@ void Updater::requestManifest(std::function<void(const QByteArray &)> onManifest
             }
             // 清单和安装包放在一起，能换掉安装包的人也能换掉清单里的校验值，所以先确认清单是作者发布的。
             m_request = platform::startHttpRequest(
-                QUrl(kLatestRelease + QStringLiteral(".sig")),
+                {.url = QUrl(kLatestRelease + QStringLiteral(".sig"))},
                 [onManifest, onProblem, manifest = response.body](const platform::HttpResponse &signature) {
                     QString problem = problemWith(signature);
                     if (problem.isEmpty() && !isSignedByAuthor(manifest, signature.body))
@@ -230,7 +230,7 @@ void Updater::offer()
         return;
     }
     // Windows 的安装包没有装好时会重新打开旧版本，再自动安装会一次又一次地重新启动。
-    if (QSettings().value(kInstalledKey).toString() == m_release.version) {
+    if (kInstalled.saved() == m_release.version) {
         fail(tr("update.stillOld").arg(m_release.version));
         return;
     }
@@ -272,7 +272,7 @@ void Updater::download()
     // 不经过 QFile 的缓存，磁盘满了马上就知道。
     const bool isOpen = m_package.open(QIODevice::WriteOnly | QIODevice::Unbuffered);
     m_request = platform::startHttpRequest(
-        m_release.package, [this](const platform::HttpResponse &response) { prepare(response); },
+        {.url = m_release.package}, [this](const platform::HttpResponse &response) { prepare(response); },
         [this, isOpen](QByteArrayView data) {
             if (!isOpen || m_package.write(data.data(), data.size()) != data.size()) {
                 failDownload(m_package.errorString());
@@ -359,7 +359,7 @@ void Updater::install()
         fail(tr("update.installFailed").arg(reason));
         return;
     }
-    QSettings().setValue(kInstalledKey, m_release.version);
+    kInstalled.save(m_release.version);
     emit restartRequested();
 }
 

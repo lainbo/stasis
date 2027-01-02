@@ -1,7 +1,10 @@
 #include "settings/SettingsWindow.h"
 
+#include "capture/ScreenshotArchive.h"
+#include "capture/Shortcuts.h"
 #include "platform/Windowing.h"
 #include "settings/AboutPage.h"
+#include "settings/BackupPage.h"
 #include "settings/CapturePage.h"
 #include "settings/GeneralPage.h"
 #include "settings/Icon.h"
@@ -11,7 +14,9 @@
 #include "settings/ShortcutsPage.h"
 #include "settings/ToolbarPage.h"
 #include "settings/UpdatePage.h"
+#include "ui/Appearance.h"
 #include "ui/Colors.h"
+#include "ui/Language.h"
 #include "ui/Motion.h"
 #include "ui/Style.h"
 
@@ -27,6 +32,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 namespace stasis::settings {
 
@@ -166,13 +172,16 @@ void SettingsWindow::createContent()
     };
     // 整个程序的设置在最前面，和截图有关的按常用的程度排，最后是很少打开的。
     addPage(QStringLiteral(":/icons/general.svg"), tr("settings.general.title"), new GeneralPage);
-    m_shortcuts = addPage(QStringLiteral(":/icons/keyboard.svg"), tr("settings.shortcuts.title"),
-                          new ShortcutsPage(m_globalShortcuts));
+    m_shortcutsPage = new ShortcutsPage(m_globalShortcuts);
+    m_shortcuts = addPage(QStringLiteral(":/icons/keyboard.svg"), tr("settings.shortcuts.title"), m_shortcutsPage);
     addPage(QStringLiteral(":/icons/capture.svg"), tr("settings.screenshots.title"),
             new CapturePage(m_history, m_archive));
     addPage(QStringLiteral(":/icons/record.svg"), tr("settings.recordings.title"), new RecordingPage);
     addPage(QStringLiteral(":/icons/toolbar.svg"), tr("settings.toolbar.title"), new ToolbarPage);
     addPage(QStringLiteral(":/icons/smart-mosaic.svg"), tr("settings.mosaic.title"), new MosaicPage);
+    m_backupPage = new BackupPage;
+    addPage(QStringLiteral(":/icons/backup.svg"), tr("settings.backup.title"), m_backupPage);
+    connect(m_backupPage, &BackupPage::restored, this, &SettingsWindow::applyRestored);
     m_updates = addPage(QStringLiteral(":/icons/update.svg"), tr("settings.updates.title"), new UpdatePage(m_updater));
     addPage(QStringLiteral(":/icons/about.svg"), tr("settings.about.title"), new AboutPage);
     menu->jumpToRow(0);
@@ -190,6 +199,17 @@ void SettingsWindow::createContent()
     menuLayout->addWidget(menu);
     layout->addLayout(menuLayout);
     layout->addWidget(pages);
+}
+
+void SettingsWindow::applyRestored(bool usesOther)
+{
+    ui::applySavedColorScheme();
+    ui::applySavedPanelTheme();
+    Shortcuts::shared()->reload();
+    m_archive.prune();
+    m_restored = usesOther;
+    // 全部窗口换成保存的语言，这个窗口随之重建，里面显示的都是新的设置。
+    ui::applySavedLanguage();
 }
 
 void SettingsWindow::showShortcuts()
@@ -218,6 +238,13 @@ void SettingsWindow::changeEvent(QEvent *event)
     findChild<QStackedWidget *>(Qt::FindDirectChildrenOnly)->setCurrentIndex(page);
     if (choosesWithKeyboard)
         findChild<QComboBox *>(language)->setFocus();
+    const std::optional<bool> restored = std::exchange(m_restored, std::nullopt);
+    if (!restored)
+        return;
+    if (m_shortcutsPage->registerAll())
+        showShortcuts();
+    else
+        m_backupPage->showRestored(*restored);
 }
 
 void SettingsWindow::closeEvent(QCloseEvent *event)

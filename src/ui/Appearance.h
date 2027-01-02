@@ -6,7 +6,7 @@
 
 namespace stasis::ui {
 
-// 用户选的外观，保存在 QSettings 里。Unknown 是跟随系统。
+// 用户选的外观，会保存下来。Unknown 是跟随系统。
 Qt::ColorScheme savedColorScheme();
 // 保存用户选的外观，马上生效。
 void setColorScheme(Qt::ColorScheme scheme);
@@ -18,10 +18,12 @@ bool isDark();
 
 // 截图界面里面板的样式。Island 是白色或深灰色的浮岛，圆角更大，选中的按钮是强调色的；Classic 是以前的样子。
 enum class PanelTheme { Island, Classic };
-// 用户选的样式，保存在 QSettings 里。
+// 用户选的样式，会保存下来。
 PanelTheme panelTheme();
 // 保存用户选的样式，已经打开的面板马上跟着变。
 void setPanelTheme(PanelTheme theme);
+// 已经打开的面板换成保存的样式。
+void applySavedPanelTheme();
 
 // 面板的样式变了时通知各个面板，只在 Appearance.cpp 里用。
 class PanelThemeNotifier : public QObject {

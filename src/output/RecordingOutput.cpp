@@ -1,5 +1,6 @@
 #include "output/RecordingOutput.h"
 
+#include "config/Setting.h"
 #include "output/SaveDialog.h"
 #include "platform/FileManager.h"
 #include "platform/Translation.h"
@@ -11,7 +12,6 @@
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QMimeData>
-#include <QSettings>
 #include <QStandardPaths>
 #include <QUrl>
 
@@ -19,9 +19,10 @@ namespace stasis::output {
 
 namespace {
 
-constexpr auto kDirectoryKey = "recording/directory";
-constexpr auto kLastKey = "recording/last";
-constexpr auto kShowsInFolderKey = "recording/showsInFolder";
+const config::Setting<QString> kDirectory("recording/directory",
+                                          {.isUsableHere = config::isFolderHere, .isPerSystem = true});
+const config::Setting<QString> kLast("recording/last", {.staysHere = true});
+const config::Setting<bool> kShowsInFolder("recording/showsInFolder");
 // 系统只能打开并导出这种格式的录屏。
 constexpr QLatin1StringView kTrimmableSuffix("mp4");
 
@@ -47,24 +48,22 @@ void copyFile(const QString &path)
 
 QString recordingDirectory()
 {
-    return QSettings()
-        .value(kDirectoryKey, QStandardPaths::writableLocation(QStandardPaths::MoviesLocation))
-        .toString();
+    return kDirectory.saved().value_or(QStandardPaths::writableLocation(QStandardPaths::MoviesLocation));
 }
 
 void setRecordingDirectory(const QString &directory)
 {
-    QSettings().setValue(kDirectoryKey, directory);
+    kDirectory.save(directory);
 }
 
 bool opensRecordingFolder()
 {
-    return QSettings().value(kShowsInFolderKey, true).toBool();
+    return kShowsInFolder.saved().value_or(true);
 }
 
 void setOpensRecordingFolder(bool on)
 {
-    QSettings().setValue(kShowsInFolderKey, on);
+    kShowsInFolder.save(on);
 }
 
 void revealRecording(const QString &path)
@@ -87,13 +86,13 @@ QString saveRecording(const QString &path)
         QFile::remove(target);
     }
     if (recording.suffix() == kTrimmableSuffix && !target.isEmpty())
-        QSettings().setValue(kLastKey, target);
+        kLast.save(target);
     return target;
 }
 
 QString lastRecording()
 {
-    const QString path = QSettings().value(kLastKey).toString();
+    const QString path = kLast.saved().value_or(QString());
     return QFile::exists(path) ? path : QString();
 }
 

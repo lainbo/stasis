@@ -6,6 +6,7 @@
 #include "capture/MouseKeys.h"
 #include "capture/PanelLayout.h"
 #include "capture/Shortcuts.h"
+#include "config/Setting.h"
 #include "output/RecordingOutput.h"
 #include "platform/Windowing.h"
 #include "trim/TrimWindow.h"
@@ -26,7 +27,6 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPointer>
-#include <QSettings>
 #include <QWidget>
 
 #include <functional>
@@ -35,11 +35,11 @@ namespace stasis {
 
 namespace {
 
-constexpr auto kFormatKey = "recording/format";
-constexpr auto kSystemAudioKey = "recording/systemAudio";
-constexpr auto kMicrophoneKey = "recording/microphone";
-constexpr auto kClickEffectKey = "recording/clickEffect";
-constexpr auto kKeysKey = "recording/keys";
+const config::Setting<QString> kFormat("recording/format");
+const config::Setting<bool> kSystemAudio("recording/systemAudio");
+const config::Setting<bool> kMicrophone("recording/microphone");
+const config::Setting<int> kClickEffect("recording/clickEffect");
+const config::Setting<bool> kKeys("recording/keys");
 
 // 怎样在系统设置里允许使用麦克风。
 QString microphoneHelp()
@@ -231,7 +231,6 @@ QAction *ScreenRecorder::createOption(const QString &name, const QString &icon, 
 
 void ScreenRecorder::createOptions()
 {
-    const QSettings settings;
     m_formats = new QActionGroup(this);
     for (const FormatOption &option : {
              FormatOption{recording::Format::Mp4, QStringLiteral("MP4"), QStringLiteral("mp4"), tr("recording.mp4")},
@@ -243,16 +242,16 @@ void ScreenRecorder::createOptions()
         action->setData(QVariant::fromValue(option));
         m_formats->addAction(action);
         // 第一个是默认的。
-        action->setChecked(m_formats->actions().size() == 1 || settings.value(kFormatKey) == option.suffix);
+        action->setChecked(m_formats->actions().size() == 1 || kFormat.saved() == option.suffix);
     }
 
     m_systemAudioAction = createOption(tr("recording.systemAudio"), QStringLiteral(":/icons/speaker.svg"),
                                        tr("recording.systemAudio.hint"));
-    m_systemAudioAction->setChecked(settings.value(kSystemAudioKey).toBool());
-    connect(m_systemAudioAction, &QAction::triggered, this, [](bool on) { QSettings().setValue(kSystemAudioKey, on); });
+    m_systemAudioAction->setChecked(kSystemAudio.saved().value_or(false));
+    connect(m_systemAudioAction, &QAction::triggered, this, [](bool on) { kSystemAudio.save(on); });
     m_microphoneAction = createOption(tr("recording.microphone"), QStringLiteral(":/icons/microphone.svg"),
                                       tr("recording.microphone.hint"));
-    m_microphoneAction->setChecked(settings.value(kMicrophoneKey).toBool() && platform::hasMicrophoneAccess());
+    m_microphoneAction->setChecked(kMicrophone.saved().value_or(false) && platform::hasMicrophoneAccess());
     connect(m_microphoneAction, &QAction::triggered, this, &ScreenRecorder::setMicrophoneOn);
     const auto updateSound = [this] {
         for (QAction *action : {m_systemAudioAction, m_microphoneAction})
@@ -260,7 +259,7 @@ void ScreenRecorder::createOptions()
     };
     updateSound();
     connect(m_formats, &QActionGroup::triggered, this, [this, updateSound] {
-        QSettings().setValue(kFormatKey, format().suffix);
+        kFormat.save(format().suffix);
         updateSound();
     });
 
@@ -271,18 +270,17 @@ void ScreenRecorder::createOptions()
         createOption(tr("recording.ripple"), QStringLiteral(":/icons/click-ripple.svg"), tr("recording.ripple.hint"));
     QAction *dent =
         createOption(tr("recording.dent"), QStringLiteral(":/icons/click-dent.svg"), tr("recording.dent.hint"));
-    const int saved = settings.value(kClickEffectKey, int(recording::ClickEffect::Ripple)).toInt();
+    const int saved = kClickEffect.saved().value_or(int(recording::ClickEffect::Ripple));
     for (const auto &[action, effect] :
          {std::pair(ripple, recording::ClickEffect::Ripple), std::pair(dent, recording::ClickEffect::Dent)}) {
         action->setData(int(effect));
         m_clickEffects->addAction(action)->setChecked(int(effect) == saved);
     }
-    connect(m_clickEffects, &QActionGroup::triggered, this,
-            [this] { QSettings().setValue(kClickEffectKey, int(clickEffect())); });
+    connect(m_clickEffects, &QActionGroup::triggered, this, [this] { kClickEffect.save(int(clickEffect())); });
 
     m_keysAction = createOption(tr("recording.keys"), QStringLiteral(":/icons/keyboard.svg"),
                                 tr("recording.keys.hint").arg(ui::shortcutText(QKeySequence::Copy)));
-    m_keysAction->setChecked(settings.value(kKeysKey).toBool() && platform::hasKeyPressAccess());
+    m_keysAction->setChecked(kKeys.saved().value_or(false) && platform::hasKeyPressAccess());
     connect(m_keysAction, &QAction::triggered, this, &ScreenRecorder::setKeysOn);
 }
 
@@ -314,7 +312,7 @@ void ScreenRecorder::setMicrophoneOn(bool on)
         });
         return;
     }
-    QSettings().setValue(kMicrophoneKey, on);
+    kMicrophone.save(on);
 }
 
 void ScreenRecorder::setKeysOn(bool on)
@@ -327,7 +325,7 @@ void ScreenRecorder::setKeysOn(bool on)
         }
         return;
     }
-    QSettings().setValue(kKeysKey, on);
+    kKeys.save(on);
 }
 
 bool ScreenRecorder::askToOpenSettings(const QString &title, const QString &detail)

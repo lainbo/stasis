@@ -5,6 +5,7 @@
 #include "collage/ImageList.h"
 #include "collage/Overlap.h"
 #include "collage/SettingsPanel.h"
+#include "config/Setting.h"
 #include "output/ImageOutput.h"
 #include "platform/ScreenCapture.h"
 #include "platform/Windowing.h"
@@ -31,7 +32,6 @@
 #include <QPushButton>
 #include <QScreen>
 #include <QScrollArea>
-#include <QSettings>
 #include <QShortcut>
 #include <QStandardPaths>
 #include <QToolButton>
@@ -61,7 +61,7 @@ constexpr int kButtonSpacing = 2;
 // 合成的提示和画布上边的距离。
 constexpr int kSuggestionMargin = 12;
 constexpr auto kDoneTime = 1500ms;
-constexpr auto kDirectoryKey = "collage/lastDirectory";
+const config::Setting<QString> kLastDirectory("collage/lastDirectory", {.staysHere = true});
 
 QString withShortcut(const QString &name, const QKeySequence &shortcut)
 {
@@ -366,14 +366,13 @@ void CollageWindow::chooseFiles()
     QStringList patterns;
     for (const QByteArray &format : QImageReader::supportedImageFormats())
         patterns.append(QStringLiteral("*.") + QString::fromLatin1(format));
-    QSettings settings;
     const QString directory =
-        settings.value(kDirectoryKey, QStandardPaths::writableLocation(QStandardPaths::DesktopLocation)).toString();
+        kLastDirectory.saved().value_or(QStandardPaths::writableLocation(QStandardPaths::DesktopLocation));
     const QStringList paths = QFileDialog::getOpenFileNames(this, tr("collage.add.title"), directory,
                                                             tr("collage.add.filter").arg(patterns.join(u' ')));
     if (paths.isEmpty())
         return;
-    settings.setValue(kDirectoryKey, QFileInfo(paths.first()).absolutePath());
+    kLastDirectory.save(QFileInfo(paths.first()).absolutePath());
     addRead(paths, QtConcurrent::blockingMapped<QList<QImage>>(paths, output::readImage));
 }
 

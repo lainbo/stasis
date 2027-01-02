@@ -130,8 +130,8 @@ void LanguageTest::chosenLanguageAppliesImmediately()
     QCOMPARE(languageMenu()->currentText(), "English");
     QCOMPARE(m_settings->geometry(), place);
     QCOMPARE(menuItems(),
-             QStringList(
-                 {"General", "Shortcuts", "Screenshots", "Recordings", "Toolbar", "Smart redact", "Updates", "About"}));
+             QStringList({"General", "Shortcuts", "Screenshots", "Recordings", "Toolbar", "Smart redact", "Backup",
+                          "Updates", "About"}));
     QTRY_VERIFY(settingsOption("Launch at login"));
 
     m_settings->close();

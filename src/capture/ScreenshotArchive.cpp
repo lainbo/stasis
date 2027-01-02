@@ -1,12 +1,12 @@
 #include "capture/ScreenshotArchive.h"
 
+#include "config/Setting.h"
 #include "output/ImageOutput.h"
 
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QImageReader>
-#include <QSettings>
 #include <QtConcurrentRun>
 
 #include <chrono>
@@ -17,9 +17,11 @@ using namespace std::chrono_literals;
 
 namespace {
 
-constexpr auto kEnabledKey = "archive/enabled";
-constexpr auto kDaysKey = "archive/days";
-constexpr auto kLimitKey = "archive/limit";
+const config::Setting<bool> kEnabled("archive/enabled");
+const config::Setting<int>
+    kDays("archive/days", {.isValid = [](int days) { return days >= 1 && days <= ScreenshotArchive::kMaxDays; }});
+const config::Setting<int>
+    kLimit("archive/limit", {.isValid = [](int limit) { return limit >= 1 && limit <= ScreenshotArchive::kMaxLimit; }});
 constexpr int kDefaultDays = 7;
 constexpr int kDefaultLimit = 100;
 // 缩略图最多多少像素，是横条里一张图的两倍，Retina 屏幕上也清楚。
@@ -150,34 +152,34 @@ void ScreenshotArchive::prune()
 
 bool ScreenshotArchive::isEnabled() const
 {
-    return QSettings().value(kEnabledKey, true).toBool();
+    return kEnabled.saved().value_or(true);
 }
 
 void ScreenshotArchive::setEnabled(bool enabled)
 {
-    QSettings().setValue(kEnabledKey, enabled);
+    kEnabled.save(enabled);
     emit changed();
 }
 
 int ScreenshotArchive::days() const
 {
-    return QSettings().value(kDaysKey, kDefaultDays).toInt();
+    return kDays.saved().value_or(kDefaultDays);
 }
 
 void ScreenshotArchive::setDays(int days)
 {
-    QSettings().setValue(kDaysKey, days);
+    kDays.save(days);
     prune();
 }
 
 int ScreenshotArchive::limit() const
 {
-    return QSettings().value(kLimitKey, kDefaultLimit).toInt();
+    return kLimit.saved().value_or(kDefaultLimit);
 }
 
 void ScreenshotArchive::setLimit(int limit)
 {
-    QSettings().setValue(kLimitKey, limit);
+    kLimit.save(limit);
     prune();
 }
 

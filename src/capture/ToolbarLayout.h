@@ -10,11 +10,11 @@ class QAction;
 
 namespace stasis {
 
-// 用户安排的截图工具栏，保存在 QSettings 里。
+// 用户安排的截图工具栏，会保存下来。
 
 // 可以放进工具栏的一个按钮。
 struct ToolbarButton {
-    // 在 QSettings 里保存工具栏时用的名字，不随界面文字变化。按钮的第一个 QAction 用它当 objectName。
+    // 保存工具栏时用的名字，不随界面文字变化。按钮的第一个 QAction 用它当 objectName。
     QString id;
     QString name;
     QString icon;

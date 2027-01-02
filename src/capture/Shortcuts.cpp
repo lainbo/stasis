@@ -3,13 +3,13 @@
 #include "capture/CaptureToolbar.h"
 #include "capture/MouseKeys.h"
 #include "capture/Tools.h"
+#include "config/Setting.h"
 #include "platform/Translation.h"
 #include "ui/Icon.h"
 
 #include <QAction>
 #include <QCoreApplication>
 #include <QPointer>
-#include <QSettings>
 
 #include <algorithm>
 #include <optional>
@@ -28,21 +28,59 @@ constexpr auto kGlobalModifiers = Qt::MetaModifier | Qt::AltModifier;
 constexpr auto kGlobalModifiers = Qt::ControlModifier | Qt::AltModifier;
 #endif
 
-QString settingsKeyOf(const Command &command)
+// 只在截图界面里有效的。
+QList<Command> captureCommands()
 {
-    return QStringLiteral("%1/%2").arg(QLatin1StringView(kGroup), command.settingsKey);
+    return beforeSelectionCommands() + toolCommands() + outputCommands();
 }
 
 QList<Command> allCommands()
 {
-    return globalCommands() + beforeSelectionCommands() + toolCommands() + outputCommands();
+    return globalCommands() + captureCommands();
+}
+
+QKeySequence shortcutFrom(const QString &saved)
+{
+    return {saved, QKeySequence::PortableText};
+}
+
+// 另一个系统上存的快捷键能不能用。Mac 的 Cmd 和 Windows 的 Ctrl 在 Qt 里是同一个，不用换。
+// Mac 的 Control 键和 Windows 的徽标键也是同一个，但键盘上不是同一个键。现有的全局快捷键不变，和它们相同的也不能用。
+bool isUsableFromOther(const QString &saved)
+{
+    const QKeySequence shortcut = shortcutFrom(saved);
+    return shortcut.isEmpty()
+        || (!shortcut[0].keyboardModifiers().testFlag(Qt::MetaModifier)
+            && std::ranges::none_of(globalCommands(), [&](const Command &command) {
+                   return Shortcuts::shared()->shortcut(command) == shortcut;
+               }));
+}
+
+QStringList namesOf(const QList<Command> &commands)
+{
+    QStringList names;
+    for (const Command &command : commands)
+        names.append(command.settingsKey);
+    return names;
+}
+
+// 用户清除了快捷键时是空的文字。两个系统的键盘不一样，各存一份。
+constexpr auto kPattern = "shortcuts/%1";
+const config::SettingGroup<QString> kGlobalShortcuts(kPattern, [] { return namesOf(globalCommands()); },
+                                                     {.isPerSystem = true});
+const config::SettingGroup<QString> kCaptureShortcuts(kPattern, [] { return namesOf(captureCommands()); },
+                                                      {.isPerSystem = true, .isUsableFromOther = isUsableFromOther});
+
+const config::SettingGroup<QString> &groupOf(const Command &command)
+{
+    return command.isGlobal ? kGlobalShortcuts : kCaptureShortcuts;
 }
 
 // 用户给 command 设置的快捷键，清除了时是空的快捷键，没有设置过时没有值。
 std::optional<QKeySequence> savedShortcut(const Command &command)
 {
-    const QVariant saved = QSettings().value(settingsKeyOf(command));
-    return saved.isValid() ? std::optional(QKeySequence(saved.toString(), QKeySequence::PortableText)) : std::nullopt;
+    const std::optional<QString> saved = groupOf(command).saved(command.settingsKey);
+    return saved ? std::optional(shortcutFrom(*saved)) : std::nullopt;
 }
 
 using platform::tr;
@@ -286,10 +324,8 @@ QKeySequence Shortcuts::shortcut(const Command &command) const
     if (const auto saved = savedShortcut(command))
         return *saved;
     // 新版本里新功能的默认键，用户可能早就设给了别的功能。两个功能用同一个键时都不会执行，所以让给用户设置的。
-    QSettings settings;
-    settings.beginGroup(QLatin1StringView(kGroup));
     // 逐个读取每个功能的设置很慢，先看哪些设置过。开始截图时每个功能都要查一次。
-    const QStringList savedKeys = settings.childKeys();
+    const QStringList savedKeys = config::savedNames(QLatin1StringView(kGroup));
     const bool isTaken = std::ranges::any_of(allCommands(), [&](const Command &other) {
         return savedKeys.contains(other.settingsKey) && savedShortcut(other) == command.defaultShortcut;
     });
@@ -300,15 +336,20 @@ void Shortcuts::setShortcut(const Command &command, const QKeySequence &shortcut
 {
     // 和默认的相同时不保存，以后改了默认值，没有改过的用户跟着变。
     if (shortcut == command.defaultShortcut)
-        QSettings().remove(settingsKeyOf(command));
+        groupOf(command).remove(command.settingsKey);
     else
-        QSettings().setValue(settingsKeyOf(command), shortcut.toString(QKeySequence::PortableText));
+        groupOf(command).save(command.settingsKey, shortcut.toString(QKeySequence::PortableText));
     emit changed();
 }
 
 void Shortcuts::restoreDefaults()
 {
-    QSettings().remove(QLatin1StringView(kGroup));
+    config::remove(QLatin1StringView(kGroup));
+    reload();
+}
+
+void Shortcuts::reload()
+{
     emit changed();
 }
 

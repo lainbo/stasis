@@ -39,7 +39,7 @@ struct ToolSpec {
     Tool tool;
     const char *nameKey;
     QString icon;
-    // 在 QSettings 里保存这个工具的样式和快捷键时用的名字，不随界面文字变化。
+    // 保存这个工具的样式和快捷键时用的名字，不随界面文字变化。
     QString settingsKey;
     QKeySequence defaultShortcut;
     // 下标就是 annotation::Style::variant。只有一种时二级菜单不显示样式按钮。

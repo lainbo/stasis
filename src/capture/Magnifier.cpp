@@ -1,6 +1,7 @@
 #include "capture/Magnifier.h"
 
 #include "capture/PanelLayout.h"
+#include "config/Setting.h"
 
 #include <QClipboard>
 #include <QColorSpace>
@@ -9,7 +10,6 @@
 #include <QLabel>
 #include <QMouseEvent>
 #include <QPainter>
-#include <QSettings>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -19,9 +19,9 @@ namespace stasis {
 
 namespace {
 
-constexpr auto kEnabledKey = "magnifier/enabled";
-constexpr auto kRgbKey = "magnifier/rgb";
-constexpr auto kRelativeKey = "magnifier/relativeCoordinates";
+const config::Setting<bool> kEnabled("magnifier/enabled");
+const config::Setting<bool> kRgb("magnifier/rgb");
+const config::Setting<bool> kRelative("magnifier/relativeCoordinates");
 
 // 放大多少个像素，都是单数，鼠标指着的在正中间。
 constexpr QSize kPixels(15, 9);
@@ -47,12 +47,12 @@ int placeBeside(int mouse, int length, int screen)
 
 bool Magnifier::isEnabled()
 {
-    return QSettings().value(kEnabledKey, true).toBool();
+    return kEnabled.saved().value_or(true);
 }
 
 Magnifier::Magnifier()
-    : m_rgb(QSettings().value(kRgbKey).toBool())
-    , m_relative(QSettings().value(kRelativeKey).toBool())
+    : m_rgb(kRgb.saved().value_or(false))
+    , m_relative(kRelative.saved().value_or(false))
 {
     setObjectName(QStringLiteral("magnifier"));
     setAttribute(Qt::WA_OpaquePaintEvent);
@@ -187,11 +187,11 @@ void Magnifier::pressKey(int key)
     switch (key) {
     case Qt::Key_Shift:
         m_rgb = !m_rgb;
-        QSettings().setValue(kRgbKey, m_rgb);
+        kRgb.save(m_rgb);
         break;
     case Qt::Key_P:
         m_relative = !m_relative;
-        QSettings().setValue(kRelativeKey, m_relative);
+        kRelative.save(m_relative);
         break;
     case Qt::Key_C:
         QGuiApplication::clipboard()->setText(m_color->text());

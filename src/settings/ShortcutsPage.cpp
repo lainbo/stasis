@@ -67,6 +67,11 @@ QString takenProblem(const QKeySequence &shortcut)
     return ShortcutsPage::tr("settings.shortcuts.unavailable").arg(ui::shortcutText(shortcut));
 }
 
+QString usedProblem(const QKeySequence &shortcut, const QString &use)
+{
+    return ShortcutsPage::tr("settings.shortcuts.used").arg(ui::shortcutText(shortcut), use);
+}
+
 } // namespace
 
 ShortcutsPage::ShortcutsPage(GlobalShortcuts *globalShortcuts)
@@ -161,7 +166,7 @@ QString ShortcutsPage::problemWith(const Command &command, const QKeySequence &s
 #endif
     }
     if (const QString use = Shortcuts::shared()->useOf(shortcut, command); !use.isEmpty())
-        return tr("settings.shortcuts.used").arg(ui::shortcutText(shortcut), use);
+        return usedProblem(shortcut, use);
     if (command.isGlobal && !m_globalShortcuts->hotkey(command)->setShortcut(shortcut))
         return takenProblem(shortcut);
     return {};
@@ -179,13 +184,23 @@ void ShortcutsPage::restoreDefaults()
                      tr("settings.restoreDefaults")))
         return;
     Shortcuts::shared()->restoreDefaults();
-    for (const Command &command : m_globalShortcuts->registerAll()) {
+    registerAll();
+}
+
+bool ShortcutsPage::registerAll()
+{
+    const QList<Command> failed = m_globalShortcuts->registerAll();
+    for (const Command &command : failed) {
         const auto row = std::ranges::find(m_rows, command.settingsKey,
                                            [](const ShortcutRow *each) { return each->command().settingsKey; });
         // 用户可能在别的标签页里点的。
         m_tabs->setCurrentIndex(0);
-        showProblem(*row, takenProblem(command.defaultShortcut));
+        const QKeySequence shortcut = Shortcuts::shared()->shortcut(command);
+        // 备份文件手动改过时，里面两个快捷键可能是同一个。
+        const QString use = Shortcuts::shared()->useOf(shortcut, command);
+        showProblem(*row, use.isEmpty() ? takenProblem(shortcut) : usedProblem(shortcut, use));
     }
+    return !failed.isEmpty();
 }
 
 } // namespace stasis::settings

@@ -446,10 +446,27 @@ std::unique_ptr<ElementFinder> createElementFinder()
     return std::make_unique<FakeFinder>();
 }
 
-std::unique_ptr<HttpRequest> startHttpRequest(const QUrl &url, std::function<void(const HttpResponse &)> done,
+std::unique_ptr<HttpRequest> startHttpRequest(const HttpCall &call, std::function<void(const HttpResponse &)> done,
                                               std::function<void(QByteArrayView)> onData)
 {
-    return std::make_unique<FakeHttpRequest>(url, std::move(done), std::move(onData));
+    return std::make_unique<FakeHttpRequest>(call, std::move(done), std::move(onData));
+}
+
+QString savedPassword(const QString &name)
+{
+    return FakePasswords::kept.value(name);
+}
+
+QString savePassword(const QString &name, const QString &password)
+{
+    if (FakePasswords::error.isEmpty())
+        FakePasswords::kept[name] = password;
+    return FakePasswords::error;
+}
+
+void removePassword(const QString &name)
+{
+    FakePasswords::kept.remove(name);
 }
 
 LoginItem loginItem()

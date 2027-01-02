@@ -3,10 +3,11 @@
 #include "platform/windows/WinRtError.h"
 
 #include <QCoreApplication>
-#include <QUrl>
 
 #include <winrt/Windows.Foundation.Collections.h>
 #include <winrt/Windows.Foundation.h>
+#include <winrt/Windows.Security.Credentials.h>
+#include <winrt/Windows.Security.Cryptography.h>
 #include <winrt/Windows.Storage.Streams.h>
 #include <winrt/Windows.Web.Http.Filters.h>
 #include <winrt/Windows.Web.Http.Headers.h>
@@ -23,11 +24,16 @@ namespace http = winrt::Windows::Web::Http;
 namespace streams = winrt::Windows::Storage::Streams;
 using winrt::Windows::Foundation::AsyncStatus;
 
-http::HttpClient createClient()
+http::HttpClient createClient(const HttpCall &call)
 {
     http::Filters::HttpBaseProtocolFilter filter;
     // 不弹出要求登录的窗口。
     filter.AllowUI(false);
+    // 用户名或密码是空的时，PasswordCredential 会抛出异常。
+    if (!call.user.isEmpty() && !call.password.isEmpty()) {
+        filter.ServerCredential(winrt::Windows::Security::Credentials::PasswordCredential(
+            call.url.host().toStdWString(), call.user.toStdWString(), call.password.toStdWString()));
+    }
     filter.CacheControl().ReadBehavior(http::Filters::HttpCacheReadBehavior::NoCache);
     filter.CacheControl().WriteBehavior(http::Filters::HttpCacheWriteBehavior::NoCache);
     http::HttpClient client(filter);
@@ -37,26 +43,41 @@ http::HttpClient createClient()
     return client;
 }
 
+http::HttpRequestMessage createMessage(const HttpCall &call)
+{
+    http::HttpRequestMessage message(
+        http::HttpMethod(QString::fromLatin1(call.method).toStdWString()),
+        winrt::Windows::Foundation::Uri(call.url.toString(QUrl::FullyEncoded).toStdWString()));
+    if (!call.depth.isEmpty())
+        message.Headers().Append(L"Depth", QString::fromLatin1(call.depth).toStdWString());
+    if (!call.body.isEmpty()) {
+        const auto *begin = reinterpret_cast<const uint8_t *>(call.body.constData());
+        message.Content(
+            http::HttpBufferContent(winrt::Windows::Security::Cryptography::CryptographicBuffer::CreateFromByteArray(
+                winrt::array_view(begin, begin + call.body.size()))));
+    }
+    return message;
+}
+
 class ClientRequest : public HttpRequest {
 public:
-    ClientRequest(const QUrl &url, std::function<void(const HttpResponse &)> done,
+    ClientRequest(const HttpCall &call, std::function<void(const HttpResponse &)> done,
                   std::function<void(QByteArrayView)> onData)
-        : m_transfer(std::make_shared<Transfer>(std::move(done), std::move(onData)))
+        : m_transfer(std::make_shared<Transfer>(std::move(done), std::move(onData), createClient(call)))
     {
         // 收到标题就开始读取，内容不全部留在内存里。
-        waitFor(m_transfer,
-                m_transfer->client.GetAsync(
-                    winrt::Windows::Foundation::Uri(url.toString(QUrl::FullyEncoded).toStdWString()),
-                    http::HttpCompletionOption::ResponseHeadersRead),
-                [](const std::shared_ptr<Transfer> &transfer, const http::HttpResponseMessage &message) {
-                    transfer->message = message;
-                    transfer->response.status = int(message.StatusCode());
-                    waitFor(transfer, message.Content().ReadAsInputStreamAsync(),
-                            [](const std::shared_ptr<Transfer> &receiver, const streams::IInputStream &content) {
-                                receiver->content = content;
-                                readNext(receiver);
-                            });
-                });
+        waitFor(
+            m_transfer,
+            m_transfer->client.SendRequestAsync(createMessage(call), http::HttpCompletionOption::ResponseHeadersRead),
+            [](const std::shared_ptr<Transfer> &transfer, const http::HttpResponseMessage &message) {
+                transfer->message = message;
+                transfer->response.status = int(message.StatusCode());
+                waitFor(transfer, message.Content().ReadAsInputStreamAsync(),
+                        [](const std::shared_ptr<Transfer> &receiver, const streams::IInputStream &content) {
+                            receiver->content = content;
+                            readNext(receiver);
+                        });
+            });
     }
 
     ~ClientRequest() override
@@ -69,8 +90,8 @@ private:
     struct Transfer {
         std::function<void(const HttpResponse &)> done;
         std::function<void(QByteArrayView)> onData;
+        http::HttpClient client;
         HttpResponse response;
-        http::HttpClient client = createClient();
         http::HttpResponseMessage message{nullptr};
         streams::IInputStream content{nullptr};
         // 正在等待的操作。
@@ -132,10 +153,10 @@ private:
 
 } // namespace
 
-std::unique_ptr<HttpRequest> startHttpRequest(const QUrl &url, std::function<void(const HttpResponse &)> done,
+std::unique_ptr<HttpRequest> startHttpRequest(const HttpCall &call, std::function<void(const HttpResponse &)> done,
                                               std::function<void(QByteArrayView)> onData)
 {
-    return std::make_unique<ClientRequest>(url, std::move(done), std::move(onData));
+    return std::make_unique<ClientRequest>(call, std::move(done), std::move(onData));
 }
 
 } // namespace stasis::platform

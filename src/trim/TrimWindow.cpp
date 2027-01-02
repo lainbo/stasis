@@ -1,5 +1,6 @@
 #include "trim/TrimWindow.h"
 
+#include "config/Setting.h"
 #include "output/RecordingOutput.h"
 #include "output/SaveDialog.h"
 #include "platform/Windowing.h"
@@ -27,7 +28,6 @@
 #include <QProgressBar>
 #include <QPushButton>
 #include <QScreen>
-#include <QSettings>
 #include <QShortcut>
 #include <QStackedWidget>
 #include <QUrl>
@@ -58,7 +58,7 @@ constexpr auto kFollowInterval = 16ms;
 constexpr auto kDoneTime = 1500ms;
 // 按一次方向键移动一帧，录屏每秒 30 帧，单位是毫秒。
 constexpr qint64 kFrameTime = 33;
-constexpr auto kDirectoryKey = "trim/lastDirectory";
+const config::Setting<QString> kLastDirectory("trim/lastDirectory", {.staysHere = true});
 
 // 保留 0.01 秒精度，一小时以上省略小数部分。
 QString durationText(qint64 time)
@@ -436,12 +436,11 @@ void TrimWindow::updateLastRecording()
 
 void TrimWindow::chooseFile()
 {
-    QSettings settings;
-    const QString directory = settings.value(kDirectoryKey, output::recordingDirectory()).toString();
+    const QString directory = kLastDirectory.saved().value_or(output::recordingDirectory());
     const QString path = QFileDialog::getOpenFileName(this, tr("trim.open.title"), directory, tr("trim.open.filter"));
     if (path.isEmpty())
         return;
-    settings.setValue(kDirectoryKey, QFileInfo(path).absolutePath());
+    kLastDirectory.save(QFileInfo(path).absolutePath());
     openFile(path);
 }
 

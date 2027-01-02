@@ -15,15 +15,16 @@ ROOT = Path(__file__).resolve().parent.parent
 LAYERS = {
     "annotation": set(),
     "platform": set(),
-    "ui": {"platform"},
-    "output": {"ui", "platform"},
+    "config": {"platform"},
+    "ui": {"config", "platform"},
+    "output": {"config", "ui", "platform"},
     "ocr": set(),
     "recording": {"platform", "ui"},
-    "collage": {"output", "ui", "platform"},
-    "trim": {"output", "ui", "platform"},
-    "capture": {"annotation", "collage", "ocr", "output", "recording", "trim", "ui", "platform"},
-    "update": {"platform"},
-    "settings": {"capture", "output", "ui", "update", "platform"},
+    "collage": {"config", "output", "ui", "platform"},
+    "trim": {"config", "output", "ui", "platform"},
+    "capture": {"annotation", "collage", "config", "ocr", "output", "recording", "trim", "ui", "platform"},
+    "update": {"config", "platform"},
+    "settings": {"capture", "config", "output", "ui", "update", "platform"},
     "app": {"capture", "collage", "settings", "trim", "annotation", "output", "ui", "update", "platform"},
 }
 # app 和 capture 直接用 stasis，其他目录用自己的名字。
@@ -75,7 +76,7 @@ HAN = re.compile(r"[\u4e00-\u9fff]")
 # 直接写在代码里的英文界面文字：首字母大写的词，或者空格隔开的几个词。
 ENGLISH_TEXT = re.compile(r"[A-Z][a-z]+[….!?:]*|[A-Za-z][a-z]*(?:,? [\w’]+)+[….!?:]*")
 # 每种语言都一样的名称，和键盘上印的字。
-SAME_IN_EVERY_LANGUAGE = {"Stasis", "Consolas", "Del", "Fwd Del", "Backspace", "Delete"}
+SAME_IN_EVERY_LANGUAGE = {"Stasis", "Mac", "Windows", "Consolas", "Del", "Fwd Del", "Backspace", "Delete"}
 # 不显示文字的目录，里面的字符串交给系统或写进文件。
 SILENT_LAYERS = {"platform", "ocr", "recording"}
 # 依次匹配注释、原始字符串、普通字符串，三者互不混淆。
@@ -234,6 +235,10 @@ def check_source(path, preset_colors, keys):
         for match in re.finditer(r'(?:\b0x|"#)([0-9a-fA-F]{6})\b', code):
             if match[1].lower() in preset_colors:
                 report(path, text, match.start(), "主色和常用色引用 ui/Colors.h 里的常量")
+    # Windows 上还用它读写别的程序和系统的注册表，那不是 Stasis 的设置。
+    if path != Path("src/config/Setting.cpp") and layer != "platform":
+        for match in re.finditer(r"\bQSettings\b", code):
+            report(path, text, match.start(), "设置用 config::Setting 声明，备份里才会有它，下线以后旧的值才会自动失效")
     if layer in {"capture", "ui"} and path != Path("src/ui/Icon.cpp"):
         for match in re.finditer(r"\bQIcon\((?!\))", code):
             report(path, text, match.start(), "面板里的图标用 ui::createIcon()，深色外观下才看得清")

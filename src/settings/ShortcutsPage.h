@@ -23,6 +23,9 @@ class ShortcutsPage : public QWidget {
 public:
     explicit ShortcutsPage(GlobalShortcuts *globalShortcuts);
 
+    // 重新注册全部全局快捷键。注册不了的在那一行说明原因，返回有没有这样的。
+    bool registerAll();
+
 private:
     // 在 layout 里加一块底板，列出 commands 的快捷键。
     void addShortcuts(QVBoxLayout *layout, const QList<Command> &commands);
