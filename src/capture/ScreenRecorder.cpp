@@ -9,6 +9,7 @@
 #include "output/RecordingOutput.h"
 #include "platform/Windowing.h"
 #include "trim/TrimWindow.h"
+#include "ui/AccessGuide.h"
 #include "ui/Alerts.h"
 #include "ui/Colors.h"
 #include "ui/Icon.h"
@@ -320,8 +321,10 @@ void ScreenRecorder::setKeysOn(bool on)
 {
     if (on && !platform::hasKeyPressAccess()) {
         m_keysAction->setChecked(false);
-        if (askToOpenSettings(tr("recording.keys.denied"), tr("recording.keys.denied.detail")))
+        if (askToOpenSettings(tr("recording.keys.denied"), tr("recording.keys.denied.detail"))) {
             platform::requestKeyPressAccess();
+            ui::showAccessGuide(ui::Access::KeyPresses);
+        }
         return;
     }
     QSettings().setValue(kKeysKey, on);

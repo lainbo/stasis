@@ -401,6 +401,21 @@ void requestElementAccess()
     accessSettingsOpened = true;
 }
 
+bool mustAddForElementAccess()
+{
+    return elementAccessNeedsAdding;
+}
+
+bool isSystemSettingsOpen()
+{
+    return systemSettingsOpen;
+}
+
+QRect systemSettingsArea()
+{
+    return systemSettingsPlace;
+}
+
 bool hasScreenCaptureAccess()
 {
     return false;

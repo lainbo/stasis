@@ -26,6 +26,18 @@
   "alert.shortcutsTaken.windows": "下面的快捷键可能被其他程序占用了，请到设置里换一个：\n\n%1\n\n截图也可以点任务栏右边的 Stasis 图标。",
   "alert.shortcutsTaken.open": "打开设置",
 
+  "access.screen": "允许 Stasis 录屏",
+  "access.keys": "允许 Stasis 显示按键",
+  "access.elements": "允许 Stasis 识别按钮和图片",
+  "access.turnOn": "打开 Stasis 的开关",
+  "access.reopen": "点“退出并重新打开”",
+  "access.add": "点左下角的“+”，选 Stasis",
+  "access.override": "点“覆盖系统保护”",
+  "access.acknowledge": "依次点完所有的“好”",
+  "access.allow": "点“允许系统与App保护覆盖”",
+  "access.password": "输入密码",
+  "access.close": "关闭",
+
   "list.separator": "、",
 
   "settings.title": "Stasis 设置",

@@ -24,8 +24,11 @@ QList<ScreenWindow> visibleWindows();
 // 是否已获得读取其他程序界面元素的权限，用户可能只允许了其中几个程序。没有权限的程序只能识别整个窗口。
 bool hasElementAccess();
 
-// 向系统申请上面的权限，由系统弹出说明。
+// 向系统申请上面的权限，由系统弹出说明，并打开系统设置里对应的权限页面。
 void requestElementAccess();
+
+// 在那个页面上，用户是不是要自己把本程序加进列表，再允许它读取所有程序。为 false 时，打开列表里的开关就行。
+bool mustAddForElementAccess();
 
 // 查找其他程序窗口里的界面元素，在后台进行。销毁之后不再调用回调。
 class ElementFinder {

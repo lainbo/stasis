@@ -9,6 +9,7 @@
 #include "platform/OutsideClicks.h"
 #include "platform/ScreenCapture.h"
 #include "platform/ScreenRecording.h"
+#include "platform/SystemSettings.h"
 #include "platform/UpdateInstaller.h"
 #include "platform/VideoEditing.h"
 #include "platform/WindowDetection.h"
@@ -328,6 +329,11 @@ inline bool microphoneWillBeAllowed = false;
 inline bool keyPressesAllowed = false;
 // 有没有打开系统设置里的权限页面。
 inline bool accessSettingsOpened = false;
+// 系统设置现在开着没有，和它在最前面时占着屏幕上的哪里。
+inline bool systemSettingsOpen = false;
+inline QRect systemSettingsPlace;
+// 允许识别界面元素时，要自己把 Stasis 加进列表，和 macOS 27.3 一样。
+inline bool elementAccessNeedsAdding = false;
 
 // 内存不足，申请不到大块的内存。用 setMemoryFull() 修改。
 inline std::atomic<bool> memoryFull = false;

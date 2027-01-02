@@ -87,6 +87,9 @@ void Fixture::init()
     microphoneWillBeAllowed = false;
     keyPressesAllowed = false;
     accessSettingsOpened = false;
+    systemSettingsOpen = false;
+    systemSettingsPlace = {};
+    elementAccessNeedsAdding = false;
     setMemoryFull(false);
     loginItemState = platform::LoginItem::Off;
     loginItemDenied = false;
@@ -116,6 +119,13 @@ void Fixture::cleanup()
     }
     for (QWidget *window : QApplication::topLevelWidgets())
         delete qobject_cast<trim::TrimWindow *>(window);
+    for (QWidget *window : QApplication::topLevelWidgets()) {
+        if (window->objectName() == "accessGuide") {
+            // 它的阴影窗口跟着删除，列表里后面的不能再用。
+            delete window;
+            break;
+        }
+    }
     qDeleteAll(pins());
     HistoryStrip::closeAll();
     const QStringList unshadowed = std::exchange(m_monitor.unshadowed, {});

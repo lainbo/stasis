@@ -26,6 +26,18 @@
   "alert.shortcutsTaken.windows": "Another app may be using the shortcuts below. Choose different ones in Stasis settings:\n\n%1\n\nYou can also take screenshots by clicking the Stasis icon in the system tray.",
   "alert.shortcutsTaken.open": "Open Stasis settings",
 
+  "access.screen": "Allow Stasis to record your screen",
+  "access.keys": "Allow Stasis to show keystrokes",
+  "access.elements": "Allow Stasis to detect buttons and images",
+  "access.turnOn": "Turn on Stasis",
+  "access.reopen": "Click “Quit & Reopen”",
+  "access.add": "Click “+” at the bottom left and choose Stasis",
+  "access.override": "Click “Override System Protections”",
+  "access.acknowledge": "Click every “OK”",
+  "access.allow": "Click “Allow System & App Protection Override”",
+  "access.password": "Enter your password",
+  "access.close": "Close",
+
   "list.separator": ", ",
 
   "settings.title": "Stasis settings",

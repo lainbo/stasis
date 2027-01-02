@@ -2,14 +2,13 @@
 
 #include "platform/Translation.h"
 #include "platform/macos/BackgroundCursor.h"
+#include "platform/macos/PrivacyPage.h"
 #include "platform/macos/ScreenContent.h"
 
 #include <QColorSpace>
 #include <QCursor>
-#include <QDesktopServices>
 #include <QGuiApplication>
 #include <QScreen>
-#include <QUrl>
 
 #import <AppKit/AppKit.h>
 #import <ScreenCaptureKit/ScreenCaptureKit.h>
@@ -328,8 +327,7 @@ void requestScreenCaptureAccess()
 {
     // 第一次调用时系统会把本程序加进权限列表，之后用户才能在系统设置里看到它。
     CGRequestScreenCaptureAccess();
-    QDesktopServices::openUrl(
-        QUrl(QStringLiteral("x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")));
+    openPrivacyPage(QStringLiteral("Privacy_ScreenCapture"));
 }
 
 QRect placeOnDesktop(const ScreenFrame &frame)

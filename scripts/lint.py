@@ -47,15 +47,15 @@ OTHER_NAMES = {
     "README.md": {
         "Applications", "System Settings", "Privacy & Security", "Open Anyway", "More info", "Run anyway", "Settings",
         "Apps", "Installed apps", "Pictures", "Login Items & Extensions", "Movies", "Videos", "Accessibility",
-        "Screen & System Audio Recording", "System & App Protection Override", "Choose Apps", "Always",
+        "Screen & System Audio Recording", "System & App Protection Override",
         "Override System Protections", "Device Control and Data Access", "Input Monitoring", "Stasis Local Development",
-        "Desktop development with C++", "x64 Native Tools Command Prompt for VS 2022", "1:1", "1", "一",
+        "Desktop development with C++", "x64 Native Tools Command Prompt for VS 2022", "1:1", "1", "一", "+",
     },
     "README.zh-Hans.md": {
         "应用程序", "系统设置", "隐私与安全性", "仍要打开", "更多信息", "仍要运行", "设置", "应用", "已安装的应用", "图片",
-        "登录项与扩展", "影片", "视频", "辅助功能", "录屏与系统录音", "系统与App保护覆盖", "选取App", "始终",
+        "登录项与扩展", "影片", "视频", "辅助功能", "录屏与系统录音", "系统与App保护覆盖",
         "覆盖系统保护", "输入监控", "Stasis Local Development", "使用 C++ 的桌面开发",
-        "x64 Native Tools Command Prompt for VS 2022", "1:1", "1", "一",
+        "x64 Native Tools Command Prompt for VS 2022", "1:1", "1", "一", "+",
     },
 }
 DOC_SUFFIXES = {".md", ".mdc", ".mdx", ".txt", ".rst", ".adoc"}

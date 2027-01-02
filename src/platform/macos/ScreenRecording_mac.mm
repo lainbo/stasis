@@ -4,16 +4,15 @@
 #include "platform/SoundMixer.h"
 #include "platform/Translation.h"
 #include "platform/macos/Mp4Settings.h"
+#include "platform/macos/PrivacyPage.h"
 #include "platform/macos/ScreenContent.h"
 
 #include <QByteArray>
-#include <QDesktopServices>
 #include <QDir>
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QImage>
 #include <QScreen>
-#include <QUrl>
 
 #import <AVFoundation/AVFoundation.h>
 
@@ -535,8 +534,7 @@ void requestMicrophoneAccess(std::function<void(bool)> done)
 
 void openMicrophoneSettings()
 {
-    QDesktopServices::openUrl(
-        QUrl(QStringLiteral("x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone")));
+    openPrivacyPage(QStringLiteral("Privacy_Microphone"));
 }
 
 } // namespace stasis::platform

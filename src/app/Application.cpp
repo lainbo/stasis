@@ -16,6 +16,7 @@
 #include "platform/Windowing.h"
 #include "settings/SettingsWindow.h"
 #include "trim/TrimWindow.h"
+#include "ui/AccessGuide.h"
 #include "ui/Alerts.h"
 #include "ui/Appearance.h"
 #include "ui/Language.h"
@@ -140,8 +141,10 @@ void Application::createMenu()
     });
     m_menu.addAction(tr("menu.settings"), this, &Application::openSettings);
     // 已经有权限时不显示。
-    QAction *elementAccessAction =
-        m_menu.addAction(tr("menu.allowElements"), qApp, [] { platform::requestElementAccess(); });
+    QAction *elementAccessAction = m_menu.addAction(tr("menu.allowElements"), qApp, [] {
+        platform::requestElementAccess();
+        ui::showAccessGuide(ui::Access::Elements);
+    });
     connect(&m_menu, &QMenu::aboutToShow, elementAccessAction,
             [elementAccessAction] { elementAccessAction->setVisible(!platform::hasElementAccess()); });
     m_menu.addSeparator();
@@ -280,8 +283,10 @@ void Application::captureScreens(const std::function<void(CaptureSession *)> &st
 
 void Application::showPermissionHelp()
 {
-    if (confirm(tr("alert.screenAccess"), tr("alert.screenAccess.detail"), tr("alert.openSystemSettings")))
+    if (confirm(tr("alert.screenAccess"), tr("alert.screenAccess.detail"), tr("alert.openSystemSettings"))) {
         platform::requestScreenCaptureAccess();
+        ui::showAccessGuide(ui::Access::Screen);
+    }
 }
 
 void Application::showShortcutProblems(const QStringList &problems)

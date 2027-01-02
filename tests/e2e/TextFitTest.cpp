@@ -4,6 +4,7 @@
 
 #include "capture/HistoryStrip.h"
 #include "platform/Translation.h"
+#include "ui/AccessGuide.h"
 #include "ui/Language.h"
 
 #include <QApplication>
@@ -13,6 +14,8 @@
 #include <QMenu>
 #include <QMessageBox>
 #include <QStackedWidget>
+
+#include <algorithm>
 
 using platform::tr;
 
@@ -46,6 +49,8 @@ private slots:
     void captureHintsFit();
     void recordingFits_data() { everyLanguage_data(); }
     void recordingFits();
+    void accessStepsFit_data() { everyLanguage_data(); }
+    void accessStepsFit();
     void pinsFit_data() { everyLanguage_data(); }
     void pinsFit();
     void historyStripFits_data() { everyLanguage_data(); }
@@ -405,6 +410,32 @@ void TextFitTest::captureHintsFit()
     check("没能识别文字", m_view);
     setMemoryFull(false);
     checkMessage("没有识别到文字", tr("alert.ok"), [this] { clickButton(toolbar(), tr("command.extractText")); });
+    verifyAllFit();
+}
+
+// 系统设置旁边的步骤。最长的在 800 像素高的屏幕上也要看得全。
+void TextFitTest::accessStepsFit()
+{
+    useLanguage();
+    systemSettingsOpen = true;
+    systemSettingsPlace = QRect(40, 0, 340, 500);
+    const auto checkSteps = [this](const QString &where, ui::Access access) {
+        ui::showAccessGuide(access);
+        QWidget *guide = nullptr;
+        QTRY_VERIFY((guide = scrollWindow("accessGuide")));
+        check(where, guide);
+        QVERIFY(guide->screen()->geometry().contains(guide->geometry()));
+        // 标题比步骤长时换行，不把编号和步骤撑开。
+        const QList<QLabel *> labels = guide->findChildren<QLabel *>();
+        const auto number = std::ranges::find(labels, "1", &QLabel::text);
+        QVERIFY(number != labels.end());
+        QVERIFY((*std::next(number))->x() - (*number)->x() < 30);
+    };
+    checkSteps("允许录屏的步骤", ui::Access::Screen);
+    checkSteps("允许显示按键的步骤", ui::Access::KeyPresses);
+    checkSteps("允许识别元素的步骤", ui::Access::Elements);
+    elementAccessNeedsAdding = true;
+    checkSteps("macOS 27.3 上允许识别元素的步骤", ui::Access::Elements);
     verifyAllFit();
 }
 

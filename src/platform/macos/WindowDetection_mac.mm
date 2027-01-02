@@ -1,8 +1,11 @@
 #include "platform/WindowDetection.h"
 
+#include "platform/macos/PrivacyPage.h"
 #include "platform/macos/WindowLevels.h"
 
 #include <QDeadlineTimer>
+#include <QOperatingSystemVersion>
+#include <QString>
 
 #import <AppKit/AppKit.h>
 #import <ApplicationServices/ApplicationServices.h>
@@ -185,6 +188,12 @@ bool hasElementAccess()
 void requestElementAccess()
 {
     AXIsProcessTrustedWithOptions((__bridge CFDictionaryRef) @{(__bridge id)kAXTrustedCheckOptionPrompt : @YES});
+    openPrivacyPage(QStringLiteral("Privacy_Accessibility"));
+}
+
+bool mustAddForElementAccess()
+{
+    return QOperatingSystemVersion::current() >= QOperatingSystemVersion(QOperatingSystemVersion::MacOS, 27, 3);
 }
 
 std::unique_ptr<ElementFinder> createElementFinder()

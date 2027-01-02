@@ -471,7 +471,7 @@ For test-only builds without keeping `Stasis.app` permissions, use an ad hoc sig
 cmake --preset debug -B build/adhoc -DSTASIS_CODESIGN_IDENTITY=-
 ```
 
-On first capture, click “Open system settings”, enable Stasis under “Privacy & Security → Screen & System Audio Recording”, and reopen when prompted. To reset and retest the flow:
+On first capture, click “Open system settings”, enable Stasis under “Privacy & Security → Screen & System Audio Recording”, and reopen when prompted. The steps appear next to System Settings, as they do for the two permissions below. To reset and retest the flow:
 
 ```bash
 tccutil reset ScreenCapture com.stasis.Stasis
@@ -479,9 +479,9 @@ tccutil reset ScreenCapture com.stasis.Stasis
 
 #### Detect Elements in Windows
 
-Whole-window detection uses only Screen Recording permission. For buttons, text, and images inside windows, click the menu bar icon → “Allow detecting buttons and images in windows…” (hidden once granted):
+Whole-window detection uses only Screen Recording permission. For buttons, text, and images inside windows, click the menu bar icon → “Allow detecting buttons and images in windows…” (hidden once granted), which opens the matching permission page:
 
-- **macOS 27.3+**: Add Stasis under “Privacy & Security → System & App Protection Override”. Prefer “Choose Apps” set to “Always” for specific apps — “Override System Protections” grants full-Mac control and is unnecessary.
+- **macOS 27.3+**: Click “+” under “Privacy & Security → System & App Protection Override” to add Stasis, then click “Override System Protections” and confirm each item to detect elements in every app. macOS grants Stasis full-Mac control as a result.
 - **Earlier macOS**: Enable Stasis under “Privacy & Security” → “Accessibility” (named “Device Control and Data Access” on macOS 27.0–27.2).
 
 #### Show Keystrokes in Recordings

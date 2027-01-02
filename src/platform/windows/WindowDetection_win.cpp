@@ -225,6 +225,11 @@ void requestElementAccess()
 {
 }
 
+bool mustAddForElementAccess()
+{
+    return false;
+}
+
 std::unique_ptr<ElementFinder> createElementFinder()
 {
     return std::make_unique<AutomationFinder>();

@@ -1,11 +1,10 @@
 #include "platform/KeyPresses.h"
 
 #include "platform/macos/KeyCodes.h"
+#include "platform/macos/PrivacyPage.h"
 
 #include <QChar>
-#include <QDesktopServices>
 #include <QString>
-#include <QUrl>
 
 #include <optional>
 #include <utility>
@@ -104,8 +103,7 @@ void requestKeyPressAccess()
 {
     // 第一次调用时系统会把本程序加进权限列表，之后用户才能在系统设置里看到它。
     CGRequestListenEventAccess();
-    QDesktopServices::openUrl(
-        QUrl(QStringLiteral("x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent")));
+    openPrivacyPage(QStringLiteral("Privacy_ListenEvent"));
 }
 
 } // namespace stasis::platform
