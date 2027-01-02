@@ -181,7 +181,7 @@ void TextFitTest::settingsFit()
 
     Shortcuts::shared()->setShortcut(earlierCaptureCommand(), {});
     openSettingsPage(tr("settings.screenshots.title"));
-    check("没有接着改上一张截图的快捷键", m_settings.get());
+    check("没有翻到上一张截过的图的快捷键", m_settings.get());
     checkMessage("清空历史截图", tr("alert.cancel"),
                  [this] { clickPushButton(m_settings.get(), tr("settings.archive.clear.button")); });
 

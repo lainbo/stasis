@@ -158,7 +158,7 @@ void ExactSelectionTest::pinShowsEveryPixel()
     openAt(gradientFrame(), kSelection);
     typeSize(size);
     const QImage image = exported();
-    clickButton(toolbar(), "固定在屏幕");
+    clickButton(toolbar(), "贴到屏幕上");
     QCOMPARE(pins().size(), 1);
     PinnedImage *pin = pins().first();
     // 窗口的大小是整数个逻辑像素，比图片多出来的地方是透明的，图片没有拉伸。

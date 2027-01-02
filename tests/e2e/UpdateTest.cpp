@@ -295,7 +295,7 @@ void UpdateTest::updatesAreInstalledAutomatically()
     QVERIFY(updateControl<QPushButton>("update"));
     QCOMPARE(updateControl<QPushButton>("update")->text(), "立即更新");
     finishDownload();
-    QCOMPARE(updateStatus(), "0.2.0 已准备好，重启就能用上");
+    QCOMPARE(updateStatus(), "0.2.0 已准备好，重启 Stasis 就能用上");
     QCOMPARE(clippedUpdateTexts(), QStringList());
     QCOMPARE(updateProblem(), "");
     m_settings->close();
@@ -317,10 +317,10 @@ void UpdateTest::manualCheckDoesNotRestartByItself()
     QCOMPARE(updateStatus(), "正在下载 0.2.0…");
     QVERIFY(updateControl<QPushButton>("update"));
     QCOMPARE(updateControl<QPushButton>("update")->text(), "立即更新");
-    QCOMPARE(updateEffect(), "下载完自动重启，固定在屏幕上的图片不会保留。");
+    QCOMPARE(updateEffect(), "下载完自动重启 Stasis，屏幕上的贴图不会保留。");
     QVERIFY(!updateControl<QPushButton>("check")->isEnabled());
     finishDownload();
-    QCOMPARE(updateStatus(), "0.2.0 已准备好，重启就能用上");
+    QCOMPARE(updateStatus(), "0.2.0 已准备好，重启 Stasis 就能用上");
     QCOMPARE(FakeInstaller::current->installs, 0);
     QCOMPARE(restart.count(), 0);
 }
@@ -338,7 +338,7 @@ void UpdateTest::updateCanBeRequestedWhileDownloading()
     QCOMPARE(updateStatus(), "正在下载 0.2.0…");
     QVERIFY(updateControl<QPushButton>("update"));
     QCOMPARE(updateControl<QPushButton>("update")->text(), "立即更新");
-    QCOMPARE(updateEffect(), "下载完自动重启，固定在屏幕上的图片不会保留。");
+    QCOMPARE(updateEffect(), "下载完自动重启 Stasis，屏幕上的贴图不会保留。");
     QCOMPARE(clippedUpdateTexts(), QStringList());
     QVERIFY(!updateControl<QPushButton>("check")->isEnabled());
 
@@ -361,7 +361,7 @@ void UpdateTest::updateCanBeRequestedWhileDownloading()
     QCOMPARE(updateStatus(), "正在安装 0.3.0…");
     QVERIFY(updateControl<QPushButton>("update"));
     QCOMPARE(updateControl<QPushButton>("update")->text(), "重启以更新");
-    QCOMPARE(updateEffect(), "重启后，固定在屏幕上的图片不会保留。");
+    QCOMPARE(updateEffect(), "重启 Stasis 后，屏幕上的贴图不会保留。");
     QCOMPARE(clippedUpdateTexts(), QStringList());
     QVERIFY(!updateControl<QPushButton>("check")->isEnabled());
     clickPushButton(m_settings.get(), "重启以更新");
@@ -419,7 +419,7 @@ void UpdateTest::downloadedUpdateCanWaitForUser()
     FakeHttpRequest::answer(latestRelease("0.2.0"));
     QCOMPARE(updateStatus(), "正在下载 0.2.0…");
     finishDownload();
-    QCOMPARE(updateStatus(), "0.2.0 已准备好，重启就能用上");
+    QCOMPARE(updateStatus(), "0.2.0 已准备好，重启 Stasis 就能用上");
     m_settings->close();
     passIdleTime();
     QCOMPARE(FakeInstaller::current->installs, 0);
@@ -446,22 +446,22 @@ void UpdateTest::downloadedUpdateIsKept()
     passHour();
     FakeHttpRequest::answer(latestRelease("0.2.0"));
     QVERIFY(!FakeHttpRequest::current);
-    QCOMPARE(updateStatus(), "0.2.0 已准备好，重启就能用上");
+    QCOMPARE(updateStatus(), "0.2.0 已准备好，重启 Stasis 就能用上");
     clickPushButton(m_settings.get(), "检查更新");
     QCOMPARE(updateStatus(), "正在检查…");
     FakeHttpRequest::answer(latestRelease("0.2.0"));
     QVERIFY(!FakeHttpRequest::current);
-    QCOMPARE(updateStatus(), "0.2.0 已准备好，重启就能用上");
+    QCOMPARE(updateStatus(), "0.2.0 已准备好，重启 Stasis 就能用上");
     QCOMPARE(updateProblem(), "");
 
     clickPushButton(m_settings.get(), "检查更新");
     FakeHttpRequest::answer({.error = "没有网络"});
-    QCOMPARE(updateStatus(), "0.2.0 已准备好，重启就能用上");
+    QCOMPARE(updateStatus(), "0.2.0 已准备好，重启 Stasis 就能用上");
     QCOMPARE(updateProblem(), "检查失败：没有网络");
     QCOMPARE(clippedUpdateTexts(), QStringList());
     clickPushButton(m_settings.get(), "检查更新");
     FakeHttpRequest::answer({.status = 404, .body = "Not Found"});
-    QCOMPARE(updateStatus(), "0.2.0 已准备好，重启就能用上");
+    QCOMPARE(updateStatus(), "0.2.0 已准备好，重启 Stasis 就能用上");
     QCOMPARE(updateProblem(), "检查失败：GitHub 返回错误 404，过一会儿再试");
     // 查不到最新的版本时，下载好的仍然可以安装。
     clickPushButton(m_settings.get(), "重启以更新");
@@ -481,15 +481,15 @@ void UpdateTest::newerVersionReplacesDownloadedOne()
     clickUpdateOption("自动下载更新");
     clickUpdateOption("自动下载更新");
     finishDownload();
-    QCOMPARE(updateStatus(), "0.2.0 已准备好，重启就能用上");
+    QCOMPARE(updateStatus(), "0.2.0 已准备好，重启 Stasis 就能用上");
     passHour();
     QVERIFY(FakeHttpRequest::current);
     // 自动检查时照样可以安装下载好的。
-    QCOMPARE(updateStatus(), "0.2.0 已准备好，重启就能用上");
+    QCOMPARE(updateStatus(), "0.2.0 已准备好，重启 Stasis 就能用上");
     FakeHttpRequest::answer(latestRelease("0.3.0"));
     QCOMPARE(FakeHttpRequest::current->url, packageUrl("0.3.0"));
     finishDownload();
-    QCOMPARE(updateStatus(), "0.3.0 已准备好，重启就能用上");
+    QCOMPARE(updateStatus(), "0.3.0 已准备好，重启 Stasis 就能用上");
     clickUpdate("重启以更新", "0.3.0");
     QCOMPARE(FakeInstaller::current->version, "0.3.0");
     QCOMPARE(FakeInstaller::current->installs, 1);
@@ -523,7 +523,7 @@ void UpdateTest::withdrawnVersionIsNotInstalled()
     clickPushButton(m_settings.get(), "检查更新");
     FakeHttpRequest::answer(latestRelease("0.3.0"));
     finishDownload();
-    QCOMPARE(updateStatus(), "0.3.0 已准备好，重启就能用上");
+    QCOMPARE(updateStatus(), "0.3.0 已准备好，重启 Stasis 就能用上");
     QCOMPARE(restart.count(), 0);
 }
 
@@ -757,26 +757,26 @@ void UpdateTest::updateButtonFollowsStage()
 {
     offerUpdate();
     QCOMPARE(updateControl<QPushButton>("update")->text(), "立即更新");
-    QCOMPARE(updateEffect(), "下载完自动重启，固定在屏幕上的图片不会保留。");
-    QVERIFY(showsText("几分钟没有截图，也没有开着设置和固定的图片时，安装并重启。"));
+    QCOMPARE(updateEffect(), "下载完自动重启 Stasis，屏幕上的贴图不会保留。");
+    QVERIFY(showsText("几分钟没有截图，Stasis 的窗口和贴图也都关着时，自动安装并重启 Stasis。"));
     QCOMPARE(clippedUpdateTexts(), QStringList());
 
     clickUpdateOption("自动下载更新");
     QCOMPARE(updateStatus(), "正在下载 0.2.0…");
     QVERIFY(updateControl<QPushButton>("update"));
     QCOMPARE(updateControl<QPushButton>("update")->text(), "立即更新");
-    QCOMPARE(updateEffect(), "下载完自动重启，固定在屏幕上的图片不会保留。");
+    QCOMPARE(updateEffect(), "下载完自动重启 Stasis，屏幕上的贴图不会保留。");
     QCOMPARE(clippedUpdateTexts(), QStringList());
     FakeHttpRequest::answer({.status = 200, .body = kPackage});
     QCOMPARE(updateStatus(), "正在安装 0.2.0…");
     QVERIFY(updateControl<QPushButton>("update"));
     QCOMPARE(updateControl<QPushButton>("update")->text(), "重启以更新");
-    QCOMPARE(updateEffect(), "重启后，固定在屏幕上的图片不会保留。");
+    QCOMPARE(updateEffect(), "重启 Stasis 后，屏幕上的贴图不会保留。");
     QCOMPARE(clippedUpdateTexts(), QStringList());
     FakeInstaller::finish();
-    QCOMPARE(updateStatus(), "0.2.0 已准备好，重启就能用上");
+    QCOMPARE(updateStatus(), "0.2.0 已准备好，重启 Stasis 就能用上");
     QCOMPARE(updateControl<QPushButton>("update")->text(), "重启以更新");
-    QCOMPARE(updateEffect(), "重启后，固定在屏幕上的图片不会保留。");
+    QCOMPARE(updateEffect(), "重启 Stasis 后，屏幕上的贴图不会保留。");
     QCOMPARE(clippedUpdateTexts(), QStringList());
 }
 
@@ -878,7 +878,7 @@ void UpdateTest::updateWaitsForCapture()
     FakeHttpRequest::answer({.status = 200, .body = kPackage});
     m_updater->setCapturing(true);
     FakeInstaller::finish();
-    QCOMPARE(updateStatus(), "0.2.0 已准备好，截图或录屏结束后自动重启");
+    QCOMPARE(updateStatus(), "0.2.0 已准备好，截图或录屏结束后 Stasis 会自动重启");
     QVERIFY(!updateControl<QPushButton>("update"));
     QCOMPARE(updateEffect(), "");
     QCOMPARE(clippedUpdateTexts(), QStringList());
@@ -888,7 +888,7 @@ void UpdateTest::updateWaitsForCapture()
     m_updater->setCapturing(false);
     m_updater->setCapturing(true);
     FakeHttpRequest::answer(latestRelease("0.2.0"));
-    QCOMPARE(updateStatus(), "0.2.0 已准备好，截图或录屏结束后自动重启");
+    QCOMPARE(updateStatus(), "0.2.0 已准备好，截图或录屏结束后 Stasis 会自动重启");
     QCOMPARE(restart.count(), 0);
     // 录屏可能很久，这期间又发布了更新的版本。
     m_updater->setCapturing(false);

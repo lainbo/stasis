@@ -130,10 +130,10 @@ void ControlsTest::choicesShareOneRow()
     QCOMPARE(colorOf("AVIF"), chosen);
     QVERIFY(halfway != before && halfway != row->grab().toImage());
     QCOMPARE(colorOf("PNG"), other);
-    QCOMPARE(formatDetail(), "画面稍有损失，照片多时文件最小");
+    QCOMPARE(formatDetail(), "画面稍有损失，照片的文件最小，旧软件可能打不开");
     // 再打开时停在选好的一项上。
     openSettingsPage("截图");
-    QCOMPARE(formatDetail(), "画面稍有损失，照片多时文件最小");
+    QCOMPARE(formatDetail(), "画面稍有损失，照片的文件最小，旧软件可能打不开");
     row = choice("PNG")->parentWidget();
     QCOMPARE(colorOf("AVIF"), chosen);
 }

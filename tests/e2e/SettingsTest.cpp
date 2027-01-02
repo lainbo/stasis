@@ -422,8 +422,8 @@ void SettingsTest::settingsAreGrouped()
 
     const QSize size = m_settings->size();
     const auto shows = [this](bool capture, bool tools) {
-        return std::ranges::all_of(QStringList{"截图", "固定剪贴板里的图片", "历史截图", "恢复上次的选区",
-                                               "接着改上一张截图", "长截图", "固定在屏幕", "复制识别到的文字", "保存",
+        return std::ranges::all_of(QStringList{"截图", "从剪贴板贴图", "历史截图", "恢复上次的选区",
+                                               "翻到上一张截过的图", "长截图", "贴到屏幕上", "复制识别到的文字", "保存",
                                                "复制"},
                                    [&](const QString &name) { return showsShortcut(name) == capture; })
             && std::ranges::all_of(toolSpecs(),
@@ -450,34 +450,35 @@ void SettingsTest::everyGroupIsExplained()
                           "在任何程序里都能用",
                           "截图",
                           "全屏截图",
-                          "固定剪贴板里的图片",
+                          "从剪贴板贴图",
                           "历史截图",
-                          "画面和选区",
-                          "开始截图后就能用，不用先框选",
+                          "开始截图后",
+                          "不用先选截图区域就能用",
                           "恢复上次的选区",
-                          "只识别整个窗口",
-                          "框选截图区域之前可用",
-                          "显示鼠标指针",
-                          "接着改上一张截图",
-                          "接着改下一张截图",
+                          "只框出整个窗口",
+                          "选截图区域之前可用。按一下，不再框出窗口里的按钮和图片；再按一下恢复",
+                          "截图里带上鼠标指针",
+                          "翻到上一张截过的图",
+                          "翻到下一张截过的图",
                           "处理截图",
-                          "选好截图区域后可用，其中固定、复制文字、保存和复制不用先选",
+                          "选好截图区域后可用。贴图、复制文字、保存和复制不选也能用，处理的是蓝框里的画面。",
                           "长截图",
                           "录屏",
                           "延时截图",
-                          "固定在屏幕",
+                          "贴到屏幕上",
                           "复制识别到的文字",
                           "保存",
                           "复制"}));
 
     // 有两行字的一行，下面还能再显示不能用的原因。
-    changeShortcut("只识别整个窗口", Qt::Key_C);
+    changeShortcut("只框出整个窗口", Qt::Key_C);
     QCoreApplication::processEvents();
     const QStringList texts = shownTexts();
-    const auto first = texts.indexOf("只识别整个窗口");
+    const auto first = texts.indexOf("只框出整个窗口");
     QCOMPARE(texts.mid(first, 3),
-             (QStringList{"只识别整个窗口", "框选截图区域之前可用", "C 已用于“复制颜色”，请换一个"}));
-    QCOMPARE(textProblems(shortcutRow("只识别整个窗口")), QStringList());
+             (QStringList{"只框出整个窗口", "选截图区域之前可用。按一下，不再框出窗口里的按钮和图片；再按一下恢复",
+                          "“C”已用于“复制颜色”，请换一个"}));
+    QCOMPARE(textProblems(shortcutRow("只框出整个窗口")), QStringList());
 
     openSettingsPage("工具栏");
     QCOMPARE(shownTexts(),
@@ -587,10 +588,11 @@ void SettingsTest::historyHintFollowsShortcut()
 {
     openSettingsPage("截图");
     // 两种留着的截图各有一段说明，看得出区别。
-    QCOMPARE(shownTexts().mid(shownTexts().indexOf("历史截图"), 2),
-             (QStringList{"历史截图",
-                          "复制、保存或固定的截图会存在这台电脑上，退出 Stasis 以后还在。按快捷键或者从 Stasis "
-                          "的菜单里打开，点一张就再复制一次。"}));
+    QCOMPARE(
+        shownTexts().mid(shownTexts().indexOf("历史截图"), 2),
+        (QStringList{"历史截图",
+                     "复制、保存或贴到屏幕上的截图会存在这台电脑上，退出 Stasis 以后还在。按“历史截图”的快捷键，或者从 "
+                     "Stasis 的菜单里打开，点一张就能再复制一次。"}));
     const auto hint = [this] {
         const QStringList texts = shownTexts();
         return texts.at(texts.indexOf("接着改截过的图") + 1);
@@ -599,17 +601,17 @@ void SettingsTest::historyHintFollowsShortcut()
         Shortcuts::shared()->setShortcut(earlierCaptureCommand(), shortcut);
         QCoreApplication::processEvents();
     };
-    QCOMPARE(hint(), "截图时按 , 打开上一张截过的图，选区和标注都在，能接着改。退出 Stasis 后清空。");
+    QCOMPARE(hint(), "截图时按“,”翻到上一张，截图区域和标注都还能改。退出 Stasis 后清空，“历史截图”不受影响。");
     change(Qt::Key_F5);
-    QCOMPARE(hint(), "截图时按 F5 打开上一张截过的图，选区和标注都在，能接着改。退出 Stasis 后清空。");
+    QCOMPARE(hint(), "截图时按“F5”翻到上一张，截图区域和标注都还能改。退出 Stasis 后清空，“历史截图”不受影响。");
 
     change({});
-    const QString unset = "在“快捷键”里设好“接着改上一张截图”，截图时就能打开截过的图接着改。";
+    const QString unset = "在“快捷键”里设好“翻到上一张截过的图”，截图时就能打开截过的图接着改。";
     QCOMPARE(hint(), unset);
     change(Qt::MetaModifier | Qt::ControlModifier | Qt::AltModifier | Qt::ShiftModifier | Qt::Key_F12);
     QCOMPARE(hint(),
-             nativeKeys(
-                 "截图时按 Ctrl+Cmd+Opt+Shift+F12 打开上一张截过的图，选区和标注都在，能接着改。退出 Stasis 后清空。"));
+             nativeKeys("截图时按“Ctrl+Cmd+Opt+Shift+F12”翻到上一张，截图区域和标注都还能改。退出 Stasis "
+                        "后清空，“历史截图”不受影响。"));
     // 一行放不下时换行，不会截断。
     for (QLabel *label : shownContent()->findChildren<QLabel *>()) {
         if (label->text() == hint()) {

@@ -102,7 +102,7 @@ private:
 
 namespace {
 
-const QString kKeepOption = "把复制、保存和固定的截图存进历史截图";
+const QString kKeepOption = "把复制、保存和贴到屏幕上的截图存进历史截图";
 constexpr qint64 kDay = 24 * 60 * 60 * 1000;
 
 platform::ScreenFrame solidFrame(const QColor &color)
@@ -200,7 +200,7 @@ QString HistoryStripTest::emptyText() const
 void HistoryStripTest::finishedCapturesAreKept_data()
 {
     QTest::addColumn<QString>("way");
-    for (const QString &way : {"复制", "保存", "固定在屏幕"})
+    for (const QString &way : {"复制", "保存", "贴到屏幕上"})
         QTest::newRow(qPrintable(way)) << way;
 }
 
@@ -560,7 +560,7 @@ void HistoryStripTest::emptyStripExplains()
 {
     toggle();
     QVERIFY(historyStrip()->isVisible());
-    QCOMPARE(emptyText(), "还没有历史截图。复制、保存或固定的截图会出现在这里。");
+    QCOMPARE(emptyText(), "还没有历史截图。复制、保存或贴到屏幕上的截图会出现在这里。");
     toggle();
     takeCapture(plainFrame());
     toggle();
@@ -772,7 +772,7 @@ void HistoryStripTest::buttonsAppearUnderMouse()
         }
         return names;
     };
-    const QStringList names{"固定在屏幕", "另存为文件", "从历史截图里删除"};
+    const QStringList names{"贴到屏幕上", "另存为文件", "从历史截图里删除"};
     hover(historyStrip()->findChild<QLabel *>("title"));
     QCOMPARE(shown(0), QStringList());
     hover(cards().at(0));

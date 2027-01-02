@@ -264,7 +264,7 @@ Open settings from the menu bar icon → “Settings…” (or right-click the s
 
 ### Shortcuts
 
-Tool shortcuts toggle tools open/closed after selecting an area (also work when annotating pinned images). “Restore last selection”, “Show mouse pointer”, past-screenshot editing, “Pin to screen”, “Copy recognized text”, “Save”, and “Copy” work immediately upon starting capture; “Detect windows only” works before selecting. Hover any toolbar button to inspect its shortcut.
+Tool shortcuts toggle tools open/closed after selecting an area (also work when annotating pinned images). “Restore last selection”, “Include mouse pointer”, past-screenshot editing, “Pin to screen”, “Copy recognized text”, “Save”, and “Copy” work immediately upon starting capture; “Frame whole windows only” works before selecting. Hover any toolbar button to inspect its shortcut.
 
 | Action | Default (macOS) | Scope |
 |---|---|---|
@@ -273,9 +273,9 @@ Tool shortcuts toggle tools open/closed after selecting an area (also work when 
 | Pin copied image | `Ctrl+Opt+V` | Global |
 | Screenshot history | `Ctrl+Opt+H` | Global |
 | Restore last selection | `Space` | Before/after selection |
-| Detect windows only | `Tab` | Before selection |
-| Show mouse pointer | `` ` `` | Before/after selection |
-| Edit previous / next screenshot | `,` / `.` | Before/after selection |
+| Frame whole windows only | `Tab` | Before selection |
+| Include mouse pointer | `` ` `` | Before/after selection |
+| Back to previous / Forward to next screenshot | `,` / `.` | Before/after selection |
 | Arrow, Line, Rectangle, Ellipse, Spotlight, Text, Number, Highlighter, Redact | `1` – `9` | After selection / pins |
 | Pen | `0` | After selection / pins |
 | Scrolling capture / Record screen / Delayed capture | `L` / `R` / `T` | After selection |

@@ -98,7 +98,7 @@ void RestoreShortcutTest::takenDefaultCannotBeRestored()
     changeShortcut("长截图", Qt::Key_J);
     changeShortcut("录屏", Qt::Key_L);
     QTest::mouseClick(restoreButton("长截图"), Qt::LeftButton);
-    QCOMPARE(shortcutProblem("长截图"), "L 已用于“录屏”，请换一个");
+    QCOMPARE(shortcutProblem("长截图"), "“L”已用于“录屏”，请换一个");
     QCOMPARE(shownShortcut("长截图"), "J");
 
     changeShortcut("截图", Qt::Key_F1);
@@ -152,13 +152,13 @@ void RestoreShortcutTest::swappedGlobalShortcutsCanBeRestored()
     const QKeySequence capture = captureCommand().defaultShortcut;
     const QKeySequence pin = pinCopiedCommand().defaultShortcut;
     changeShortcut("截图", Qt::Key_F1);
-    changeShortcut("固定剪贴板里的图片", capture[0].key(), capture[0].keyboardModifiers());
+    changeShortcut("从剪贴板贴图", capture[0].key(), capture[0].keyboardModifiers());
     changeShortcut("截图", pin[0].key(), pin[0].keyboardModifiers());
     QCOMPARE(registeredShortcut(captureCommand()), pin);
     QCOMPARE(registeredShortcut(pinCopiedCommand()), capture);
     restoreDefaultShortcuts("恢复默认");
     QCOMPARE(shortcutProblem("截图"), "");
-    QCOMPARE(shortcutProblem("固定剪贴板里的图片"), "");
+    QCOMPARE(shortcutProblem("从剪贴板贴图"), "");
     QCOMPARE(registeredShortcut(captureCommand()), capture);
     QCOMPARE(registeredShortcut(pinCopiedCommand()), pin);
 }
@@ -174,7 +174,7 @@ void RestoreShortcutTest::takenDefaultGlobalShortcutIsReported()
     // 刚才在“标注”里，切回来才看得到原因。
     QCOMPARE(shownShortcut("截图"), nativeKeys("Ctrl+Opt+A"));
     QCOMPARE(shortcutProblem("截图"), nativeKeys("Ctrl+Opt+A 不能用，可能被其他程序占用了，请换一个"));
-    QCOMPARE(shortcutProblem("固定剪贴板里的图片"), "");
+    QCOMPARE(shortcutProblem("从剪贴板贴图"), "");
     QCOMPARE(registeredShortcut(captureCommand()), QKeySequence());
     changeShortcut("截图", Qt::Key_F1);
     QCOMPARE(shortcutProblem("截图"), "");

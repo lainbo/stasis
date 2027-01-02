@@ -64,7 +64,7 @@ void PinTest::pinAppearsInPlace()
     if (middleClick)
         QTest::mouseClick(m_overlay, Qt::MiddleButton, {}, {300, 150});
     else
-        clickButton(toolbar(), "固定在屏幕");
+        clickButton(toolbar(), "贴到屏幕上");
     QCOMPARE(finished.count(), 1);
     QTRY_VERIFY(!m_overlay->isVisible());
     QVERIFY(previousAppRestored);
@@ -121,7 +121,7 @@ void PinTest::longCaptureCanBePinned()
     QVERIFY(scrollToolbar());
     QVERIFY(pins().isEmpty());
     if (way == 0) {
-        clickButton(scrollToolbar(), "固定在屏幕");
+        clickButton(scrollToolbar(), "贴到屏幕上");
     } else if (way == 1) {
         FakeOutsideClicks::press(Qt::MiddleButton, {300, 200});
         QVERIFY(!FakeOutsideClicks::reachedPage);

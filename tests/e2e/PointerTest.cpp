@@ -4,7 +4,7 @@
 
 #include <algorithm>
 
-// 在截图里显示鼠标指针。
+// 在截图里截图里带上鼠标指针。
 class PointerTest : public Fixture {
     Q_OBJECT
 
@@ -412,18 +412,18 @@ void PointerTest::pointerKeyCanBeChanged()
 {
     const platform::ScreenFrame frame = withPointer(plainFrame(), QPoint(450, 300) * kScale);
     openShortcuts();
-    QCOMPARE(shownShortcut("显示鼠标指针"), "`");
+    QCOMPARE(shownShortcut("截图里带上鼠标指针"), "`");
     changeShortcut("箭头", Qt::Key_QuoteLeft);
-    QCOMPARE(shortcutProblem("箭头"), "` 已用于“显示鼠标指针”，请换一个");
+    QCOMPARE(shortcutProblem("箭头"), "“`”已用于“截图里带上鼠标指针”，请换一个");
     // 框选前就有用处的键，只有选好区域以后才用的功能可以用。
     changeShortcut("箭头", Qt::Key_C);
     QCOMPARE(shownShortcut("箭头"), "C");
     changeShortcut("箭头", Qt::Key_1);
-    changeShortcut("显示鼠标指针", Qt::Key_K);
-    QCOMPARE(shownShortcut("显示鼠标指针"), "K");
+    changeShortcut("截图里带上鼠标指针", Qt::Key_K);
+    QCOMPARE(shownShortcut("截图里带上鼠标指针"), "K");
     openWithSelection(frame);
     // 只有快捷键，工具栏上没有按钮。
-    QVERIFY(!buttonIn(toolbar(), "显示鼠标指针"));
+    QVERIFY(!buttonIn(toolbar(), "截图里带上鼠标指针"));
     const QImage plain = exported();
     togglePointer();
     QCOMPARE(difference(exported(), plain), "");

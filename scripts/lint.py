@@ -87,7 +87,7 @@ TEXT_LOOKUP = re.compile(r'\b(?:(?:tr|QT_TR_NOOP)\(|translate\(\s*"[^"]*",)\s*$'
 ENGLISH = Path("translations/en.json")
 CHINESE = Path("translations/zh-Hans.json")
 # 用户看不懂的说法，和现在统一用的说法。
-REPLACED_WORDS = {"以前的截图": "历史截图"}
+REPLACED_WORDS = {"以前的截图": "历史截图", "固定在屏幕": "贴到屏幕上"}
 
 errors = []
 

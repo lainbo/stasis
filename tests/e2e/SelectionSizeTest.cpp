@@ -74,7 +74,7 @@ void SelectionSizeTest::typedSizeIsExact()
 
     openAt(frame, selection);
     typeSize(size);
-    clickButton(toolbar(), "固定在屏幕");
+    clickButton(toolbar(), "贴到屏幕上");
     QCOMPARE(pins().size(), 1);
     PinnedImage *pin = pins().first();
     QCOMPARE(pin->pos(), selection.topLeft());

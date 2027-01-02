@@ -43,7 +43,7 @@ private:
     QImage shownArea(const QString &area) const { return m_settings->findChild<QWidget *>(area)->grab().toImage(); }
 
     const QString kDefault = "箭头、直线 矩形、圆形、聚光灯 文字 序号 画笔 荧光笔 马赛克 | 撤销 重做 | 长截图 录屏 | "
-                             "退出截图 固定在屏幕 复制识别到的文字 保存 复制";
+                             "退出截图 贴到屏幕上 复制识别到的文字 保存 复制";
     const QString kButtons = "toolbarButtons";
     const QString kAvailable = "availableButtons";
 };
@@ -103,7 +103,7 @@ void ToolbarTest::delayedCaptureIsHiddenByDefault()
 {
     QCOMPARE(buttonsOf(toolbar()),
              "箭头 矩形 文字 序号 画笔 荧光笔 马赛克 | 撤销 重做 | 长截图 录屏 | "
-             "退出截图 固定在屏幕 复制识别到的文字 保存 复制");
+             "退出截图 贴到屏幕上 复制识别到的文字 保存 复制");
     QTest::keyClick(m_overlay, Qt::Key_T);
     QVERIFY(m_overlay->findChild<CaptureToolbar *>("delayMenu")->isVisible());
 
@@ -125,14 +125,14 @@ void ToolbarTest::buttonsCanBeRemovedAndAdded()
     click(kButtons, "箭头、直线");
     click(kAvailable, "延时截图");
     const QString changed = "矩形、圆形、聚光灯 文字 序号 画笔 马赛克 | 撤销 重做 | 长截图 录屏 | "
-                            "退出截图 固定在屏幕 复制识别到的文字 保存 复制 延时截图";
+                            "退出截图 贴到屏幕上 复制识别到的文字 保存 复制 延时截图";
     QCOMPARE(arranged(), changed);
     QCOMPARE(available(), "| 箭头、直线 荧光笔");
 
     openWithSelection();
     QCOMPARE(buttonsOf(toolbar()),
              "矩形 文字 序号 画笔 马赛克 | 撤销 重做 | 长截图 录屏 | "
-             "退出截图 固定在屏幕 复制识别到的文字 保存 复制 延时截图");
+             "退出截图 贴到屏幕上 复制识别到的文字 保存 复制 延时截图");
     clickButton(toolbar(), "延时截图");
     QVERIFY(m_overlay->findChild<CaptureToolbar *>("delayMenu")->isVisible());
     clickButton(toolbar(), "延时截图");
@@ -154,11 +154,11 @@ void ToolbarTest::buttonsCanBeDragged()
     dragTo(cell(kButtons, "文字"), "录屏", true);
     QCOMPARE(arranged(),
              "复制 箭头、直线 矩形、圆形、聚光灯 序号 画笔 荧光笔 马赛克 | 撤销 重做 | 长截图 录屏 文字 | "
-             "退出截图 固定在屏幕 复制识别到的文字 保存");
+             "退出截图 贴到屏幕上 复制识别到的文字 保存");
     // 从下面直接拖到想放的位置。
     dragTo(cell(kAvailable, "延时截图"), "录屏");
     const QString changed = "复制 箭头、直线 矩形、圆形、聚光灯 序号 画笔 荧光笔 马赛克 | 撤销 重做 | "
-                            "长截图 延时截图 录屏 文字 | 退出截图 固定在屏幕 复制识别到的文字 保存";
+                            "长截图 延时截图 录屏 文字 | 退出截图 贴到屏幕上 复制识别到的文字 保存";
     QCOMPARE(arranged(), changed);
     QCOMPARE(available(), "|");
 
@@ -227,7 +227,7 @@ void ToolbarTest::buttonsCanBeDragged()
     openWithSelection();
     QCOMPARE(buttonsOf(toolbar()),
              "复制 箭头 矩形 序号 荧光笔 马赛克 | 撤销 重做 | 长截图 延时截图 录屏 文字 | "
-             "退出截图 固定在屏幕 复制识别到的文字 保存");
+             "退出截图 贴到屏幕上 复制识别到的文字 保存");
 }
 
 void ToolbarTest::separatorsCanBeAdded()
@@ -245,11 +245,11 @@ void ToolbarTest::separatorsCanBeAdded()
     QTest::mouseClick(cellsIn(kButtons)[8], Qt::LeftButton);
     QCOMPARE(arranged(),
              "箭头、直线 矩形、圆形、聚光灯 | 文字 序号 画笔 荧光笔 马赛克 撤销 重做 | 长截图 录屏 | "
-             "退出截图 固定在屏幕 复制识别到的文字 保存 | 复制");
+             "退出截图 贴到屏幕上 复制识别到的文字 保存 | 复制");
     openWithSelection();
     QCOMPARE(buttonsOf(toolbar()),
              "箭头 矩形 | 文字 序号 画笔 荧光笔 马赛克 撤销 重做 | 长截图 录屏 | "
-             "退出截图 固定在屏幕 复制识别到的文字 保存 | 复制");
+             "退出截图 贴到屏幕上 复制识别到的文字 保存 | 复制");
 }
 
 // 点一下就恢复，不再问一次。
@@ -398,7 +398,7 @@ void ToolbarTest::longCaptureFollowsToolbar()
     startLongCapture(page);
     QCOMPARE(buttonsOf(scrollToolbar()),
              "箭头 矩形 文字 序号 画笔 荧光笔 马赛克 | 长截图 纵向 横向 录屏 | "
-             "退出截图 固定在屏幕 复制识别到的文字 保存 复制");
+             "退出截图 贴到屏幕上 复制识别到的文字 保存 复制");
     QSettings().setValue(
         "toolbar/buttons",
         QStringList{"undo", "separator", "copy", "longCapture", "separator", "leave", "separator", "redo"});

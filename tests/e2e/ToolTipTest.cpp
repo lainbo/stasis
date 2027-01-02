@@ -80,7 +80,8 @@ void ToolTipTest::toolTipsExplainButtons()
     const QToolButton *longCapture = buttonIn(toolbar(), "长截图");
     pointAt(longCapture);
     QVERIFY(toolTip());
-    QTRY_COMPARE_WITH_TIMEOUT(toolTipTexts(), QStringList({"长截图", "L", "滚动页面，拼成一张长图"}), 300);
+    QTRY_COMPARE_WITH_TIMEOUT(toolTipTexts(), QStringList({"长截图", "L", "自己滚动页面，看到的内容会拼成一张长图"}),
+                              300);
     QVERIFY(isBelow(longCapture));
     const QToolButton *leave = buttonIn(toolbar(), "退出截图");
     pointAt(leave);

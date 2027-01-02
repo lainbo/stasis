@@ -438,7 +438,7 @@ void TrimTest::playWaitsForVideo()
 void TrimTest::headAndTailAreCut()
 {
     openTrim();
-    QCOMPARE(text("kept"), "剪完 00:42.00");
+    QCOMPARE(text("kept"), "剩下 00:42.00");
     QCOMPARE(text("original"), "原来 00:42.00");
     // 什么都没有剪时不用保存。
     QVERIFY(!button("保存")->isEnabled());
@@ -453,7 +453,7 @@ void TrimTest::headAndTailAreCut()
     const QRect tip(QPoint(at(4200).x() - 60, 0), QSize(120, 34));
     QVERIFY(before.copy(tip) != timeline()->grab().toImage().copy(tip));
     QVERIFY(std::abs(FakeVideo::current->now - 4200) <= 60);
-    QVERIFY(text("kept").startsWith("剪完 00:37."));
+    QVERIFY(text("kept").startsWith("剩下 00:37."));
     QTest::mouseRelease(timeline(), Qt::LeftButton, {}, at(4200));
     QTest::mousePress(timeline(), Qt::LeftButton, {}, at(kDuration) + QPoint(6, 0));
     QTest::mouseMove(timeline(), at(37500));
@@ -461,7 +461,7 @@ void TrimTest::headAndTailAreCut()
     const QRect tailTip(QPoint(at(37500).x() - 60, 0), QSize(120, 34));
     QVERIFY(before.copy(tailTip) != timeline()->grab().toImage().copy(tailTip));
     QTest::mouseRelease(timeline(), Qt::LeftButton, {}, at(37500));
-    QVERIFY(text("kept").startsWith("剪完 00:33."));
+    QVERIFY(text("kept").startsWith("剩下 00:33."));
     QVERIFY(button("保存")->isEnabled());
     // 还能接着拖。
     dragTime(at(37500) + QPoint(6, 0), at(40000));
@@ -475,9 +475,9 @@ void TrimTest::middleIsCutOnRelease()
     QTest::mouseMove(timeline(), at(23000));
     // 松手以前是红色的，还没有剪。
     QVERIFY(colorAt(at(19000) + QPoint(0, -29)).red() > 180 && colorAt(at(19000) + QPoint(0, -29)).blue() < 100);
-    QCOMPARE(text("kept"), "剪完 00:42.00");
+    QCOMPARE(text("kept"), "剩下 00:42.00");
     QTest::mouseRelease(timeline(), Qt::LeftButton, {}, at(23000));
-    QVERIFY(text("kept").startsWith("剪完 00:35.") || text("kept").startsWith("剪完 00:34."));
+    QVERIFY(text("kept").startsWith("剩下 00:35.") || text("kept").startsWith("剩下 00:34."));
     QVERIFY(isNear(kept(), {{0, 16000}, {23000, kDuration}}));
     window()->close();
 
@@ -501,7 +501,7 @@ void TrimTest::cutsCanBeRestoredAndAdjusted()
     QCOMPARE(timeline()->grab().toImage().copy(tip), before.copy(tip));
     QTest::mouseRelease(timeline(), Qt::LeftButton, {}, at(14000));
     dragTime(at(23000), at(25000));
-    QVERIFY(text("kept").startsWith("剪完 00:30.") || text("kept").startsWith("剪完 00:29."));
+    QVERIFY(text("kept").startsWith("剩下 00:30.") || text("kept").startsWith("剩下 00:29."));
     // 点中间就恢复，没有移动，也不会换画面。
     hover(timeline(), at(18000));
     QCOMPARE(timeline()->cursor().shape(), Qt::PointingHandCursor);
@@ -521,13 +521,13 @@ void TrimTest::tinyPartsAreIgnored()
     // 剪掉 0.05 秒也能成功。
     dragTime(at(0) - QPoint(6, 0), at(50));
     QVERIFY(button("保存")->isEnabled());
-    QCOMPARE(text("kept"), "剪完 00:00.55");
+    QCOMPARE(text("kept"), "剩下 00:00.55");
     dragTime(at(200), at(250));
-    QCOMPARE(text("kept"), "剪完 00:00.50");
+    QCOMPARE(text("kept"), "剩下 00:00.50");
     // 离边上不到 0.01 秒时连同边上一起剪掉，留下的不到 0.05 秒时不剪。
     dragTime(at(55), at(100));
     dragTime(at(500), at(595));
-    QCOMPARE(text("kept"), "剪完 00:00.35");
+    QCOMPARE(text("kept"), "剩下 00:00.35");
     dragTime(at(120), at(480));
     QVERIFY(isNear(kept(), {{100, 200}, {250, 500}}));
 
@@ -544,19 +544,19 @@ void TrimTest::cutsCanBeUndone()
     press(QKeySequence::Undo);
     dragTime(at(16000), at(23000));
     dragTime(at(0) - QPoint(6, 0), at(4000));
-    QVERIFY(text("kept").startsWith("剪完 00:31.") || text("kept").startsWith("剪完 00:30."));
+    QVERIFY(text("kept").startsWith("剩下 00:31.") || text("kept").startsWith("剩下 00:30."));
     // 一次拖动是一步。
     press(QKeySequence::Undo);
-    QVERIFY(text("kept").startsWith("剪完 00:35.") || text("kept").startsWith("剪完 00:34."));
+    QVERIFY(text("kept").startsWith("剩下 00:35.") || text("kept").startsWith("剩下 00:34."));
     press(QKeySequence::Undo);
-    QCOMPARE(text("kept"), "剪完 00:42.00");
+    QCOMPARE(text("kept"), "剩下 00:42.00");
     QVERIFY(!button("保存")->isEnabled());
     press(QKeySequence::Redo);
-    QVERIFY(text("kept").startsWith("剪完 00:35.") || text("kept").startsWith("剪完 00:34."));
+    QVERIFY(text("kept").startsWith("剩下 00:35.") || text("kept").startsWith("剩下 00:34."));
     // 又剪了一次，就不能再重做。
     dragTime(at(30000), at(32000));
     press(QKeySequence::Redo);
-    QVERIFY(text("kept").startsWith("剪完 00:33.") || text("kept").startsWith("剪完 00:32."));
+    QVERIFY(text("kept").startsWith("剩下 00:33.") || text("kept").startsWith("剩下 00:32."));
 }
 
 void TrimTest::playbackSkipsCuts()
@@ -636,7 +636,7 @@ void TrimTest::trimmedVideoKeepsOriginal()
     // 保存时不能再剪。
     QVERIFY(!timeline()->isEnabled());
     press(QKeySequence::Undo);
-    QVERIFY(text("kept").startsWith("剪完 00:35.") || text("kept").startsWith("剪完 00:34."));
+    QVERIFY(text("kept").startsWith("剩下 00:35.") || text("kept").startsWith("剩下 00:34."));
     QCOMPARE(contents(path), "mp4");
 
     FakeVideoExport::finish();
@@ -750,7 +750,7 @@ void TrimTest::savingCanBeCanceled()
     QVERIFY(!FakeVideoExport::current);
     QCOMPARE(contents(path), "mp4");
     // 剪好的还在，可以接着剪。
-    QVERIFY(text("kept").startsWith("剪完 00:35.") || text("kept").startsWith("剪完 00:34."));
+    QVERIFY(text("kept").startsWith("剩下 00:35.") || text("kept").startsWith("剩下 00:34."));
     QVERIFY(timeline()->isEnabled() && button("保存")->isVisible());
     // 不保存就关掉，原来的不变，也不问。
     kept();
@@ -814,7 +814,7 @@ void TrimTest::failedSavingKeepsEverything()
     answerDialogs({answerMessage("好", &shown)});
     FakeVideoExport::finish("磁盘满了");
     QCOMPARE(shown, "无法保存录屏\n磁盘满了");
-    QVERIFY(text("kept").startsWith("剪完 00:35.") || text("kept").startsWith("剪完 00:34."));
+    QVERIFY(text("kept").startsWith("剩下 00:35.") || text("kept").startsWith("剩下 00:34."));
 
     // 剪好了，但是放不进文件夹。
     kept();
@@ -910,7 +910,7 @@ void TrimTest::timelineShowsRecording()
     dragTime(at(20000), at(21000));
     timeline()->grab();
     QTest::mouseClick(timeline(), Qt::LeftButton, {}, at(20500));
-    QVERIFY(text("kept").startsWith("剪完 00:38.") || text("kept").startsWith("剪完 00:37."));
+    QVERIFY(text("kept").startsWith("剩下 00:38.") || text("kept").startsWith("剩下 00:37."));
     dragTime(at(20000), at(23000));
     timeline()->grab();
     window()->close();
