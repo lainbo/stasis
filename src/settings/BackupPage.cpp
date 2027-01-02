@@ -4,7 +4,9 @@
 #include "output/SaveDialog.h"
 #include "settings/PageLayout.h"
 #include "ui/Alerts.h"
+#include "ui/Icon.h"
 
+#include <QAction>
 #include <QFile>
 #include <QFileDialog>
 #include <QLabel>
@@ -140,7 +142,18 @@ void BackupPage::addLogin(Card *card)
     m_address->setPlaceholderText(tr("settings.backup.server.address.example"));
     m_user = addField(card, tr("settings.backup.server.user"), QStringLiteral("user"));
     m_password = addField(card, tr("settings.backup.server.password"), QStringLiteral("password"));
-    m_password->setEchoMode(QLineEdit::Password);
+    m_showsPassword = m_password->addAction(QIcon(), QLineEdit::TrailingPosition);
+    m_showsPassword->setCheckable(true);
+    const auto showPassword = [this](bool shows) {
+        m_password->setEchoMode(shows ? QLineEdit::Normal : QLineEdit::Password);
+        // 图标和提示都是点了以后的效果。
+        m_showsPassword->setIcon(ui::createIcon(shows ? QStringLiteral(":/icons/hide-password.svg")
+                                                      : QStringLiteral(":/icons/show-password.svg")));
+        m_showsPassword->setToolTip(shows ? tr("settings.backup.server.password.hide")
+                                          : tr("settings.backup.server.password.show"));
+    };
+    showPassword(false);
+    connect(m_showsPassword, &QAction::toggled, this, showPassword);
     auto *button = new QPushButton(tr("settings.backup.server.connect"), card);
     connect(button, &QPushButton::clicked, this, &BackupPage::connectServer);
     for (const QLineEdit *field : {m_address, m_user, m_password})
@@ -179,6 +192,7 @@ void BackupPage::connectServer()
                        return;
                    }
                    m_password->clear();
+                   m_showsPassword->setChecked(false);
                    showServer(true);
                    showBackup(time);
                });

@@ -13,6 +13,7 @@
 #include <QStandardPaths>
 #include <QStyleHints>
 #include <QTimeZone>
+#include <QToolButton>
 
 // 设置里的“备份”：设置存成文件或者存到 WebDAV 服务器，再恢复回来。
 class BackupTest : public Fixture {
@@ -54,6 +55,7 @@ private slots:
     void serverProblemsAreExplained();
     void backupProblemsAreExplained_data();
     void backupProblemsAreExplained();
+    void passwordCanBeShown();
     void passwordMayNotBeSaved();
     void wrongServerFileChangesNothing();
 
@@ -840,6 +842,33 @@ void BackupTest::backupProblemsAreExplained()
     QCOMPARE(problem(), expected);
     QVERIFY(!shows("已备份"));
     QVERIFY(restoreButton()->isEnabled());
+}
+
+// 密码平时看不到，点框里的眼睛显示出来，再点一次又看不到。连上以后再断开，重新输入时也看不到。
+void BackupTest::passwordCanBeShown()
+{
+    connectTo("https://dav.example.com/dav");
+    FakeHttpRequest::answer({.status = 401});
+    auto *password = m_settings->findChild<QLineEdit *>("password");
+    auto *eye = password->findChild<QToolButton *>();
+    QVERIFY(eye && eye->isVisible());
+    QVERIFY(!password->displayText().contains("应用密码"));
+    QCOMPARE(eye->toolTip(), "显示密码");
+    const QImage closed = eye->grab().toImage();
+    QTest::mouseClick(eye, Qt::LeftButton);
+    QCOMPARE(password->displayText(), "应用密码");
+    QCOMPARE(eye->toolTip(), "隐藏密码");
+    QVERIFY(eye->grab().toImage() != closed);
+    QTest::mouseClick(eye, Qt::LeftButton);
+    QVERIFY(!password->displayText().contains("应用密码"));
+
+    QTest::mouseClick(eye, Qt::LeftButton);
+    clickPushButton(m_settings.get(), "连接");
+    FakeHttpRequest::answer(listing({}));
+    clickPushButton(m_settings.get(), "断开");
+    QTest::mouseClick(password, Qt::LeftButton);
+    typeText("新的密码");
+    QVERIFY(!password->displayText().contains("新的密码"));
 }
 
 void BackupTest::passwordMayNotBeSaved()

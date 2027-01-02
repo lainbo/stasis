@@ -7,6 +7,7 @@
 #include <memory>
 #include <optional>
 
+class QAction;
 class QLabel;
 class QLineEdit;
 class QPushButton;
@@ -71,6 +72,8 @@ private:
     QLineEdit *m_address = nullptr;
     QLineEdit *m_user = nullptr;
     QLineEdit *m_password = nullptr;
+    // 密码框里的眼睛，选中时看得到密码。
+    QAction *m_showsPassword = nullptr;
     Card *m_account = nullptr;
     QLabel *m_folder = nullptr;
     QLabel *m_time = nullptr;
