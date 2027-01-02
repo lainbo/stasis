@@ -411,7 +411,7 @@ void PointerTest::pointerIsNotAnUndoStep()
 void PointerTest::pointerKeyCanBeChanged()
 {
     const platform::ScreenFrame frame = withPointer(plainFrame(), QPoint(450, 300) * kScale);
-    openSettings();
+    openShortcuts();
     QCOMPARE(shownShortcut("显示鼠标指针"), "`");
     changeShortcut("箭头", Qt::Key_QuoteLeft);
     QCOMPARE(shortcutProblem("箭头"), "` 已用于“显示鼠标指针”，请换一个");

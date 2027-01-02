@@ -31,10 +31,14 @@ signals:
     void recordingChanged(bool recording);
     // 用户按下了新的快捷键 shortcut，点“清除”时为空。
     void entered(const QKeySequence &shortcut);
+    // 用户要恢复默认的快捷键。
+    void restoreRequested();
 
 private:
     Command m_command;
     ui::ShortcutField *m_field = nullptr;
+    // 和默认的不一样时才显示，看得出这一项改过。
+    QPushButton *m_restoreButton = nullptr;
     QPushButton *m_clearButton = nullptr;
     QLabel *m_problem = nullptr;
 };

@@ -283,6 +283,7 @@ Tool shortcuts toggle tools open/closed after selecting an area (also work when 
 | Save / Copy | `Cmd+S` / `Cmd+C` | Before/after selection |
 
 - **Remapping**: Open “Settings… → Shortcuts” (“Screenshots” or “Annotation” tab), click a field, and press the new shortcut (immediate; `Esc` cancels; click “Clear” to unbind).
+- **Restoring defaults**: A changed row shows a circular arrow. Click it to restore just that shortcut; hover to see the default key. If the default key is already used elsewhere, Stasis explains why it can’t be restored. “Restore all defaults” at the top right restores every shortcut.
 - **Constraints**: Global shortcuts require `Cmd`, `Ctrl`, `Opt`, or an F-key. Duplicate bindings are prevented. If an update adds a feature whose default key you already use, the new feature shows “Not set”. Adding `Shift` makes a separate shortcut, so `C` and `Shift+C` can be used independently. Fixed keys cannot be changed: `W`/`A`/`S`/`D`, arrow keys (also with `Shift`), `Esc`, Return, `delete`, `Cmd+Z`, and `Cmd+Shift+Z`.
 
 ### Toolbar
@@ -319,20 +320,6 @@ Add custom patterns in “Settings… → Smart redact” (one PCRE regular expr
 - **Flags & delimiters**: Omit surrounding `/` and trailing flags like `i` or `g`. Case-insensitive by default — prepend `(?-i)` for case sensitivity.
 - **Line scope & OCR tolerance**: Each line (and widely separated segments on the same line) is matched independently; rules cannot span lines. Invalid rules show an inline error and are skipped. Because OCR can confuse `O`/`0` or alter spaces, slightly looser patterns miss less.
 
-### Appearance
-
-Set “Match system” (default), “Light”, or “Dark” under “Settings… → Appearance”. Applies immediately to settings, alerts, toolbars, and menus.
-
-“Screenshot toolbar” on the same page switches between “Island” (default) and “Classic”, with a sample toolbar shown below it. It sets the look of toolbars, their submenus, dropdown menus, and tooltips while capturing, annotating a pinned image, recording, and taking a scrolling capture, as well as the pinned image’s context menu. Island uses white or dark-gray rounded panels with a shadow, a blue button with a white icon for the selected tool, and a labeled “Copy” button; Classic is the earlier look.
-
-Toolbar and tool options (light left, dark right):
-
-![The toolbar in light and dark, with the options for arrow, rectangle, text, highlighter, redact, and spotlight](resources/screenshots/en/menus.webp)
-
-Settings window (“Toolbar” in light, “Shortcuts” in dark):
-
-![The settings window in light and dark](resources/screenshots/en/settings.webp)
-
 ### General and Updates
 
 - **Language (“Settings… → General”)**: “Match system” (default) walks OS preferred languages and falls back to English (Traditional Chinese uses Simplified Chinese). Applies immediately to settings, menus, pin context menus, and subsequent filenames; reopen an open collage window to refresh. See [Translating](#translating).
@@ -355,6 +342,20 @@ Settings window (“Toolbar” in light, “Shortcuts” in dark):
 - **Security & requirements**: Downloads from [GitHub Releases](https://github.com/lainbo/stasis/releases) via system proxy settings. Only releases signed with the author's key are accepted. macOS also verifies that the code signature matches the running app. Failure reasons display in “Updates”; if an installed version leaves the old one running, auto-install pauses until you click “Update now”. Copies launched directly from a `.dmg` or without write permission to “Applications” (use an administrator account) cannot self-update.
 
 </details>
+
+### Appearance
+
+Set “Match system” (default), “Light”, or “Dark” under “Appearance” in “Settings… → General”. Applies immediately to settings, alerts, toolbars, and menus.
+
+“Screenshot toolbar” below it switches between “Island” (default) and “Classic”, with a sample toolbar shown below it. It sets the look of toolbars, their submenus, dropdown menus, and tooltips while capturing, annotating a pinned image, recording, and taking a scrolling capture, as well as the pinned image’s context menu. Island uses white or dark-gray rounded panels with a shadow, a blue button with a white icon for the selected tool, and a labeled “Copy” button; Classic is the earlier look.
+
+Toolbar and tool options (light left, dark right):
+
+![The toolbar in light and dark, with the options for arrow, rectangle, text, highlighter, redact, and spotlight](resources/screenshots/en/menus.webp)
+
+Settings window (“Toolbar” in light, “Shortcuts” in dark):
+
+![The settings window in light and dark](resources/screenshots/en/settings.webp)
 
 ## Windows Differences
 

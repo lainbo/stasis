@@ -296,8 +296,10 @@ void Application::showShortcutProblems(const QStringList &problems)
 #else
     const QString hint = tr("alert.shortcutsTaken.windows");
 #endif
-    if (confirm(tr("alert.shortcutsTaken"), hint.arg(problems.join(u'\n')), tr("alert.shortcutsTaken.open")))
+    if (confirm(tr("alert.shortcutsTaken"), hint.arg(problems.join(u'\n')), tr("alert.shortcutsTaken.open"))) {
         openSettings();
+        m_settings->showShortcuts();
+    }
 }
 
 bool Application::confirm(const QString &title, const QString &text, const QString &action)

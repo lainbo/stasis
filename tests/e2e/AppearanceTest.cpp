@@ -379,7 +379,7 @@ void AppearanceTest::toolbarStyleCanBeClassic()
         const QToolButton *copy = buttonIn(toolbar(), "复制");
         return copy->width() > copy->height() * 3 / 2;
     };
-    openSettingsPage("外观");
+    openSettingsPage("通用");
     QVERIFY(chosenOptions().contains("浮岛"));
     QVERIFY(copyHasText());
 
@@ -410,7 +410,7 @@ void AppearanceTest::toolbarStyleCanBeClassic()
     QVERIFY(sameColor(found.chosen, accentColor()));
     QVERIFY(hasBrightIcon(found));
 
-    chooseOption("外观", "经典");
+    chooseOption("通用", "经典");
     found = look();
     QCOMPARE(found.background, QApplication::palette().color(QPalette::Window));
     QVERIFY(!sameColor(found.chosen, accentColor()));
@@ -418,16 +418,16 @@ void AppearanceTest::toolbarStyleCanBeClassic()
 
     chooseAppearance("深色");
     QVERIFY(!sameColor(look().chosen, accentColor()));
-    chooseOption("外观", "浮岛");
+    chooseOption("通用", "浮岛");
     found = look();
     QVERIFY(qGray(found.background.rgb()) < 70);
     QVERIFY(sameColor(found.chosen, accentColor()));
     QVERIFY(hasBrightIcon(found));
 
     // 下次打开设置还是选好的样式，新打开的工具栏也是。
-    chooseOption("外观", "经典");
+    chooseOption("通用", "经典");
     m_settings.reset();
-    openSettingsPage("外观");
+    openSettingsPage("通用");
     QVERIFY(chosenOptions().contains("经典"));
     QVERIFY(!copyHasText());
 }
@@ -449,7 +449,7 @@ template <typename Inside> qreal cornerRadius(const QImage &image, Inside inside
 // 设置里“截图工具栏”是下拉框，下面照现在选的样式画着一条工具栏。它只是给人看的，点上去没有反应。
 void AppearanceTest::toolbarStyleIsPreviewed()
 {
-    openSettingsPage("外观");
+    openSettingsPage("通用");
     const auto *styles = m_settings->findChild<QComboBox *>("panelTheme");
     QVERIFY(styles && styles->isVisible());
     QCOMPARE(styles->currentText(), "浮岛");
@@ -487,7 +487,7 @@ void AppearanceTest::toolbarStyleIsPreviewed()
     QVERIFY(!text->isChecked() && arrow->isChecked());
     QVERIFY(!QApplication::activePopupWidget());
 
-    chooseOption("外观", "经典");
+    chooseOption("通用", "经典");
     QCOMPARE(preview()->height(), 39);
     copy = buttonIn(preview(), "复制");
     QVERIFY(copy->width() < copy->height() * 3 / 2);
@@ -585,8 +585,8 @@ void AppearanceTest::islandIsRoomyAndConcentric()
              qPrintable(QStringLiteral("色块 %1，边距 %2").arg(swatchRadius).arg(swatchGap)));
 
     // 经典样式还是原来的大小。
-    openSettingsPage("外观");
-    chooseOption("外观", "经典");
+    openSettingsPage("通用");
+    chooseOption("通用", "经典");
     m_settings->close();
     open();
     QCOMPARE(toolbar()->height(), 39);
@@ -605,7 +605,7 @@ void AppearanceTest::chosenSwatchIsRingedInItsColor()
     for (const QString &appearance : {"浅色", "深色"}) {
         chooseAppearance(appearance);
         for (const QString &style : {"浮岛", "经典"}) {
-            chooseOption("外观", style);
+            chooseOption("通用", style);
             QCursor::setPos(QGuiApplication::primaryScreen()->geometry().bottomRight());
             const bool island = style == "浮岛";
             const QString tooClose = appearance == "浅色" ? "#ffffff" : "#000000";
@@ -823,7 +823,7 @@ void AppearanceTest::settingsListsAreIslands()
 {
     for (const ui::PanelTheme theme : {ui::PanelTheme::Island, ui::PanelTheme::Classic}) {
         ui::setPanelTheme(theme);
-        openSettingsPage("外观");
+        openSettingsPage("通用");
         auto *styles = m_settings->findChild<QComboBox *>("panelTheme");
         const int chosen = styles->currentIndex();
         QMenu *list = openList(styles);

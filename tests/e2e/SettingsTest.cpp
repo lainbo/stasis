@@ -401,13 +401,22 @@ void SettingsTest::wheelScrollsSmoothly()
     QCOMPARE(field->visibleRegion().boundingRect(), field->rect());
 }
 
-// 左边选一类设置，右边再按标签页分开，不排成很长的一列。
+// 左边选一类设置，右边再按标签页分开，不排成很长的一列。整个程序的设置在最前面，常用的在不常用的前面。
 void SettingsTest::settingsAreGrouped()
 {
     openSettings();
     const auto *menu = m_settings->findChild<QListWidget *>();
-    QCOMPARE(menu->count(), 9);
-    QCOMPARE(menu->currentItem()->text(), "快捷键");
+    QStringList names;
+    for (int row = 0; row < menu->count(); ++row)
+        names.append(menu->item(row)->text());
+    QCOMPARE(names, (QStringList{"通用", "快捷键", "截图", "录屏", "工具栏", "智能打码", "更新", "关于"}));
+    QCOMPARE(menu->currentItem()->text(), "通用");
+    // 打开就能看到语言、自动启动和外观，不用再找别的页。
+    QVERIFY(settingsOption("开机时自动启动"));
+    QCOMPARE(chosenOptions(), (QStringList{"跟随系统", "简体中文", "浮岛"}));
+
+    openShortcuts();
+    menu = m_settings->findChild<QListWidget *>();
     QVERIFY(menu->mapTo(m_settings.get(), menu->rect().topRight()).x()
             < shortcutRow("截图")->mapTo(m_settings.get(), QPoint()).x());
 
@@ -431,7 +440,7 @@ void SettingsTest::settingsAreGrouped()
 // 每组上面有标题和说明，里面的功能符合说明。
 void SettingsTest::everyGroupIsExplained()
 {
-    openSettings();
+    openShortcuts();
     const auto labels = m_settings->findChildren<QLabel *>();
     QVERIFY(std::ranges::any_of(labels, [](const QLabel *label) {
         return label->isVisible() && label->text() == "点一下右边的输入框，然后按下新的快捷键。按 Esc 取消。";
@@ -478,7 +487,7 @@ void SettingsTest::everyGroupIsExplained()
 
 void SettingsTest::switchingTabCancelsChange()
 {
-    openSettings();
+    openShortcuts();
     changeShortcut("长截图", Qt::Key_1);
     QVERIFY(!shortcutProblem("长截图").isEmpty());
     openTab("标注");
@@ -495,7 +504,7 @@ void SettingsTest::switchingTabCancelsChange()
 // 窗口不跟着最长的一页变高，放不下的可以滚动，用户也可以自己拉高。
 void SettingsTest::settingsFitOnScreen()
 {
-    openSettings();
+    openShortcuts();
     QVERIFY(m_settings->screen()->availableGeometry().contains(m_settings->frameGeometry()));
     QCOMPARE(m_settings->height(), 660);
     for (const auto &[tab, last] : {std::pair("截图", "复制"), std::pair("标注", "马赛克")}) {
@@ -527,7 +536,7 @@ void SettingsTest::settingsFitOnScreen()
 // 拉宽窗口时侧栏不动，每一页都跟着变宽。窗口不能比刚打开时更窄。
 void SettingsTest::pagesFillTheWindow()
 {
-    openSettings();
+    openShortcuts();
     const int width = m_settings->width();
     const int height = m_settings->height();
     QCOMPARE(m_settings->windowHandle()->minimumWidth(), width);
@@ -537,7 +546,8 @@ void SettingsTest::pagesFillTheWindow()
         resizeWindow(width, height);
         clickMenu(row);
         const QImage before = sidebar();
-        for (const QString &tab : row == 0 ? QStringList{"截图", "标注"} : QStringList{QString()}) {
+        const bool hasTabs = m_settings->findChild<QTabBar *>()->isVisible();
+        for (const QString &tab : hasTabs ? QStringList{"截图", "标注"} : QStringList{QString()}) {
             if (!tab.isEmpty())
                 openTab(tab);
             for (const int wide : {900, 1300, 800}) {
@@ -577,11 +587,10 @@ void SettingsTest::historyHintFollowsShortcut()
 {
     openSettingsPage("截图");
     // 两种留着的截图各有一段说明，看得出区别。
-    QCOMPARE(shownTexts().mid(0, 2),
-             (QStringList{
-                 "历史截图",
-                 "复制、保存或固定的截图会存在这台电脑上，退出 Stasis 以后还在。按快捷键或者从 Stasis 的菜单里打开，"
-                 "点一张就再复制一次。"}));
+    QCOMPARE(shownTexts().mid(shownTexts().indexOf("历史截图"), 2),
+             (QStringList{"历史截图",
+                          "复制、保存或固定的截图会存在这台电脑上，退出 Stasis 以后还在。按快捷键或者从 Stasis "
+                          "的菜单里打开，点一张就再复制一次。"}));
     const auto hint = [this] {
         const QStringList texts = shownTexts();
         return texts.at(texts.indexOf("接着改截过的图") + 1);
@@ -602,8 +611,10 @@ void SettingsTest::historyHintFollowsShortcut()
              nativeKeys(
                  "截图时按 Ctrl+Cmd+Opt+Shift+F12 打开上一张截过的图，选区和标注都在，能接着改。退出 Stasis 后清空。"));
     // 一行放不下时换行，不会截断。
-    for (const QLabel *label : shownContent()->findChildren<QLabel *>()) {
+    for (QLabel *label : shownContent()->findChildren<QLabel *>()) {
         if (label->text() == hint()) {
+            // 在这一页的下面，不一定全部露在外面。
+            shownContent()->ensureWidgetVisible(label);
             QVERIFY(label->height() >= 2 * label->fontMetrics().height());
             QVERIFY(label->height() >= label->heightForWidth(label->width()));
             QCOMPARE(label->visibleRegion(), QRegion(label->rect()));
@@ -635,11 +646,16 @@ void SettingsTest::scrollingKeepsScreenshots()
     openSettingsPage("截图");
     auto *number = m_settings->findChild<QSpinBox *>(name);
     const int value = number->value();
+    shownContent()->ensureWidgetVisible(number);
+    const QScrollBar *bar = shownContent()->verticalScrollBar();
+    const int place = bar->value();
+    // 已经滚到最下面的往回滚。
+    const int step = place < bar->maximum() ? -1 : 1;
     for (int i = 0; i < 6; ++i)
-        turnWheel(m_settings.get(), number->mapTo(m_settings.get(), number->rect().center()), -1);
+        turnWheel(m_settings.get(), number->mapTo(m_settings.get(), number->rect().center()), step);
     QCOMPARE(number->value(), value);
     QVERIFY(QFile::exists(old));
-    QTRY_VERIFY_WITH_TIMEOUT(shownContent()->verticalScrollBar()->value() > 0, 1000);
+    QTRY_VERIFY_WITH_TIMEOUT(bar->value() != place, 1000);
     QVERIFY(!number->hasFocus());
 }
 
@@ -652,7 +668,7 @@ void SettingsTest::appearanceCanBeChosen()
         return qGray(window.pixel(window.width() - 5, window.height() - 5)) < 100;
     };
     // 默认跟随系统，系统换了就跟着换。
-    openSettingsPage("外观");
+    openSettingsPage("通用");
     QCOMPARE(chosenOption(), "跟随系统");
     QVERIFY(!isDark());
     FakeAppearance::current->changeSystem(Qt::ColorScheme::Dark);
@@ -666,7 +682,7 @@ void SettingsTest::appearanceCanBeChosen()
     QVERIFY(isDark());
 
     // 重新打开设置、重新启动 Stasis 以后还是选好的外观。
-    openSettingsPage("外观");
+    openSettingsPage("通用");
     QCOMPARE(chosenOption(), "深色");
     QGuiApplication::styleHints()->unsetColorScheme();
     QVERIFY(!isDark());
@@ -675,17 +691,17 @@ void SettingsTest::appearanceCanBeChosen()
 
     chooseAppearance("跟随系统");
     QVERIFY(!isDark());
-    openSettingsPage("外观");
+    openSettingsPage("通用");
     QCOMPARE(chosenOption(), "跟随系统");
 }
 
 // 旁白选外观时不经过鼠标点击，也要马上生效。
 void SettingsTest::voiceOverCanChooseAppearance()
 {
-    openSettingsPage("外观");
+    openSettingsPage("通用");
     toggleByVoiceOver(m_settings.get(), "深色");
     QCOMPARE(QGuiApplication::styleHints()->colorScheme(), Qt::ColorScheme::Dark);
-    openSettingsPage("外观");
+    openSettingsPage("通用");
     QCOMPARE(chosenOption(), "深色");
     toggleByVoiceOver(m_settings.get(), "浅色");
     QCOMPARE(QGuiApplication::styleHints()->colorScheme(), Qt::ColorScheme::Light);
@@ -861,7 +877,7 @@ void SettingsTest::settingsAreReadable()
     chooseAppearance(appearance);
     // 窗口打开时鼠标不在它上面。
     QCursor::setPos(QGuiApplication::primaryScreen()->geometry().bottomRight());
-    openSettings();
+    openShortcuts();
     openTab("标注");
     // 看得出现在是哪个标签页。
     const auto *tabs = m_settings->findChild<QTabBar *>();

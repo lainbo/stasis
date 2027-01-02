@@ -26,6 +26,8 @@ public:
     SettingsWindow(GlobalShortcuts *globalShortcuts, CaptureHistory &history, ScreenshotArchive &archive,
                    update::Updater *updater);
 
+    // 切换到“快捷键”。
+    void showShortcuts();
     // 切换到“更新”。
     void showUpdates();
 
@@ -45,7 +47,8 @@ private:
     // 菜单顶上要给标题栏的按钮留多高。
     int m_titleBarHeight = 0;
     QListWidget *m_menu = nullptr;
-    // 左边菜单里的“更新”。
+    // 左边菜单里的“快捷键”和“更新”。
+    QListWidgetItem *m_shortcuts = nullptr;
     QListWidgetItem *m_updates = nullptr;
 };
 

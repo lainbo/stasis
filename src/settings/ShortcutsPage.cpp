@@ -132,6 +132,11 @@ void ShortcutsPage::addShortcuts(QVBoxLayout *layout, const QList<Command> &comm
                 m_globalShortcuts->registerAll();
         });
         connect(row, &ShortcutRow::entered, this, [this, row](const QKeySequence &shortcut) { change(row, shortcut); });
+        connect(row, &ShortcutRow::restoreRequested, this, [this, row] {
+            change(row, row->command().defaultShortcut);
+            // 恢复不了时接着用原来的。恢复以后空出来的键，可能是另一个功能的默认键。
+            m_globalShortcuts->registerAll();
+        });
     }
 }
 

@@ -3,6 +3,7 @@
 #include <QClipboard>
 #include <QCursor>
 #include <QDir>
+#include <QScrollArea>
 #include <QSettings>
 #include <QSpinBox>
 
@@ -495,7 +496,13 @@ void HistoryTest::historyLimitCanBeChanged()
 {
     const auto openPage = [this] {
         openSettingsPage("截图");
-        return m_settings->findChild<QSpinBox *>("historyLimit");
+        auto *field = m_settings->findChild<QSpinBox *>("historyLimit");
+        // 在这一页的最下面。
+        for (auto *area : m_settings->findChildren<QScrollArea *>()) {
+            if (area->isAncestorOf(field))
+                area->ensureWidgetVisible(field);
+        }
+        return field;
     };
     const auto type = [](QSpinBox *field, const QString &text) {
         QTest::mouseClick(field, Qt::LeftButton, {}, field->rect().center());

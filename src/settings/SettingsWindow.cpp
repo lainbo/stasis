@@ -2,7 +2,6 @@
 
 #include "platform/Windowing.h"
 #include "settings/AboutPage.h"
-#include "settings/AppearancePage.h"
 #include "settings/CapturePage.h"
 #include "settings/GeneralPage.h"
 #include "settings/Icon.h"
@@ -161,24 +160,21 @@ void SettingsWindow::createContent()
     auto *pages = new QStackedWidget(this);
     pages->setMinimumWidth(kPageWidth);
 
-    new QListWidgetItem(QIcon(QStringLiteral(":/icons/keyboard.svg")), tr("settings.shortcuts.title"), menu);
-    pages->addWidget(new ShortcutsPage(m_globalShortcuts));
-    new QListWidgetItem(QIcon(QStringLiteral(":/icons/capture.svg")), tr("settings.screenshots.title"), menu);
-    pages->addWidget(new CapturePage(m_history, m_archive));
-    new QListWidgetItem(QIcon(QStringLiteral(":/icons/toolbar.svg")), tr("settings.toolbar.title"), menu);
-    pages->addWidget(new ToolbarPage);
-    new QListWidgetItem(QIcon(QStringLiteral(":/icons/smart-mosaic.svg")), tr("settings.mosaic.title"), menu);
-    pages->addWidget(new MosaicPage);
-    new QListWidgetItem(QIcon(QStringLiteral(":/icons/record.svg")), tr("settings.recordings.title"), menu);
-    pages->addWidget(new RecordingPage);
-    new QListWidgetItem(QIcon(QStringLiteral(":/icons/appearance.svg")), tr("settings.appearance.title"), menu);
-    pages->addWidget(new AppearancePage);
-    new QListWidgetItem(QIcon(QStringLiteral(":/icons/general.svg")), tr("settings.general.title"), menu);
-    pages->addWidget(new GeneralPage);
-    m_updates = new QListWidgetItem(QIcon(QStringLiteral(":/icons/update.svg")), tr("settings.updates.title"), menu);
-    pages->addWidget(new UpdatePage(m_updater));
-    new QListWidgetItem(QIcon(QStringLiteral(":/icons/about.svg")), tr("settings.about.title"), menu);
-    pages->addWidget(new AboutPage);
+    const auto addPage = [menu, pages](const QString &icon, const QString &name, QWidget *page) {
+        pages->addWidget(page);
+        return new QListWidgetItem(QIcon(icon), name, menu);
+    };
+    // 整个程序的设置在最前面，和截图有关的按常用的程度排，最后是很少打开的。
+    addPage(QStringLiteral(":/icons/general.svg"), tr("settings.general.title"), new GeneralPage);
+    m_shortcuts = addPage(QStringLiteral(":/icons/keyboard.svg"), tr("settings.shortcuts.title"),
+                          new ShortcutsPage(m_globalShortcuts));
+    addPage(QStringLiteral(":/icons/capture.svg"), tr("settings.screenshots.title"),
+            new CapturePage(m_history, m_archive));
+    addPage(QStringLiteral(":/icons/record.svg"), tr("settings.recordings.title"), new RecordingPage);
+    addPage(QStringLiteral(":/icons/toolbar.svg"), tr("settings.toolbar.title"), new ToolbarPage);
+    addPage(QStringLiteral(":/icons/smart-mosaic.svg"), tr("settings.mosaic.title"), new MosaicPage);
+    m_updates = addPage(QStringLiteral(":/icons/update.svg"), tr("settings.updates.title"), new UpdatePage(m_updater));
+    addPage(QStringLiteral(":/icons/about.svg"), tr("settings.about.title"), new AboutPage);
     menu->jumpToRow(0);
     connect(menu, &QListWidget::currentRowChanged, pages, [menu, pages](int row) {
         ui::crossfadeSwitch(pages, row);
@@ -194,6 +190,11 @@ void SettingsWindow::createContent()
     menuLayout->addWidget(menu);
     layout->addLayout(menuLayout);
     layout->addWidget(pages);
+}
+
+void SettingsWindow::showShortcuts()
+{
+    m_menu->setCurrentItem(m_shortcuts);
 }
 
 void SettingsWindow::showUpdates()

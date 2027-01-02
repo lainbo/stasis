@@ -74,11 +74,47 @@ CapturePage::CapturePage(CaptureHistory &history, ScreenshotArchive &archive)
     layout()->addWidget(content);
     QVBoxLayout *groups = content->contentLayout();
 
+    addGroup(groups, tr("settings.screenshots.save"));
+    Card *saveCard = addCard(groups);
+    QCheckBox *directOption = addOption(saveCard, tr("settings.screenshots.saveDirectly"));
+    directOption->setChecked(output::savesDirectly());
+    QCheckBox *copiesOption = addOption(saveCard, tr("settings.screenshots.saveCopies"));
+    copiesOption->setChecked(output::savesCopies());
+    QLabel *directory =
+        addDirectory(saveCard, tr("settings.screenshots.directory"), output::imageDirectory, output::setImageDirectory);
+    directory->setObjectName("imageDirectory");
+    // 两个都没有打开时，用不到这个文件夹。
+    const auto refresh = [row = directory->parentWidget()] {
+        row->setEnabled(output::savesDirectly() || output::savesCopies());
+    };
+    refresh();
+    // 旁白切换开关时没有 clicked()，这一页都用 toggled()。
+    connect(directOption, &QCheckBox::toggled, this, [refresh](bool on) {
+        output::setSavesDirectly(on);
+        refresh();
+    });
+    connect(copiesOption, &QCheckBox::toggled, this, [refresh](bool on) {
+        output::setSavesCopies(on);
+        refresh();
+    });
+    const QList<output::ImageFormat> formats = output::imageFormats();
+    QStringList names;
+    for (const output::ImageFormat &format : formats)
+        names.append(format.name);
+    const auto chosen = std::ranges::find(formats, output::defaultImageFormat(), &output::ImageFormat::suffix);
+    QLabel *note = createNote(tr(chosen->detailKey), saveCard);
+    note->setObjectName("formatDetail");
+    auto *choices = new Segments(names, int(chosen - formats.begin()), saveCard);
+    connect(choices, &Segments::chosen, this, [formats, note](int index) {
+        output::setDefaultImageFormat(formats[index].suffix);
+        note->setText(tr(formats[index].detailKey));
+    });
+    addRow(saveCard, tr("settings.screenshots.format.name"), note, choices);
+
     addGroup(groups, tr("settings.archive"), tr("settings.archive.hint"));
     Card *archiveCard = addCard(groups);
     QCheckBox *archiveOption = addOption(archiveCard, tr("settings.archive.enabled"));
     archiveOption->setChecked(archive.isEnabled());
-    // 旁白切换开关时没有 clicked()，这一页都用 toggled()。
     connect(archiveOption, &QCheckBox::toggled, this, [&archive](bool on) { archive.setEnabled(on); });
     QSpinBox *days = addNumber(archiveCard, tr("settings.archive.days"), tr("settings.archive.days.value"),
                                ScreenshotArchive::kMaxDays, archive.days(), tr("settings.archive.days.hint"));
@@ -103,46 +139,7 @@ CapturePage::CapturePage(CaptureHistory &history, ScreenshotArchive &archive)
                                 tr("settings.screenshots.keep.hint").arg(CaptureHistory::kMaxLimit));
     limit->setObjectName(QStringLiteral("historyLimit"));
     connect(limit, &QSpinBox::valueChanged, this, [&history](int value) { history.setLimit(value); });
-
-    addGroup(groups, tr("settings.screenshots.save"));
-    Card *saveCard = addCard(groups);
-    QCheckBox *directOption = addOption(saveCard, tr("settings.screenshots.saveDirectly"));
-    directOption->setChecked(output::savesDirectly());
-    QCheckBox *copiesOption = addOption(saveCard, tr("settings.screenshots.saveCopies"));
-    copiesOption->setChecked(output::savesCopies());
-    QLabel *directory =
-        addDirectory(saveCard, tr("settings.screenshots.directory"), output::imageDirectory, output::setImageDirectory);
-    directory->setObjectName("imageDirectory");
-    // 两个都没有打开时，用不到这个文件夹。
-    const auto refresh = [row = directory->parentWidget()] {
-        row->setEnabled(output::savesDirectly() || output::savesCopies());
-    };
-    refresh();
-    connect(directOption, &QCheckBox::toggled, this, [refresh](bool on) {
-        output::setSavesDirectly(on);
-        refresh();
-    });
-    connect(copiesOption, &QCheckBox::toggled, this, [refresh](bool on) {
-        output::setSavesCopies(on);
-        refresh();
-    });
-
-    addGroup(groups, tr("settings.screenshots.format"), tr("settings.screenshots.format.hint"));
-    Card *formatCard = addCard(groups);
     groups->addStretch();
-    const QList<output::ImageFormat> formats = output::imageFormats();
-    QStringList names;
-    for (const output::ImageFormat &format : formats)
-        names.append(format.name);
-    const auto chosen = std::ranges::find(formats, output::defaultImageFormat(), &output::ImageFormat::suffix);
-    QLabel *note = createNote(tr(chosen->detailKey), formatCard);
-    note->setObjectName("formatDetail");
-    auto *choices = new Segments(names, int(chosen - formats.begin()), formatCard);
-    connect(choices, &Segments::chosen, this, [formats, note](int index) {
-        output::setDefaultImageFormat(formats[index].suffix);
-        note->setText(tr(formats[index].detailKey));
-    });
-    addRow(formatCard, tr("settings.screenshots.format.name"), note, choices);
 }
 
 } // namespace stasis::settings

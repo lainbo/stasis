@@ -110,7 +110,7 @@ void ShadowTest::shadowsFollowLook()
     ui::setPanelTheme(ui::PanelTheme::Island);
     QCOMPARE(shadow(), dark);
 
-    chooseOption("外观", "经典");
+    chooseOption("通用", "经典");
     m_settings->close();
     openWithSelection();
     QCOMPARE(shadow(), 0);

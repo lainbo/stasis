@@ -20,6 +20,7 @@
 #include "capture/Tools.h"
 #include "collage/CollageWindow.h"
 #include "platform/GlobalHotkey.h"
+#include "platform/Translation.h"
 #include "settings/SettingsWindow.h"
 #include "trim/TrimWindow.h"
 #include "ui/Appearance.h"
@@ -308,6 +309,8 @@ protected:
     static QWidget *historyStrip();
     // 打开设置窗口。
     void openSettings();
+    // 打开设置窗口里的“快捷键”。
+    void openShortcuts() { openSettingsPage(platform::tr("settings.shortcuts.title")); }
     // 设置窗口里名字是 name 的功能那一行。
     QWidget *shortcutRow(const QString &name) const;
     // 这一行的框里显示的文字。
@@ -318,7 +321,7 @@ protected:
     void openSettingsPage(const QString &name);
     // 打开设置窗口里的 page，选 name。
     void chooseOption(const QString &page, const QString &name);
-    void chooseAppearance(const QString &name) { chooseOption("外观", name); }
+    void chooseAppearance(const QString &name) { chooseOption("通用", name); }
     // 打开着的页面里选中的选项，每组一个：先是排成一行的，再是下拉框里的。
     QStringList chosenOptions() const;
     // 第一组选中的那个。

@@ -3,11 +3,16 @@
 #include "platform/LoginItem.h"
 #include "settings/ComboBox.h"
 #include "settings/PageLayout.h"
+#include "settings/Segments.h"
+#include "settings/ToolbarPreview.h"
 #include "ui/Alerts.h"
+#include "ui/Appearance.h"
 #include "ui/Language.h"
 
 #include <QCheckBox>
+#include <QGridLayout>
 #include <QGuiApplication>
+#include <QLabel>
 #include <QSignalBlocker>
 #include <QVBoxLayout>
 
@@ -16,6 +21,10 @@
 namespace stasis::settings {
 
 namespace {
+
+// 和选项的顺序一样。
+constexpr Qt::ColorScheme kSchemes[]{Qt::ColorScheme::Unknown, Qt::ColorScheme::Light, Qt::ColorScheme::Dark};
+constexpr ui::PanelTheme kPanelThemes[]{ui::PanelTheme::Island, ui::PanelTheme::Classic};
 
 QString startupHint()
 {
@@ -43,9 +52,14 @@ GeneralPage::GeneralPage()
     createHeader(this, tr("settings.general.title"), nullptr);
     auto *content = new ScrollingContent;
     layout()->addWidget(content);
-    Card *card = addCard(content->contentLayout());
+    addStartup(addCard(content->contentLayout()));
+    addGroup(content->contentLayout(), tr("settings.appearance.title"), tr("settings.appearance.hint"));
+    addAppearance(addCard(content->contentLayout()));
     content->contentLayout()->addStretch();
+}
 
+void GeneralPage::addStartup(Card *card)
+{
     auto *language = new ComboBox(card);
     language->setObjectName(QStringLiteral("language"));
     language->addItem(tr("settings.general.language.system"));
@@ -76,6 +90,26 @@ GeneralPage::GeneralPage()
             ui::showWarning(tr("settings.general.launchFailed"), problem);
         }
     });
+}
+
+void GeneralPage::addAppearance(Card *card)
+{
+    const auto saved = std::ranges::find(kSchemes, ui::savedColorScheme());
+    auto *choices = new Segments(
+        {tr("settings.appearance.system"), tr("settings.appearance.light"), tr("settings.appearance.dark")},
+        int(saved - std::begin(kSchemes)), card);
+    connect(choices, &Segments::chosen, this, [](int index) { ui::setColorScheme(kSchemes[index]); });
+    addRow(card, tr("settings.appearance.scheme"), nullptr, choices);
+
+    const auto savedTheme = std::ranges::find(kPanelThemes, ui::panelTheme());
+    auto *themes = new ComboBox(card);
+    themes->setObjectName(QStringLiteral("panelTheme"));
+    themes->addItems({tr("settings.appearance.island"), tr("settings.appearance.classic")});
+    themes->setCurrentIndex(int(savedTheme - std::begin(kPanelThemes)));
+    connect(themes, &QComboBox::activated, this, [](int index) { ui::setPanelTheme(kPanelThemes[index]); });
+    QWidget *row = addRow(card, tr("settings.appearance.panelTheme"),
+                          createNote(tr("settings.appearance.panelTheme.hint"), card), themes);
+    static_cast<QGridLayout *>(row->layout())->addWidget(new ToolbarPreview(row), 2, 0, 1, 2);
 }
 
 } // namespace stasis::settings

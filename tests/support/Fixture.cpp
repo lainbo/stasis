@@ -3,7 +3,6 @@
 #include "capture/HistoryStrip.h"
 #include "collage/Canvas.h"
 #include "collage/ImageList.h"
-#include "platform/Translation.h"
 #include "platform/Windowing.h"
 #include "ui/Appearance.h"
 #include "ui/ColorControl.h"
@@ -872,7 +871,7 @@ void Fixture::openSettingsPage(const QString &name)
     QCOMPARE(items.size(), 1);
     QTest::mouseClick(menu->viewport(), Qt::LeftButton, {}, menu->visualItemRect(items.first()).center());
     finishFades(m_settings.get());
-    QVERIFY(!shortcutRow(captureCommand().name)->isVisible());
+    QCOMPARE(menu->currentItem(), items.first());
 }
 
 void Fixture::clickPushButton(const QWidget *parent, const QString &text) const
@@ -889,11 +888,12 @@ void Fixture::clickPushButton(const QWidget *parent, const QString &text) const
 void Fixture::chooseOption(const QString &page, const QString &name)
 {
     openSettingsPage(page);
-    for (auto *button : m_settings->findChildren<QRadioButton *>()) {
-        if (button->text() == name)
-            QTest::mouseClick(button, Qt::LeftButton, {}, QPoint(10, button->height() / 2));
-    }
-    for (auto *box : m_settings->findChildren<QComboBox *>()) {
+    const auto buttons = m_settings->findChildren<QRadioButton *>();
+    const auto button = std::ranges::find(buttons, name, &QRadioButton::text);
+    if (button != buttons.end())
+        QTest::mouseClick(*button, Qt::LeftButton, {}, QPoint(10, (*button)->height() / 2));
+    // 语言和主题都有“跟随系统”，已经选了主题时不再动语言。
+    for (auto *box : button == buttons.end() ? m_settings->findChildren<QComboBox *>() : QList<QComboBox *>()) {
         const int wanted = box->findText(name);
         if (!box->isVisible() || wanted < 0)
             continue;

@@ -209,7 +209,7 @@ void TextFitTest::settingsFit()
 void TextFitTest::shortcutProblemsFit()
 {
     useLanguage();
-    openSettings();
+    openShortcuts();
     openTab(tr("settings.shortcuts.annotation"));
     check("标注的快捷键", m_settings.get());
     openTab(tr("settings.shortcuts.capture"));

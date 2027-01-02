@@ -141,7 +141,7 @@ void ControlsTest::choicesShareOneRow()
 // 用方向键也能换，看得出焦点在哪里。
 void ControlsTest::choicesFollowArrowKeys()
 {
-    openSettingsPage("外观");
+    openSettingsPage("通用");
     choice("跟随系统")->setFocus(Qt::TabFocusReason);
     QTest::keyClick(QApplication::focusWidget(), Qt::Key_Right);
     QCOMPARE(chosenOption(), "浅色");

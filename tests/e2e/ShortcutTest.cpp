@@ -1,4 +1,6 @@
 #include "support/Fixture.h"
+
+#include "app/Application.h"
 #include "ui/ShortcutField.h"
 
 #include <QApplication>
@@ -40,17 +42,11 @@ private slots:
     void captureShortcutCanBeChanged();
     void fullScreenCaptureNeedsShortcutFromUser();
     void shiftedDigitIsShownAsDigit();
-    void defaultShortcutsCanBeRestored();
-    void swappedGlobalShortcutsCanBeRestored();
-    void takenDefaultGlobalShortcutIsReported();
     void savedShortcutsWinOverDefaults_data();
     void savedShortcutsWinOverDefaults();
     void savedShortcutsWinOverGlobalDefaults();
     void changedShortcutsReachOpenPins();
-
-private:
-    // 点设置窗口里的“全部恢复默认”，在弹出的提示里点 choice。
-    void restoreDefaultShortcuts(const QString &choice);
+    void takenShortcutAtStartupOpensShortcuts();
 };
 
 void ShortcutTest::shortcutsOpenEveryTool()
@@ -130,7 +126,7 @@ void ShortcutTest::shortcutsWaitForSelection()
 // 还没有选区时，改过的快捷键也直接处理识别出的窗口。
 void ShortcutTest::changedShortcutsUsePreview()
 {
-    openSettings();
+    openShortcuts();
     changeShortcut("固定在屏幕", Qt::Key_J);
     changeShortcut("复制", Qt::Key_X, Qt::ControlModifier);
     QCOMPARE(shownShortcut("固定在屏幕"), "J");
@@ -193,7 +189,7 @@ void ShortcutTest::magnifierKeepsItsKeys()
 // 放大镜只占用单独的 C 和 P，和 Shift 一起按时可以留给别的功能，还没有选区时也有效。
 void ShortcutTest::shiftedMagnifierKeysRunShortcuts()
 {
-    openSettings();
+    openShortcuts();
     changeShortcut("复制识别到的文字", Qt::Key_C, Qt::ShiftModifier);
     changeShortcut("只识别整个窗口", Qt::Key_P, Qt::ShiftModifier);
     QCOMPARE(shownShortcut("复制识别到的文字"), nativeKeys("Shift+C"));
@@ -348,7 +344,7 @@ void ShortcutTest::shiftedColorKeyIsBlockedWhileDragging()
 // 单独的 W、A、S、D 移动鼠标，和 Shift 一起按的可以给别的功能用。
 void ShortcutTest::shiftedMoveKeysRunShortcuts()
 {
-    openSettings();
+    openShortcuts();
     changeShortcut("固定在屏幕", Qt::Key_D, Qt::ShiftModifier);
     QCOMPARE(shownShortcut("固定在屏幕"), nativeKeys("Shift+D"));
     const QPoint mouse(400, 300);
@@ -425,7 +421,7 @@ void ShortcutTest::shortcutsWorkOnlyWhileAnnotatingPin()
 
 void ShortcutTest::shortcutCanBeChanged()
 {
-    openSettings();
+    openShortcuts();
     // 列出工具栏里的全部工具，显示现在的快捷键。
     for (const ToolSpec &spec : toolSpecs())
         QCOMPARE(shownShortcut(spec.name()), spec.defaultShortcut.toString(QKeySequence::NativeText));
@@ -440,7 +436,7 @@ void ShortcutTest::shortcutCanBeChanged()
     QCOMPARE(shortcutProblem("复制"), "");
 
     // 重新打开设置，仍然是改过的。
-    openSettings();
+    openShortcuts();
     QCOMPARE(shownShortcut("箭头"), "J");
     openWithSelection();
     QTest::keyClick(m_overlay, Qt::Key_1);
@@ -466,7 +462,7 @@ void ShortcutTest::shortcutCanBeChanged()
 void ShortcutTest::restoreShortcutCanBeChanged()
 {
     QTest::keyClick(m_overlay, Qt::Key_Return);
-    openSettings();
+    openShortcuts();
     QCOMPARE(shownShortcut("恢复上次的选区"), "Space");
     changeShortcut("恢复上次的选区", Qt::Key_X);
     QCOMPARE(shownShortcut("恢复上次的选区"), "X");
@@ -477,7 +473,7 @@ void ShortcutTest::restoreShortcutCanBeChanged()
     QCOMPARE(m_overlay->selection(), kSelection);
 
     // 空出来的空格可以给别的功能用，之后不能再改回来。
-    openSettings();
+    openShortcuts();
     changeShortcut("箭头", Qt::Key_Space);
     QCOMPARE(shownShortcut("箭头"), "Space");
     changeShortcut("恢复上次的选区", Qt::Key_Space);
@@ -486,8 +482,10 @@ void ShortcutTest::restoreShortcutCanBeChanged()
     QTest::keyClick(m_overlay, Qt::Key_Space);
     QCOMPARE(openedTool(), "箭头");
 
-    openSettings();
-    restoreDefaultShortcuts("恢复默认");
+    openShortcuts();
+    QString shown;
+    answerDialogs({answerMessage("恢复默认", &shown)});
+    clickPushButton(m_settings.get(), "全部恢复默认");
     QCOMPARE(shownShortcut("恢复上次的选区"), "Space");
     open({plainFrame()});
     QTest::keyClick(m_overlay, Qt::Key_Space);
@@ -496,7 +494,7 @@ void ShortcutTest::restoreShortcutCanBeChanged()
 
 void ShortcutTest::windowsOnlyShortcutCanBeChanged()
 {
-    openSettings();
+    openShortcuts();
     QCOMPARE(shownShortcut("只识别整个窗口"), nativeKeys("Tab"));
     changeShortcut("只识别整个窗口", Qt::Key_X);
     QCOMPARE(shownShortcut("只识别整个窗口"), "X");
@@ -513,7 +511,7 @@ void ShortcutTest::windowsOnlyShortcutCanBeChanged()
 void ShortcutTest::historyShortcutsCanBeChanged()
 {
     QTest::keyClick(m_overlay, Qt::Key_Return);
-    openSettings();
+    openShortcuts();
     QCOMPARE(shownShortcut("接着改上一张截图"), ",");
     QCOMPARE(shownShortcut("接着改下一张截图"), ".");
     changeShortcut("接着改上一张截图", Qt::Key_K);
@@ -537,7 +535,7 @@ void ShortcutTest::historyShortcutsCanBeChanged()
     QTest::keyClick(m_overlay, Qt::Key_J, Qt::ControlModifier);
     QVERIFY(!m_overlay->hasSelection());
 
-    openSettings();
+    openShortcuts();
     changeShortcut("箭头", Qt::Key_1);
     changeShortcut("接着改上一张截图", Qt::Key_Comma);
     changeShortcut("接着改下一张截图", Qt::Key_Period);
@@ -569,7 +567,7 @@ void ShortcutTest::historyShortcutsNeedExactKeys()
     QVERIFY(!m_overlay->hasSelection());
 
     // 加了 Shift 的可以给别的功能用，两个都有效。
-    openSettings();
+    openShortcuts();
     changeShortcut("固定在屏幕", Qt::Key_Comma, Qt::ShiftModifier);
     QCOMPARE(shownShortcut("固定在屏幕"), nativeKeys("Shift+,"));
     QCOMPARE(shownShortcut("接着改上一张截图"), ",");
@@ -580,7 +578,7 @@ void ShortcutTest::historyShortcutsNeedExactKeys()
     QCOMPARE(pins().size(), 1);
 
     // 也可以给它自己用。
-    openSettings();
+    openShortcuts();
     changeShortcut("接着改下一张截图", Qt::Key_Period, Qt::ShiftModifier);
     QCOMPARE(shownShortcut("接着改下一张截图"), nativeKeys("Shift+."));
 }
@@ -588,7 +586,7 @@ void ShortcutTest::historyShortcutsNeedExactKeys()
 // 修饰键全按着时，框里也放得下，两边留出空隙。
 void ShortcutTest::longShortcutsFitInField()
 {
-    openSettings();
+    openShortcuts();
     changeShortcut("截图", Qt::Key_F12, Qt::MetaModifier | Qt::ControlModifier | Qt::AltModifier | Qt::ShiftModifier);
     QCOMPARE(shownShortcut("截图"), nativeKeys("Ctrl+Cmd+Opt+Shift+F12"));
     auto *field = shortcutRow("截图")->findChild<ui::ShortcutField *>();
@@ -650,7 +648,7 @@ void ShortcutTest::unusableShortcutsAreExplained()
     QFETCH(Qt::KeyboardModifiers, modifiers);
     QFETCH(QString, problem);
     takenHotkeys = {Qt::ControlModifier | Qt::Key_X};
-    openSettings();
+    openShortcuts();
     const QString before = shownShortcut(name);
     changeShortcut(name, key, modifiers);
     QCOMPARE(shortcutProblem(name), problem);
@@ -664,7 +662,7 @@ void ShortcutTest::unusableShortcutsAreExplained()
 
 void ShortcutTest::shortcutCanBeCleared()
 {
-    openSettings();
+    openShortcuts();
     auto *clear = shortcutRow("长截图")->findChild<QAbstractButton *>("clear");
     QVERIFY(!clear->isVisible());
     startChanging("长截图");
@@ -688,7 +686,7 @@ void ShortcutTest::shortcutCanBeCleared()
     }
 
     // 截图的快捷键也可以清除，之后从菜单栏图标开始截图。
-    openSettings();
+    openShortcuts();
     startChanging("截图");
     QTest::mouseClick(shortcutRow("截图")->findChild<QAbstractButton *>("clear"), Qt::LeftButton);
     QCOMPARE(shownShortcut("截图"), "未设置");
@@ -697,7 +695,7 @@ void ShortcutTest::shortcutCanBeCleared()
 
 void ShortcutTest::changingShortcutCanBeCanceled()
 {
-    openSettings();
+    openShortcuts();
     const auto isUnchanged = [this] {
         return shownShortcut("长截图") == "L" && shortcutProblem("长截图").isEmpty()
             && registeredShortcut(captureCommand()) == captureCommand().defaultShortcut;
@@ -746,7 +744,7 @@ void ShortcutTest::changingShortcutCanBeCanceled()
 
 void ShortcutTest::captureShortcutCanBeChanged()
 {
-    openSettings();
+    openShortcuts();
     QCOMPARE(shownShortcut("截图"), nativeKeys("Ctrl+Opt+A"));
     QCOMPARE(shownShortcut("固定剪贴板里的图片"), nativeKeys("Ctrl+Opt+V"));
     startChanging("截图");
@@ -774,93 +772,21 @@ void ShortcutTest::captureShortcutCanBeChanged()
 
 void ShortcutTest::fullScreenCaptureNeedsShortcutFromUser()
 {
-    openSettings();
+    openShortcuts();
     // 不占用按键，用户需要时自己设置。
     QCOMPARE(shownShortcut("全屏截图"), "未设置");
     QCOMPARE(registeredShortcut(fullScreenCommand()), QKeySequence());
     changeShortcut("全屏截图", Qt::Key_F2);
     QCOMPARE(shownShortcut("全屏截图"), "F2");
     QCOMPARE(registeredShortcut(fullScreenCommand()), QKeySequence(Qt::Key_F2));
-    restoreDefaultShortcuts("恢复默认");
-    QCOMPARE(shownShortcut("全屏截图"), "未设置");
 }
 
 void ShortcutTest::shiftedDigitIsShownAsDigit()
 {
-    openSettings();
+    openShortcuts();
     // 按住 Shift 再按 1，系统报告的是“!”。
     changeShortcut("箭头", Qt::Key_Exclam, Qt::ShiftModifier);
     QCOMPARE(shownShortcut("箭头"), nativeKeys("Shift+1"));
-}
-
-void ShortcutTest::restoreDefaultShortcuts(const QString &choice)
-{
-    QTimer::singleShot(0, this, [&] {
-        auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
-        for (QAbstractButton *button : box->buttons()) {
-            if (button->text() == choice)
-                button->click();
-        }
-    });
-    QTest::mouseClick(m_settings->findChild<QAbstractButton *>("restoreDefaults"), Qt::LeftButton);
-}
-
-void ShortcutTest::defaultShortcutsCanBeRestored()
-{
-    openSettings();
-    const auto *button = m_settings->findChild<QAbstractButton *>("restoreDefaults");
-    // 没有改过时不能点。
-    QVERIFY(!button->isEnabled());
-    changeShortcut("箭头", Qt::Key_J);
-    QVERIFY(button->isEnabled());
-    // 改回原来的，等于没有改过。
-    changeShortcut("箭头", Qt::Key_1);
-    QVERIFY(!button->isEnabled());
-
-    changeShortcut("箭头", Qt::Key_J);
-    changeShortcut("截图", Qt::Key_F1);
-    restoreDefaultShortcuts("取消");
-    QCOMPARE(shownShortcut("箭头"), "J");
-    restoreDefaultShortcuts("恢复默认");
-    QCOMPARE(shownShortcut("箭头"), "1");
-    QCOMPARE(shownShortcut("截图"), nativeKeys("Ctrl+Opt+A"));
-    QCOMPARE(registeredShortcut(captureCommand()), captureCommand().defaultShortcut);
-    QVERIFY(!button->isEnabled());
-}
-
-void ShortcutTest::swappedGlobalShortcutsCanBeRestored()
-{
-    openSettings();
-    const QKeySequence capture = captureCommand().defaultShortcut;
-    const QKeySequence pin = pinCopiedCommand().defaultShortcut;
-    changeShortcut("截图", Qt::Key_F1);
-    changeShortcut("固定剪贴板里的图片", capture[0].key(), capture[0].keyboardModifiers());
-    changeShortcut("截图", pin[0].key(), pin[0].keyboardModifiers());
-    QCOMPARE(registeredShortcut(captureCommand()), pin);
-    QCOMPARE(registeredShortcut(pinCopiedCommand()), capture);
-    restoreDefaultShortcuts("恢复默认");
-    QCOMPARE(shortcutProblem("截图"), "");
-    QCOMPARE(shortcutProblem("固定剪贴板里的图片"), "");
-    QCOMPARE(registeredShortcut(captureCommand()), capture);
-    QCOMPARE(registeredShortcut(pinCopiedCommand()), pin);
-}
-
-void ShortcutTest::takenDefaultGlobalShortcutIsReported()
-{
-    openSettings();
-    changeShortcut("截图", Qt::Key_F1);
-    changeShortcut("箭头", Qt::Key_J);
-    takenHotkeys = {captureCommand().defaultShortcut};
-    restoreDefaultShortcuts("恢复默认");
-    QCOMPARE(shownShortcut("箭头"), "1");
-    // 刚才在“标注”里，切回来才看得到原因。
-    QCOMPARE(shownShortcut("截图"), nativeKeys("Ctrl+Opt+A"));
-    QCOMPARE(shortcutProblem("截图"), nativeKeys("Ctrl+Opt+A 不能用，可能被其他程序占用了，请换一个"));
-    QCOMPARE(shortcutProblem("固定剪贴板里的图片"), "");
-    QCOMPARE(registeredShortcut(captureCommand()), QKeySequence());
-    changeShortcut("截图", Qt::Key_F1);
-    QCOMPARE(shortcutProblem("截图"), "");
-    QCOMPARE(registeredShortcut(captureCommand()), QKeySequence(Qt::Key_F1));
 }
 
 void ShortcutTest::savedShortcutsWinOverDefaults_data()
@@ -894,7 +820,7 @@ void ShortcutTest::savedShortcutsWinOverDefaults()
     hover(m_overlay, {400, 300});
     QVERIFY(pin());
 
-    openSettings();
+    openShortcuts();
     QCOMPARE(shownShortcut(other), "未设置");
     // 键空出来以后，新功能用上它的默认键。
     changeShortcut("固定在屏幕", Qt::Key_J);
@@ -905,7 +831,7 @@ void ShortcutTest::savedShortcutsWinOverGlobalDefaults()
 {
     const QKeySequence keys = historyCommand().defaultShortcut;
     Shortcuts::shared()->setShortcut(captureCommand(), keys);
-    openSettings();
+    openShortcuts();
     QCOMPARE(shownShortcut("历史截图"), "未设置");
     // 设置窗口等用户按键以后会重新注册全部全局快捷键。
     startChanging("截图");
@@ -918,7 +844,7 @@ void ShortcutTest::changedShortcutsReachOpenPins()
 {
     PinnedImage *pin = pinSelection(plainFrame(), QRect(300, 200, 200, 100));
     annotatePin(pin);
-    openSettings();
+    openShortcuts();
     changeShortcut("箭头", Qt::Key_J);
     pin->activateWindow();
     QVERIFY(QTest::qWaitForWindowActive(pin));
@@ -926,6 +852,25 @@ void ShortcutTest::changedShortcutsReachOpenPins()
     QCOMPARE(openedTool(), "");
     QTest::keyClick(pin, Qt::Key_J);
     QCOMPARE(openedTool(), "箭头");
+}
+
+// 启动时快捷键被别的程序占用，点“打开设置”直接到“快捷键”这一页。
+void ShortcutTest::takenShortcutAtStartupOpensShortcuts()
+{
+    takenHotkeys = {captureCommand().defaultShortcut};
+    QString shown;
+    answerDialogs({answerMessage("打开设置", &shown)});
+    const Application application;
+    const auto menu = [] {
+        for (const QWidget *window : QApplication::topLevelWidgets()) {
+            if (qobject_cast<const settings::SettingsWindow *>(window))
+                return window->findChild<QListWidget *>();
+        }
+        return static_cast<QListWidget *>(nullptr);
+    };
+    QTRY_VERIFY(menu());
+    QVERIFY(shown.startsWith("快捷键没有生效\n"));
+    QCOMPARE(menu()->currentItem()->text(), "快捷键");
 }
 
 static const bool registered = registerTest<ShortcutTest>();

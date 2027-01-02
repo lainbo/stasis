@@ -637,7 +637,7 @@ void AnimationTest::toolTipFadesInAndOut()
 // 设置窗口的左侧选中底色条平滑滑动，右侧整页（包括底部滚动区和卡片）一起交叉淡入淡出，快捷键页标签同样平滑切换。
 void AnimationTest::settingsSidebarGlidesAndPagesFade()
 {
-    openSettings();
+    openShortcuts();
     auto *menu = m_settings->findChild<QListWidget *>();
     auto *pages = m_settings->findChild<QStackedWidget *>(Qt::FindDirectChildrenOnly);
     QVERIFY(menu && pages);
@@ -645,8 +645,8 @@ void AnimationTest::settingsSidebarGlidesAndPagesFade()
     const QImage beforeBody = pages->grab(bodyArea).toImage();
 
     const QImage atFirst = menu->viewport()->grab().toImage();
-    const auto appearance = menu->findItems("外观", Qt::MatchExactly).first();
-    QTest::mouseClick(menu->viewport(), Qt::LeftButton, {}, menu->visualItemRect(appearance).center());
+    const auto toolbar = menu->findItems("工具栏", Qt::MatchExactly).first();
+    QTest::mouseClick(menu->viewport(), Qt::LeftButton, {}, menu->visualItemRect(toolbar).center());
     auto *slide = runningAnimation(menu, "stasisMotion");
     QVERIFY(slide);
     slide->setCurrentTime(slide->duration() / 2);
@@ -733,7 +733,7 @@ void AnimationTest::settingsSidebarGlidesAndPagesFade()
 // 切换页面或标签的中途改变窗口大小，马上看到新大小下的样子，按原来大小抓下的画面不会留在上面。
 void AnimationTest::resizingFinishesPageSwitch()
 {
-    openSettings();
+    openShortcuts();
     const auto *menu = m_settings->findChild<QListWidget *>();
     auto *pages = m_settings->findChild<QStackedWidget *>(Qt::FindDirectChildrenOnly);
     auto *tabs = m_settings->findChild<QTabBar *>();
