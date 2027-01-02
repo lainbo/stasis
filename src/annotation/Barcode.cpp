@@ -9,10 +9,29 @@
 
 #include <algorithm>
 #include <array>
+#include <span>
+#include <utility>
 
 namespace stasis::annotation {
 
 namespace {
+
+// 一排像素的颜色。红、绿、蓝分开存，mixRows 里处理器才能一次算几个像素。
+using Row = std::array<QList<float>, 3>;
+
+QVector3D mix(const QVector3D &a, const QVector3D &b, float ratio)
+{
+    return a + (b - a) * ratio;
+}
+
+// line 里每个像素的颜色，是 top 和 bottom 里同一列的按 ratio 混合。
+void mixRows(std::span<QRgb> line, const Row &top, const Row &bottom, float ratio)
+{
+    const float *red = top[0].constData(), *green = top[1].constData(), *blue = top[2].constData();
+    const float *red2 = bottom[0].constData(), *green2 = bottom[1].constData(), *blue2 = bottom[2].constData();
+    for (size_t x = 0; x < line.size(); ++x)
+        line[x] = toRgb(mix({red[x], green[x], blue[x]}, {red2[x], green2[x], blue2[x]}, ratio));
+}
 
 // 用 background 填满 image，image 对应 size 大小的方框。
 void fill(QImage &image, const QSizeF &size, const Background &background)
@@ -28,18 +47,29 @@ void fill(QImage &image, const QSizeF &size, const Background &background)
             corners.append(
                 background.at({size.width() * (qreal(x) / columns - 0.5), size.height() * (qreal(y) / rows - 0.5)}));
     }
-    const auto mix = [](const QVector3D &a, const QVector3D &b, float ratio) { return a + (b - a) * ratio; };
-    for (int y = 0; y < image.height(); ++y) {
-        auto *line = reinterpret_cast<QRgb *>(image.scanLine(y));
-        const float down = (y + 0.5f) * rows / image.height();
-        const auto top = corners.cbegin() + int(down) * (columns + 1);
-        const auto bottom = top + columns + 1;
-        for (int x = 0; x < image.width(); ++x) {
-            const float right = (x + 0.5f) * columns / image.width();
+    // 第 row 排角上的颜色，横着混合到每一列。
+    const auto along = [&](int row) {
+        const int width = image.width();
+        Row colors{QList<float>(width), QList<float>(width), QList<float>(width)};
+        const auto corner = corners.cbegin() + row * (columns + 1);
+        for (int x = 0; x < width; ++x) {
+            const float right = (x + 0.5f) * columns / width;
             const int column = int(right);
-            const auto along = [&](auto row) { return mix(row[column], row[column + 1], right - column); };
-            line[x] = toRgb(mix(along(top), along(bottom), down - int(down)));
+            const QVector3D color = mix(corner[column], corner[column + 1], right - column);
+            for (int i = 0; i < 3; ++i)
+                colors[i][x] = color[i];
         }
+        return colors;
+    };
+    Row top;
+    Row bottom = along(0);
+    // top 是第几排角。
+    int above = -1;
+    for (int y = 0; y < image.height(); ++y) {
+        const float down = (y + 0.5f) * rows / image.height();
+        for (; above < int(down); ++above)
+            top = std::exchange(bottom, along(above + 2));
+        mixRows({reinterpret_cast<QRgb *>(image.scanLine(y)), size_t(image.width())}, top, bottom, down - above);
     }
 }
 

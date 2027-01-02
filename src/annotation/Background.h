@@ -6,6 +6,7 @@
 #include <QSizeF>
 #include <QVector3D>
 
+#include <algorithm>
 #include <array>
 #include <functional>
 #include <optional>
@@ -15,7 +16,12 @@ namespace stasis::annotation {
 
 // 颜色的三个分量依次是红、绿、蓝，从 0 到 255，推算的中间结果可以超出。
 QVector3D toVector(QRgb color);
-QRgb toRgb(const QVector3D &color);
+// 写在头文件里，逐个像素调用时才能内联。
+inline QRgb toRgb(const QVector3D &color)
+{
+    const auto channel = [](float value) { return std::clamp(qRound(value), 0, 255); };
+    return qRgb(channel(color.x()), channel(color.y()), channel(color.z()));
+}
 
 // 从方框外面的颜色推算被盖住的背景。方框里面的内容不影响结果。
 class Background {

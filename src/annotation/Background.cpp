@@ -47,12 +47,6 @@ QVector3D toVector(QRgb color)
     return QVector3D(qRed(color), qGreen(color), qBlue(color));
 }
 
-QRgb toRgb(const QVector3D &color)
-{
-    const auto channel = [](float value) { return std::clamp(qRound(value), 0, 255); };
-    return qRgb(channel(color.x()), channel(color.y()), channel(color.z()));
-}
-
 // 最接近大多数取样的渐变。差得越多的取样权重越小，方框边上的文字和线条不影响结果。
 Background::Gradient Background::fitGradient(const QList<Sample> &samples)
 {
@@ -95,6 +89,10 @@ Background::Background(const QSizeF &size, QList<Sample> samples)
         const QPointF pos = spot.pos + spot.outward;
         std::array<QList<std::pair<float, float>>, 3> values;
         for (const Sample &sample : std::as_const(samples)) {
+            // 大多数取样离得远，比平方就能排除，不用开方。
+            const QPointF apart = sample.pos - pos;
+            if (QPointF::dotProduct(apart, apart) > reach * reach)
+                continue;
             const float nearness = 1 - float(QLineF(pos, sample.pos).length() / reach);
             if (nearness <= 0)
                 continue;
