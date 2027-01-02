@@ -217,8 +217,9 @@ void ScrollingContent::scrollTo(QWidget *row)
 
 void ScrollingContent::wheelEvent(QWheelEvent *event)
 {
-    // 触摸板跟着手指滚动，本来就是连续的。按住 Ctrl 或 Shift 时 Qt 一次滚一页。
-    if (event->phase() != Qt::NoScrollPhase
+    // macOS 按像素给出的滚动本来就是连续的，来自触摸板，或者 Mos 这类让滚轮变平滑的软件。再加一段动画，它停下以后
+    // 页面还会多滑一点。Mos 的滚动没有阶段，不能靠 phase() 分辨。按住 Ctrl 或 Shift 时 Qt 一次滚一页。
+    if (event->source() == Qt::MouseEventSynthesizedBySystem
         || event->modifiers().testAnyFlags(Qt::ControlModifier | Qt::ShiftModifier)) {
         QScrollArea::wheelEvent(event);
         return;

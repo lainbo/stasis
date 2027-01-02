@@ -22,6 +22,7 @@
 #include <QStyleHints>
 #include <QTabBar>
 #include <QTextLayout>
+#include <QWheelEvent>
 
 // 设置窗口，不包括快捷键和更新。
 class SettingsTest : public Fixture {
@@ -37,6 +38,7 @@ private slots:
     void wrongRuleIsExplained();
     void ownRulesScrollIntoView();
     void wheelScrollsSmoothly();
+    void smoothedWheelStopsAtOnce();
     void settingsAreGrouped();
     void switchingTabCancelsChange();
     void everyGroupIsExplained();
@@ -399,6 +401,27 @@ void SettingsTest::wheelScrollsSmoothly()
     QTest::qWait(400);
     const QLineEdit *field = ruleFields().last();
     QCOMPARE(field->visibleRegion().boundingRect(), field->rect());
+}
+
+// Mos 这样的软件已经把滚轮的一格拆成越来越慢的很多小段，页面跟着每一段走，它停下时页面也停下。
+void SettingsTest::smoothedWheelStopsAtOnce()
+{
+    openSettingsPage("截图");
+    resizeWindow(m_settings->width(), 400);
+    QWidget *page = shownContent()->viewport();
+    const QScrollBar *bar = shownContent()->verticalScrollBar();
+    const QPoint center = page->rect().center();
+    int scrolled = 0;
+    for (const int pixels : {24, 18, 11, 6, 3, 1, 1}) {
+        // Qt 在 macOS 上把每个像素算成 2 的角度。Mos 默认不模拟触摸板，没有滚动阶段。
+        QWheelEvent event(center, page->mapToGlobal(center), {0, -pixels}, {0, -2 * pixels}, Qt::NoButton,
+                          Qt::NoModifier, Qt::NoScrollPhase, false, Qt::MouseEventSynthesizedBySystem);
+        QCoreApplication::sendEvent(page, &event);
+        scrolled += pixels;
+        QCOMPARE(bar->value(), scrolled);
+    }
+    QTest::qWait(300);
+    QCOMPARE(bar->value(), scrolled);
 }
 
 // 左边选一类设置，右边再按标签页分开，不排成很长的一列。整个程序的设置在最前面，常用的在不常用的前面。
