@@ -38,6 +38,7 @@ private slots:
     void emptyWindowCanOpenVideos();
     void videosCanBeDropped();
     void playButtonIsCustomPainted();
+    void playWaitsForVideo();
     void headAndTailAreCut();
     void middleIsCutOnRelease();
     void cutsCanBeRestoredAndAdjusted();
@@ -76,6 +77,8 @@ private:
     static void press(const QKeySequence &keys) { QTest::keySequence(window(), keys); }
     // 点“保存”，返回留下的几段。
     static QList<TimeRange> kept();
+    // 图里最亮和最暗的地方差多少。
+    static int contrastOf(const QImage &image);
     static QColor colorAt(const QPoint &pos)
     {
         return timeline()->grab().toImage().pixelColor(pos * timeline()->devicePixelRatio());
@@ -371,6 +374,20 @@ void TrimTest::videosCanBeDropped()
     QVERIFY(!dragOver(*mp4Data));
 }
 
+int TrimTest::contrastOf(const QImage &image)
+{
+    int lo = 255;
+    int hi = 0;
+    for (int y = 0; y < image.height(); ++y) {
+        for (int x = 0; x < image.width(); ++x) {
+            const int g = qGray(image.pixel(x, y));
+            lo = std::min(lo, g);
+            hi = std::max(hi, g);
+        }
+    }
+    return hi - lo;
+}
+
 // 播放/暂停按钮自己绘制，不用原生工具按钮，在浅色和深色下都有清晰对比，悬停和切换状态都会变化。
 void TrimTest::playButtonIsCustomPainted()
 {
@@ -379,19 +396,6 @@ void TrimTest::playButtonIsCustomPainted()
     QVERIFY(play);
     QVERIFY(!qobject_cast<QToolButton *>(play));
     QCOMPARE(play->accessibleName(), "播放或暂停");
-
-    const auto contrastOf = [](const QImage &image) {
-        int lo = 255;
-        int hi = 0;
-        for (int y = 0; y < image.height(); ++y) {
-            for (int x = 0; x < image.width(); ++x) {
-                const int g = qGray(image.pixel(x, y));
-                lo = std::min(lo, g);
-                hi = std::max(hi, g);
-            }
-        }
-        return hi - lo;
-    };
 
     for (const Qt::ColorScheme scheme : {Qt::ColorScheme::Light, Qt::ColorScheme::Dark}) {
         FakeAppearance::current->changeSystem(scheme);
@@ -410,6 +414,25 @@ void TrimTest::playButtonIsCustomPainted()
         QTest::mouseClick(play, Qt::LeftButton);
         finishFades(play);
     }
+}
+
+// 视频还没有打开好时，播放按钮是淡的，点了不播放。
+void TrimTest::playWaitsForVideo()
+{
+    record(kDuration, "MP4", "完成并剪辑");
+    finishFades(window());
+    QAbstractButton *play = playButton();
+    const QImage waiting = play->grab().toImage();
+    QTest::mouseClick(play, Qt::LeftButton);
+    QVERIFY(!FakeVideo::current->isPlaying);
+    QCOMPARE(play->grab().toImage(), waiting);
+
+    FakeVideo::open(kDuration);
+    QThreadPool::globalInstance()->waitForDone();
+    QCoreApplication::processEvents();
+    QVERIFY(contrastOf(play->grab().toImage()) > contrastOf(waiting) * 2);
+    QTest::mouseClick(play, Qt::LeftButton);
+    QVERIFY(FakeVideo::current->isPlaying);
 }
 
 void TrimTest::headAndTailAreCut()
