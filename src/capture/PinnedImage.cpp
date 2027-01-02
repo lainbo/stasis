@@ -518,11 +518,9 @@ void PinnedImage::showOpacity()
 
 void PinnedImage::contextMenuEvent(QContextMenuEvent *event)
 {
-    if (!isOnPanel(event->pos())) {
-        fillMenu();
-        platform::preparePopupWindow(&m_menu);
-        m_menu.popup(event->globalPos());
-    }
+    fillMenu();
+    platform::preparePopupWindow(&m_menu);
+    m_menu.popup(event->globalPos());
 }
 
 void PinnedImage::transform(const QTransform &transform)

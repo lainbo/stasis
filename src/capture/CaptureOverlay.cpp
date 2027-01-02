@@ -630,7 +630,7 @@ void CaptureOverlay::mousePressEvent(QMouseEvent *event)
         m_rightPressed = true;
     else
         takeSelection();
-    if (event->button() != Qt::MiddleButton || isOnPanel(event->position())) {
+    if (event->button() != Qt::MiddleButton) {
         AnnotationView::mousePressEvent(event);
         return;
     }
@@ -655,7 +655,7 @@ void CaptureOverlay::mouseReleaseEvent(QMouseEvent *event)
 {
     // 松开时才处理。按下就关闭的话，下面的程序会收到松开右键的事件。
     // 长截图滚动时在下面的程序上按右键，会在松开之前回到这个窗口，那次松开不算。
-    if (event->button() == Qt::RightButton && std::exchange(m_rightPressed, false) && !isOnPanel(event->position()))
+    if (event->button() == Qt::RightButton && std::exchange(m_rightPressed, false))
         emit backRequested(mousePixel(event));
     else
         AnnotationView::mouseReleaseEvent(event);
@@ -670,7 +670,7 @@ void CaptureOverlay::mouseReleaseEvent(QMouseEvent *event)
 void CaptureOverlay::mouseDoubleClickEvent(QMouseEvent *event)
 {
     // 选中标注工具时双击也是在画标注，双击已有的标注是在选中它。
-    if (event->button() == Qt::LeftButton && !isOnPanel(event->position()) && !m_tools->tool()
+    if (event->button() == Qt::LeftButton && !m_tools->tool()
         && targetAt(event->position() - canvasOffset()) == Target::Canvas
         && selectionHandleAt(event->position().toPoint()) == RegionSelector::Handle::Move)
         emit confirmRequested();

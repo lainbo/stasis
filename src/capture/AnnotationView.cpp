@@ -62,6 +62,7 @@ AnnotationView::AnnotationView(const QImage &image, ToolState *tools, Qt::Window
 {
     setMouseTracking(true);
     MouseKeys::enableIn(this);
+    qApp->installEventFilter(this);
 
     // 只有快捷键，不放进工具栏。
     auto *deleteAction = new QAction(tr("command.deleteAnnotation"), this);
@@ -152,6 +153,45 @@ void AnnotationView::paintSkeleton(QPainter &painter, const annotation::Annotati
     painter.restore();
 }
 
+bool AnnotationView::eventFilter(QObject *object, QEvent *event)
+{
+    if (object == this || !object->isWidgetType())
+        return false;
+    const auto *control = static_cast<const QWidget *>(object);
+    switch (event->type()) {
+    case QEvent::Enter:
+        // 鼠标在面板上移动时，这个窗口收不到移动的事件，只知道它进了面板。
+        if (control->window() == this)
+            updateCursor(mapFromGlobal(static_cast<QEnterEvent *>(event)->globalPosition()));
+        return false;
+    case QEvent::ContextMenu:
+        // 右键菜单只属于这个窗口自己。弹出的菜单要先用 platform::preparePopupWindow() 提到这个窗口上面才看得见。
+        // 控件自带的菜单没有这一步，比如输入框的剪切和粘贴，弹出来以后看不见，却接走之后的点击和按键。
+        // 从控件弹出的面板是另一个窗口，它的父控件在这个窗口里。
+        for (; control; control = control->window()->parentWidget()) {
+            if (control->window() == this)
+                return true;
+        }
+        return false;
+    default:
+        return false;
+    }
+}
+
+bool AnnotationView::event(QEvent *event)
+{
+    const auto type = event->type();
+    if (type != QEvent::MouseButtonPress && type != QEvent::MouseButtonDblClick && type != QEvent::MouseButtonRelease)
+        return QWidget::event(event);
+    // 面板里按钮之间的空白、分隔线和禁用的控件不处理鼠标，按键的事件会传到这个窗口。
+    // 按在面板上的这一下属于面板，直到松开都不当成点在图片上。
+    const auto *mouse = static_cast<QMouseEvent *>(event);
+    const bool onPanel =
+        type == QEvent::MouseButtonRelease ? m_pressedOnPanel.testFlag(mouse->button()) : isOnPanel(mouse->position());
+    m_pressedOnPanel.setFlag(mouse->button(), onPanel && type != QEvent::MouseButtonRelease);
+    return onPanel || QWidget::event(event);
+}
+
 void AnnotationView::mouseDoubleClickEvent(QMouseEvent *event)
 {
     // Qt 只把双击的第二次按下作为双击事件发送，要按普通按下处理，否则快速连点会丢掉一次。
@@ -188,7 +228,7 @@ AnnotationView::Target AnnotationView::targetAt(const QPointF &pos) const
 
 void AnnotationView::mousePressEvent(QMouseEvent *event)
 {
-    if (event->button() != Qt::LeftButton || isOnPanel(event->position()))
+    if (event->button() != Qt::LeftButton)
         return;
     const QPointF pos = event->position() - canvasOffset();
     const auto tool = m_tools->tool();
@@ -317,6 +357,12 @@ void AnnotationView::keyReleaseEvent(QKeyEvent *event)
 
 void AnnotationView::updateCursor(const QPointF &windowPos)
 {
+    // 面板各有自己的指针。从面板弹出菜单时，系统认为鼠标离开了面板，显示的是这个窗口的指针。
+    if (isOnPanel(windowPos)) {
+        if (cursor() != Qt::ArrowCursor)
+            setCursor(Qt::ArrowCursor);
+        return;
+    }
     const QPointF pos = windowPos - canvasOffset();
     const Target target = targetAt(pos);
     // 选了标注工具时，在图片内外都可以开始画。

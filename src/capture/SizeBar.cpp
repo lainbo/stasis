@@ -67,8 +67,6 @@ public:
         setObjectName(name);
         // 超出范围的也要能输入，才能写明最多填多少。9 位数不会超出 int 的范围。
         setValidator(new QRegularExpressionValidator(QRegularExpression(QStringLiteral("\\d{0,9}")), this));
-        // 右键菜单会被截图窗口盖住。
-        setContextMenuPolicy(Qt::NoContextMenu);
         connect(this, &QLineEdit::textEdited, this, [this] { setRefused(false); });
     }
 

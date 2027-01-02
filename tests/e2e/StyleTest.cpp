@@ -11,6 +11,7 @@
 #include <QMouseEvent>
 #include <QSettings>
 #include <QSignalSpy>
+#include <QStyleOptionToolButton>
 #include <QWheelEvent>
 
 // 二级菜单、颜色、粗细和画标注时的指针。
@@ -23,6 +24,8 @@ private slots:
     void panelsFitAfterSwitchingTools();
     void propertyBarIsEvenlyPadded();
     void panelGapsIgnoreClicks();
+    void panelsShowArrowPointer();
+    void controlsHaveNoHiddenMenus();
     void voiceOverCanChooseStyle();
     void defaultColorCanBeChosenAgain();
     void commonColorsAreListedInOrder();
@@ -243,6 +246,136 @@ void StyleTest::panelGapsIgnoreClicks()
     QSignalSpy finished(m_session.get(), &CaptureSession::finished);
     doubleClick(toolbar(), gaps(toolbar()).first());
     QCOMPARE(finished.count(), 0);
+}
+
+// 鼠标在面板上时弹出菜单，指针仍是箭头。
+void StyleTest::panelsShowArrowPointer()
+{
+    QWindow *window = m_overlay->windowHandle();
+    // 用户看到的指针。面板上的控件没有自己的窗口，它们的指针由 Qt 设在截图窗口上。
+    const auto pointer = [&] { return window->cursor().shape(); };
+    // 像系统那样把鼠标的移动交给窗口，由窗口找到鼠标下面的控件。
+    const auto moveTo = [&](const QPoint &pos) { QTest::mouseMove(window, pos); };
+    // 菜单弹出时，macOS 告诉程序鼠标离开了截图窗口。
+    const auto leave = [&] {
+        QWindowSystemInterface::handleLeaveEvent<QWindowSystemInterface::SynchronousDelivery>(window);
+    };
+    // 从图片移到面板上的每个按钮、输入框和空白处，再弹出菜单。返回指针不对的地方，没有时为空。
+    const auto wrongPlaces = [&] {
+        QStringList wrong;
+        for (const QWidget *panel : QList<QWidget *>{toolbar(), propertyBar()}) {
+            if (!panel->isVisible())
+                continue;
+            QList<QPoint> places{panel->geometry().topLeft() + QPoint(2, 2)};
+            for (const QWidget *control : panel->findChildren<QWidget *>()) {
+                const QPoint center = control->mapTo(m_overlay, control->rect().center());
+                if (control->isVisible() && m_overlay->childAt(center) == control)
+                    places.append(center);
+            }
+            for (const QPoint &place : places) {
+                moveTo({200, 150});
+                const bool imageHasOwnPointer = pointer() != Qt::ArrowCursor;
+                moveTo(place);
+                leave();
+                if (!imageHasOwnPointer || pointer() != Qt::ArrowCursor)
+                    wrong.append(QStringLiteral("%1,%2").arg(place.x()).arg(place.y()));
+            }
+        }
+        return wrong.join(u' ');
+    };
+
+    QCOMPARE(wrongPlaces(), QString());
+    for (const ToolSpec &spec : toolSpecs()) {
+        const auto name = qPrintable(spec.name());
+        // 鼠标停在刚点过的工具栏上。
+        pointAt(toolbar());
+        QVERIFY2(openTool(spec), name);
+        // 从下拉菜单选的工具，菜单关闭后系统会告诉程序鼠标回到了工具栏上。
+        QCoreApplication::processEvents();
+        QVERIFY2(m_overlay->cursor().shape() == Qt::ArrowCursor, name);
+        const QString wrong = wrongPlaces();
+        QVERIFY2(wrong.isEmpty(), qPrintable(spec.name() + u' ' + wrong));
+    }
+
+    // 点工具栏上的下拉箭头。
+    closeTool();
+    for (QToolButton *button : toolbar()->findChildren<QToolButton *>()) {
+        if (!button->menu())
+            continue;
+        QStyleOptionToolButton option;
+        option.initFrom(button);
+        option.features = QStyleOptionToolButton::MenuButtonPopup;
+        option.subControls = QStyle::SC_ToolButton | QStyle::SC_ToolButtonMenu;
+        const QRect arrow =
+            button->style()->subControlRect(QStyle::CC_ToolButton, &option, QStyle::SC_ToolButtonMenu, button);
+        const QPoint place = button->mapTo(m_overlay, arrow.center());
+        moveTo({200, 150});
+        moveTo(place);
+        QTest::mouseClick(window, Qt::LeftButton, {}, place);
+        QVERIFY(button->menu()->isVisible());
+        leave();
+        QCOMPARE(pointer(), Qt::ArrowCursor);
+        button->menu()->close();
+    }
+}
+
+// 控件自带的右键菜单会被截图窗口盖住：看不见，却接走之后的点击和按键。
+void StyleTest::controlsHaveNoHiddenMenus()
+{
+    // 像系统那样把右键交给 window：先移到 pos，再按下和松开。QTest 直接发给控件的点击不会带出右键菜单。
+    const auto rightClick = [](const QWidget *window, const QPoint &pos) {
+        QTest::mouseMove(window->windowHandle(), pos);
+        QTest::mouseClick(window->windowHandle(), Qt::RightButton, {}, pos);
+    };
+    // 在 window 里每个点得到的控件上点右键，返回弹出了菜单的控件，没有时为空。
+    const auto menusIn = [&](const QWidget *window) {
+        QList<QPointer<QWidget>> controls;
+        for (QWidget *control : window->findChildren<QWidget *>())
+            controls.append(control);
+        QStringList opened;
+        for (const QPointer<QWidget> &control : controls) {
+            // 前面的点击可能收起了它所在的面板。
+            if (!control || !control->isVisible() || control->window() != window)
+                continue;
+            const QPoint center = control->mapTo(window, control->rect().center());
+            if (window->childAt(center) != control)
+                continue;
+            rightClick(window, center);
+            if (QWidget *menu = QApplication::activePopupWidget(); menu && menu != window) {
+                menu->close();
+                opened.append(QString("%1 %2").arg(control->metaObject()->className(), control->objectName()));
+            }
+        }
+        return opened.join("、");
+    };
+    for (const ToolSpec &spec : toolSpecs()) {
+        QVERIFY2(openTool(spec), qPrintable(spec.name()));
+        for (int variant = 0; variant < spec.variants.size(); ++variant) {
+            variantButtons()[variant]->click();
+            QCOMPARE(menusIn(m_overlay), QString());
+        }
+    }
+    // 选色面板是从二级菜单弹出的另一个窗口。
+    QWidget *picker = openColorPicker();
+    QCOMPARE(menusIn(picker), QString());
+    QVERIFY(picker->isVisible());
+    picker->close();
+
+    // 在输入框上点过右键，接下来的第一次点击就起作用。
+    openShape(Tool::Rectangle, kOutlined);
+    rightClick(m_overlay, cornerRadiusInput()->mapTo(m_overlay, cornerRadiusInput()->rect().center()));
+    QTest::mouseClick(m_overlay->windowHandle(), Qt::LeftButton, {},
+                      variantButtons()[kFilled]->mapTo(m_overlay, variantButtons()[kFilled]->rect().center()));
+    QVERIFY(variantButtons()[kFilled]->isChecked());
+
+    // 贴图上也一样，只有点图片才弹出贴图的菜单。
+    PinnedImage *pin = pinSelection(plainFrame());
+    annotatePin(pin);
+    QVERIFY(openTool(toolSpec(Tool::Rectangle)));
+    QCOMPARE(menusIn(pin), QString());
+    rightClick(pin, pin->rect().center());
+    QVERIFY(qobject_cast<QMenu *>(QApplication::activePopupWidget()));
+    QApplication::activePopupWidget()->close();
 }
 
 // 旁白切换按钮时不经过鼠标点击，也要马上生效。

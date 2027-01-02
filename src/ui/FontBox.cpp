@@ -103,7 +103,6 @@ FontBox::FontBox(QWidget *parent)
     , m_list(new List(parent->window()))
 {
     setFocusPolicy(Qt::NoFocus);
-    setContextMenuPolicy(Qt::NoContextMenu);
     setFixedWidth(kWidth);
     const QAction *arrow = addAction(createIcon(QStringLiteral(":/icons/chevron-down.svg")), TrailingPosition);
     connect(arrow, &QAction::triggered, this, [this] {

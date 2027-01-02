@@ -83,6 +83,8 @@ protected:
     // 现在要显示在工具栏下面的二级菜单，没有时为空。
     virtual QWidget *openMenu() const;
 
+    bool eventFilter(QObject *object, QEvent *event) override;
+    bool event(QEvent *event) override;
     void mousePressEvent(QMouseEvent *event) override;
     void mouseMoveEvent(QMouseEvent *event) override;
     void mouseReleaseEvent(QMouseEvent *event) override;
@@ -95,9 +97,6 @@ protected:
     QRectF visibleArea() const { return QRectF(frame()).translated(-canvasOffset()); }
     // 从 m_pressPos 到 event 只移动了几个像素，可能是点击时手抖。用按键移动的不算。
     bool isJitter(const QMouseEvent *event) const;
-    // pos 是否在工具栏或二级菜单上。面板里按钮之间的空白、分隔线和禁用的控件不处理鼠标，
-    // 点击会传到这个窗口，不能当成点在图片上。
-    bool isOnPanel(const QPointF &pos) const;
     virtual Target targetAt(const QPointF &pos) const;
     // 工具栏和二级菜单放在哪里。用户拖动过工具栏时放在拖到的地方，没有时放在 framed 旁边。framed 是全局坐标。
     PanelPlaces panelPlaces(const QRect &framed) const;
@@ -162,6 +161,8 @@ private:
         QList<QRect> lines;
     };
 
+    // 窗口里的 pos 是否在工具栏、二级菜单这些盖在图片上面的控件上。
+    bool isOnPanel(const QPointF &pos) const;
     // 删除选中的标注，没有选中的标注时什么也不做。
     void deleteSelectedAnnotation();
     // 识别会被导出的画面，给里面的隐私信息打码。识别时可以继续操作。
@@ -198,6 +199,8 @@ private:
 
     // 正在显示的二级菜单，没有时为空。
     QWidget *m_shownMenu = nullptr;
+    // 按在面板上、还没有松开的鼠标键。
+    Qt::MouseButtons m_pressedOnPanel;
     qreal m_displayScale = 1;
     // 把 sRGB 颜色换算到图片的色彩空间，也就是所在显示器的色彩空间。
     QColorTransform m_toDisplay;

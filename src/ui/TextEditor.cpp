@@ -27,7 +27,6 @@ TextEditor::TextEditor(QWidget *parent)
     setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     viewport()->setAutoFillBackground(false);
-    setContextMenuPolicy(Qt::NoContextMenu);
     setAcceptRichText(false);
     setCursorWidth(2);
     // 只在 start() 里拿到焦点。滑杆把焦点让给输入框时，这个策略也让点击滑杆不影响正在进行的输入。
