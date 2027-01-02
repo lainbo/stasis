@@ -26,14 +26,14 @@ inline constexpr int kSwitchDuration = 220;
 // - easeOutSoft()：比 easeOut() 稍缓的减速尾巴，用于顶部抽屉类窗口上下滑入；
 // - easeInOut()：自然起步、顺滑减速，用于导航条与标签选中底色块的滑动；
 // - easeExit()：轻快离场，用于收起与退场；
-// - ease()：Motion 的默认曲线，用于鼠标停留时的底色；
-// - backOut()：Motion 的同名曲线，稍微冲过终点再回来，用于开关的圆钮。
+// - easeOutEven()：Motion 自带的 easeOut，一开始就走、中间走得匀，用于开关；
+// - ease()：Motion 的默认曲线，用于鼠标停留时的底色。
 QEasingCurve easeOut();
 QEasingCurve easeOutSoft();
+QEasingCurve easeOutEven();
 QEasingCurve easeInOut();
 QEasingCurve easeExit();
 QEasingCurve ease();
-QEasingCurve backOut();
 
 // 自己画的过渡：从现在的值平滑变到新的值，中途改变目标时接着现在的值走。值可以是数或矩形。
 class Motion : public QVariantAnimation {

@@ -451,6 +451,11 @@ QEasingCurve easeOutSoft()
     return cubicBezier(0.22, 0.88, 0.36, 1.0);
 }
 
+QEasingCurve easeOutEven()
+{
+    return cubicBezier(0.0, 0.0, 0.58, 1.0);
+}
+
 QEasingCurve easeInOut()
 {
     return cubicBezier(0.32, 0.72, 0.0, 1.0);
@@ -464,11 +469,6 @@ QEasingCurve easeExit()
 QEasingCurve ease()
 {
     return cubicBezier(0.25, 0.1, 0.35, 1.0);
-}
-
-QEasingCurve backOut()
-{
-    return cubicBezier(0.33, 1.53, 0.69, 0.99);
 }
 
 Motion::Motion(QWidget *widget, const QVariant &value)

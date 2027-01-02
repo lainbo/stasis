@@ -33,9 +33,8 @@ constexpr QSizeF kTrackSize(38, 22);
 constexpr qreal kThumbSize = 18;
 // 圆钮和轨道的边之间的空隙。
 constexpr qreal kThumbInset = 2;
-// 按住时圆钮拉长这么多。
-constexpr qreal kThumbStretch = 4;
-constexpr int kSwitchDuration = 260;
+// 再长点了就不跟手，再短看不清颜色被拉开。
+constexpr int kSwitchDuration = 180;
 // 滚轮每转一格，页面用这么久滚到位。
 constexpr int kScrollDuration = 200;
 
@@ -89,7 +88,7 @@ protected:
     void nextCheckState() override
     {
         QCheckBox::nextCheckState();
-        m_thumb.play(isChecked() ? 1.0 : 0.0, kSwitchDuration, ui::backOut());
+        m_thumb.play(isChecked() ? 1.0 : 0.0, kSwitchDuration, ui::easeOutEven());
     }
 
     // 显示已有的设置时直接停在那里。
@@ -112,15 +111,23 @@ protected:
                            kTrackSize);
         painter.setPen(Qt::NoPen);
         painter.setOpacity(isEnabled() ? 1 : 0.4);
-        painter.setBrush(ui::mixed(ui::withOpacity(palette().color(QPalette::Active, QPalette::WindowText), 0.15),
-                                   palette().color(QPalette::Accent), std::clamp(m_thumb.value(), 0.0, 1.0)));
-        painter.drawRoundedRect(track, track.height() / 2, track.height() / 2);
-        const qreal length = kThumbSize + (isDown() ? kThumbStretch : 0);
-        const QRectF thumb(track.x() + kThumbInset + m_thumb.value() * (track.width() - 2 * kThumbInset - length),
-                           track.y() + kThumbInset, length, kThumbSize);
+        const qreal radius = track.height() / 2;
+        const qreal on = m_thumb.value();
+        // 全部盖住以后不画，半透明时不会透出来。
+        if (on < 1) {
+            painter.setBrush(ui::withOpacity(palette().color(QPalette::Active, QPalette::WindowText), 0.15));
+            painter.drawRoundedRect(track, radius, radius);
+        }
+        const QRectF thumb(track.x() + kThumbInset + on * (track.width() - 2 * kThumbInset - kThumbSize),
+                           track.y() + kThumbInset, kThumbSize, kThumbSize);
+        // 圆钮拉着一层颜色从左边展开，越往右越深，还没到的地方露出底槽。
+        QRectF pulled = track;
+        pulled.setRight(thumb.right() + kThumbInset);
+        painter.setBrush(ui::withOpacity(palette().color(QPalette::Accent), on));
+        painter.drawRoundedRect(pulled, radius, radius);
         ui::drawShadow(&painter, thumb, kThumbSize / 2);
         painter.setBrush(Qt::white);
-        painter.drawRoundedRect(thumb, kThumbSize / 2, kThumbSize / 2);
+        painter.drawEllipse(thumb);
         if (hasFocus() && window()->testAttribute(Qt::WA_KeyboardFocusChange))
             ui::drawFocus(&painter, rect().adjusted(3, 3, -3, -3), 8, palette());
     }

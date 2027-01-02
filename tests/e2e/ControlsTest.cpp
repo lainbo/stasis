@@ -24,6 +24,8 @@ private slots:
     void optionsAreSwitches_data() { everyAppearance_data(); }
     void optionsAreSwitches();
     void switchSlides();
+    void switchPullsColorAlong_data() { everyAppearance_data(); }
+    void switchPullsColorAlong();
     void choicesShareOneRow();
     void choicesFollowArrowKeys();
     void numbersStepAtBothSides();
@@ -99,6 +101,57 @@ void ControlsTest::switchSlides()
     QCOMPARE(option->grab().toImage(), early);
     finishFades(m_settings.get());
     QCOMPARE(option->grab().toImage(), off);
+}
+
+// 圆钮像拉开一块布那样带着底色展开：它经过的地方盖上颜色，越往右越深，还没到的地方仍然是原来的底槽。按住时不变形。
+void ControlsTest::switchPullsColorAlong()
+{
+    QFETCH(bool, isDark);
+    FakeAppearance::current->changeSystem(isDark ? Qt::ColorScheme::Dark : Qt::ColorScheme::Light);
+    openSettingsPage("截图");
+    QCheckBox *option = settingsOption("复制时也保存一份");
+    const QPoint place(10, 10);
+    const auto shown = [&] { return option->grab().toImage(); };
+    // 底槽最左边和最右边，圆钮停在两头时也盖不住的地方。
+    const auto ends = [&] {
+        const QImage image = shown();
+        const auto at = [&](int x) {
+            return image.pixelColor(QPoint(x, option->height() / 2) * image.devicePixelRatio());
+        };
+        return std::pair(at(option->width() - 53), at(option->width() - 18));
+    };
+    const auto distance = [](const QColor &a, const QColor &b) {
+        return std::abs(a.red() - b.red()) + std::abs(a.green() - b.green()) + std::abs(a.blue() - b.blue());
+    };
+    const QImage off = shown();
+    // 圆钮停在左边时，右边露出来的是底槽原来的颜色。左边有圆钮的阴影。
+    const QColor track = ends().second;
+
+    QTest::mousePress(option, Qt::LeftButton, {}, place);
+    QCOMPARE(difference(shown(), off), "");
+    QTest::mouseRelease(option, Qt::LeftButton, {}, place);
+    auto *slide = runningAnimation(option, "stasisMotion");
+    QVERIFY(slide);
+    int before = distance(track, accentColor());
+    for (const int percent : {15, 30, 45}) {
+        slide->setCurrentTime(slide->duration() * percent / 100);
+        const auto [left, right] = ends();
+        QVERIFY(distance(left, accentColor()) < before);
+        before = distance(left, accentColor());
+        QCOMPARE(right, track);
+    }
+    finishFades(m_settings.get());
+    QCOMPARE(ends().first, accentColor());
+    // 右边有圆钮的阴影，稍微暗一点。
+    QVERIFY(distance(ends().second, accentColor()) < 60);
+
+    const QImage on = shown();
+    QTest::mousePress(option, Qt::LeftButton, {}, place);
+    QCOMPARE(difference(shown(), on), "");
+    QTest::mouseRelease(option, Qt::LeftButton, {}, place);
+    finishFades(m_settings.get());
+    QCOMPARE(difference(shown(), off), "");
+    FakeAppearance::current->changeSystem(Qt::ColorScheme::Light);
 }
 
 // 格式和外观各排成一行，选中的底色不同，下面写着选中的格式有什么特点。
