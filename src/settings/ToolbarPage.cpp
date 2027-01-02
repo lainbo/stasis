@@ -47,6 +47,7 @@ public:
         setText(button.name);
         setFocusPolicy(Qt::NoFocus);
         setAttribute(Qt::WA_Hover);
+        setCursor(Qt::PointingHandCursor);
         if (!button.icon.isEmpty())
             setIcon(QIcon(button.icon));
         if (showsName) {
@@ -213,7 +214,7 @@ private:
 };
 
 ToolbarPage::ToolbarPage()
-    : m_restoreButton(new QPushButton(tr("settings.restoreDefaults"), this))
+    : m_restoreButton(createButton(tr("settings.restoreDefaults"), this))
     , m_dragged(new QLabel(this))
 {
     m_restoreButton->setObjectName("restoreToolbar");

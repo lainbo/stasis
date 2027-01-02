@@ -22,6 +22,7 @@
 
 #include <QComboBox>
 #include <QHBoxLayout>
+#include <QHoverEvent>
 #include <QListWidget>
 #include <QPainter>
 #include <QScreen>
@@ -125,6 +126,16 @@ protected:
         painter.drawRoundedRect(m_indicator.rect(), kMenuItemRadius, kMenuItemRadius);
         painter.end();
         QListWidget::paintEvent(event);
+    }
+
+    bool viewportEvent(QEvent *event) override
+    {
+        // 最后一项下面的空处点了没有反应，仍然是箭头。
+        if (event->type() == QEvent::HoverEnter || event->type() == QEvent::HoverMove) {
+            const QPoint pos = static_cast<QHoverEvent *>(event)->position().toPoint();
+            viewport()->setCursor(indexAt(pos).isValid() ? Qt::PointingHandCursor : Qt::ArrowCursor);
+        }
+        return QListWidget::viewportEvent(event);
     }
 
 private:

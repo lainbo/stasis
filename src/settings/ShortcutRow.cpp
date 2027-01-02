@@ -46,6 +46,7 @@ public:
         , m_icon(path)
     {
         setFixedSize(sizeHint().height(), sizeHint().height());
+        setCursor(Qt::PointingHandCursor);
     }
 
 protected:
@@ -68,7 +69,7 @@ ShortcutRow::ShortcutRow(Command command, QWidget *parent)
     , m_command(std::move(command))
     , m_field(new ui::ShortcutField(this))
     , m_restoreButton(new IconButton(QStringLiteral(":/icons/restore-default.svg"), this))
-    , m_clearButton(new QPushButton(tr("settings.shortcuts.clear"), this))
+    , m_clearButton(createButton(tr("settings.shortcuts.clear"), this))
     , m_problem(createProblem(this))
 {
     m_restoreButton->setObjectName("restore");

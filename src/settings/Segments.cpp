@@ -48,6 +48,7 @@ public:
         , m_row(row)
     {
         setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+        setCursor(Qt::PointingHandCursor);
         QFont font = this->font();
         font.setWeight(QFont::Medium);
         setFont(font);

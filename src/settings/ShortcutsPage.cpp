@@ -33,6 +33,7 @@ public:
         QFont font = this->font();
         font.setWeight(QFont::Medium);
         setFont(font);
+        setCursor(Qt::PointingHandCursor);
     }
 
     // 在下方列表抓完快照之后再启动滑动，避免第一帧被抓图阻塞导致跳帧。
@@ -79,7 +80,7 @@ ShortcutsPage::ShortcutsPage(GlobalShortcuts *globalShortcuts)
     , m_tabs(new TabBar(this))
     , m_stack(new QStackedWidget(this))
 {
-    auto *restoreButton = new QPushButton(tr("settings.shortcuts.restoreAll"), this);
+    QPushButton *restoreButton = createButton(tr("settings.shortcuts.restoreAll"), this);
     restoreButton->setObjectName("restoreDefaults");
     QVBoxLayout *header =
         createHeader(this, tr("settings.shortcuts.title"), restoreButton, tr("settings.shortcuts.hint"));

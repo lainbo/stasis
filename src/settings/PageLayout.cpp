@@ -64,6 +64,7 @@ public:
         , m_thumb(this, 0.0)
     {
         setMinimumHeight(kRowHeight);
+        setCursor(Qt::PointingHandCursor);
         QSizePolicy policy(QSizePolicy::Expanding, QSizePolicy::Preferred);
         policy.setHeightForWidth(!note.isEmpty());
         setSizePolicy(policy);
@@ -272,6 +273,13 @@ QLabel *createProblem(QWidget *parent)
     return label;
 }
 
+QPushButton *createButton(const QString &text, QWidget *parent)
+{
+    auto *button = new QPushButton(text, parent);
+    button->setCursor(Qt::PointingHandCursor);
+    return button;
+}
+
 QLabel *addGroup(QVBoxLayout *layout, const QString &title, const QString &detail)
 {
     if (layout->count() > 0)
@@ -328,7 +336,7 @@ QLabel *addDirectory(Card *card, const QString &dialogTitle, QString (*directory
                      void (*setDirectory)(const QString &))
 {
     auto *label = new PathLabel(card);
-    auto *button = new QPushButton(tr("settings.changeDirectory"), card);
+    QPushButton *button = createButton(tr("settings.changeDirectory"), card);
     addRow(card, tr("settings.saveTo"), label, button);
     label->setPath(directory());
     QObject::connect(button, &QPushButton::clicked, label, [label, dialogTitle, directory, setDirectory] {

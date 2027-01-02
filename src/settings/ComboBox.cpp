@@ -17,6 +17,8 @@ ComboBox::ComboBox(QWidget *parent)
     : QComboBox(parent)
     , m_list(new QMenu(this))
 {
+    setCursor(Qt::PointingHandCursor);
+    m_list->setCursor(Qt::PointingHandCursor);
     ui::applyPanelMenuStyle(m_list, false);
     // 列表展开时点下拉框是收起，这一下不再交给下拉框，不然会马上又展开。
     m_list->setNoReplayFor(this);

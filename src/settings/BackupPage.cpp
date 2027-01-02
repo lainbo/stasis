@@ -12,6 +12,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QPushButton>
+#include <QToolButton>
 #include <QVBoxLayout>
 
 #include <utility>
@@ -54,10 +55,10 @@ BackupPage::BackupPage()
     m_restored->hide();
     groups->addWidget(m_restored);
     Card *file = addCard(groups);
-    auto *exportButton = new QPushButton(tr("settings.backup.export.button"), file);
+    QPushButton *exportButton = createButton(tr("settings.backup.export.button"), file);
     connect(exportButton, &QPushButton::clicked, this, &BackupPage::exportFile);
     addRow(file, tr("settings.backup.export"), nullptr, exportButton);
-    auto *importButton = new QPushButton(tr("settings.backup.import.button"), file);
+    QPushButton *importButton = createButton(tr("settings.backup.import.button"), file);
     connect(importButton, &QPushButton::clicked, this, &BackupPage::importFile);
     addRow(file, tr("settings.backup.import"), nullptr, importButton);
 
@@ -144,6 +145,8 @@ void BackupPage::addLogin(Card *card)
     m_password = addField(card, tr("settings.backup.server.password"), QStringLiteral("password"));
     m_showsPassword = m_password->addAction(QIcon(), QLineEdit::TrailingPosition);
     m_showsPassword->setCheckable(true);
+    // 眼睛是 Qt 放在输入框里的按钮。
+    m_password->findChild<QToolButton *>()->setCursor(Qt::PointingHandCursor);
     const auto showPassword = [this](bool shows) {
         m_password->setEchoMode(shows ? QLineEdit::Normal : QLineEdit::Password);
         // 图标和提示都是点了以后的效果。
@@ -154,7 +157,7 @@ void BackupPage::addLogin(Card *card)
     };
     showPassword(false);
     connect(m_showsPassword, &QAction::toggled, this, showPassword);
-    auto *button = new QPushButton(tr("settings.backup.server.connect"), card);
+    QPushButton *button = createButton(tr("settings.backup.server.connect"), card);
     connect(button, &QPushButton::clicked, this, &BackupPage::connectServer);
     for (const QLineEdit *field : {m_address, m_user, m_password})
         connect(field, &QLineEdit::returnPressed, this, &BackupPage::connectServer);
@@ -164,14 +167,14 @@ void BackupPage::addLogin(Card *card)
 void BackupPage::addAccount(Card *card)
 {
     m_folder = createNote({}, card);
-    auto *disconnectButton = new QPushButton(tr("settings.backup.server.disconnect"), card);
+    QPushButton *disconnectButton = createButton(tr("settings.backup.server.disconnect"), card);
     connect(disconnectButton, &QPushButton::clicked, this, &BackupPage::disconnectServer);
     addRow(card, tr("settings.backup.server.folder"), m_folder, disconnectButton);
-    auto *uploadButton = new QPushButton(tr("settings.backup.upload.button"), card);
+    QPushButton *uploadButton = createButton(tr("settings.backup.upload.button"), card);
     connect(uploadButton, &QPushButton::clicked, this, &BackupPage::upload);
     m_time = createNote({}, card);
     addRow(card, tr("settings.backup.upload"), m_time, uploadButton);
-    m_restoreButton = new QPushButton(tr("settings.backup.restore.button"), card);
+    m_restoreButton = createButton(tr("settings.backup.restore.button"), card);
     connect(m_restoreButton, &QPushButton::clicked, this, &BackupPage::download);
     addRow(card, tr("settings.backup.download"), nullptr, m_restoreButton);
     showBackup(std::nullopt);

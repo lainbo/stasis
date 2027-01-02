@@ -38,7 +38,7 @@ MosaicPage::MosaicPage()
     : m_content(new ScrollingContent)
     , m_card(new Card(m_content->widget()))
 {
-    auto *addButton = new QPushButton(tr("settings.mosaic.add"), this);
+    QPushButton *addButton = createButton(tr("settings.mosaic.add"), this);
     connect(addButton, &QPushButton::clicked, this, &MosaicPage::addRule);
     createHeader(this, tr("settings.mosaic.title"), addButton, tr("settings.mosaic.hint"));
     layout()->addWidget(m_content);
@@ -88,7 +88,7 @@ QLineEdit *MosaicPage::addRow(const QString &rule)
     auto *field = new QLineEdit(rule, row);
     field->setFont(ruleFont());
     field->setPlaceholderText(tr("settings.mosaic.placeholder").arg(exampleMosaicRule()));
-    auto *deleteButton = new QPushButton(tr("settings.mosaic.delete"), row);
+    QPushButton *deleteButton = createButton(tr("settings.mosaic.delete"), row);
     // 空的框没有可删的，隐藏时留着位置，开始输入后框的宽度不变。
     QSizePolicy policy = deleteButton->sizePolicy();
     policy.setRetainSizeWhenHidden(true);

@@ -63,6 +63,8 @@ QLabel *createDetail(const QString &text, QWidget *parent);
 QLabel *createNote(const QString &text, QWidget *parent);
 // 说明用户输入的内容有什么问题的一行字，平时不显示。
 QLabel *createProblem(QWidget *parent);
+// 页面里写着文字的按钮，鼠标移上去是手形。
+QPushButton *createButton(const QString &text, QWidget *parent);
 
 // 在 layout 里开始一组新的内容：标题和下面的说明。返回说明，detail 为空时没有。
 QLabel *addGroup(QVBoxLayout *layout, const QString &title, const QString &detail = {});

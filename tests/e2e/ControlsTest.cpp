@@ -8,13 +8,18 @@
 #include <QCursor>
 #include <QDir>
 #include <QLabel>
+#include <QLineEdit>
+#include <QListWidget>
+#include <QMenu>
 #include <QPushButton>
 #include <QRadioButton>
 #include <QScrollArea>
 #include <QScrollBar>
 #include <QSettings>
 #include <QSpinBox>
+#include <QTabBar>
 #include <QTemporaryDir>
+#include <QWindow>
 
 // 设置、拼图和剪辑窗口里的控件：样子、鼠标和键盘的操作。
 class ControlsTest : public Fixture {
@@ -32,6 +37,7 @@ private slots:
     void pageScrollsWithBar();
     void folderUsesFreeWidth();
     void buttonsReactToMouse();
+    void clickablePartsShowHand();
     void focusIsShown();
     void mainButtonStandsOut_data() { everyAppearance_data(); }
     void mainButtonStandsOut();
@@ -292,6 +298,71 @@ void ControlsTest::buttonsReactToMouse()
     QTest::mouseRelease(button, Qt::LeftButton, {}, QPoint(-40, -40));
     QCursor::setPos(0, 0);
     QTRY_COMPARE(qGray(colorAt(button, inside).rgb()), usual);
+}
+
+// 设置里能点的地方，鼠标移上去是手形。输入框里是文字光标，停用的控件和只给人看的内容上是箭头。
+void ControlsTest::clickablePartsShowHand()
+{
+    // 鼠标移到 widget 里的 pos 以后，窗口显示的是哪种指针。
+    const auto cursorAt = [](const QWidget *widget, const QPoint &pos) {
+        QCursor::setPos(widget->mapToGlobal(pos));
+        QCoreApplication::processEvents();
+        return widget->window()->windowHandle()->cursor().shape();
+    };
+    QStringList wrong;
+    const auto check = [&](const QWidget *widget, const QPoint &pos, Qt::CursorShape expected) {
+        if (const Qt::CursorShape shape = cursorAt(widget, pos); shape != expected)
+            wrong.append(QString("%1 %2：%3，应该是 %4")
+                             .arg(widget->metaObject()->className(), widget->property("text").toString())
+                             .arg(shape)
+                             .arg(expected));
+    };
+    openSettings();
+    const auto *menu = m_settings->findChild<QListWidget *>();
+    for (int row = 0; row < menu->count(); ++row) {
+        const QPoint item = menu->visualItemRect(menu->item(row)).center();
+        check(menu->viewport(), item, Qt::PointingHandCursor);
+        // 最后一项下面的空处点了没有反应。
+        check(menu->viewport(), menu->viewport()->rect().bottomLeft() + QPoint(20, -5), Qt::ArrowCursor);
+        QTest::mouseClick(menu->viewport(), Qt::LeftButton, {}, item);
+        finishFades(m_settings.get());
+        for (const QWidget *widget : m_settings->findChildren<QWidget *>()) {
+            // 工具栏的预览不能操作。
+            if (!widget->isVisible() || m_settings->findChild<QWidget *>("toolbarPreview")->isAncestorOf(widget))
+                continue;
+            for (QScrollArea *area : m_settings->findChildren<QScrollArea *>()) {
+                if (area->isAncestorOf(widget))
+                    area->ensureWidgetVisible(const_cast<QWidget *>(widget));
+            }
+            const QPoint center = widget->rect().center();
+            const auto *label = qobject_cast<const QLabel *>(widget);
+            if (qobject_cast<const QAbstractButton *>(widget) || qobject_cast<const QComboBox *>(widget)
+                || qobject_cast<const QTabBar *>(widget)) {
+                check(widget, center, widget->isEnabled() ? Qt::PointingHandCursor : Qt::ArrowCursor);
+            } else if (qobject_cast<const QSpinBox *>(widget)) {
+                check(widget, {12, center.y()}, Qt::PointingHandCursor);
+                check(widget, {widget->width() - 12, center.y()}, Qt::PointingHandCursor);
+            } else if (qobject_cast<const QLineEdit *>(widget)) {
+                check(widget, center, Qt::IBeamCursor);
+            } else if (label && !qobject_cast<const QAbstractButton *>(label->parentWidget())) {
+                check(widget, center, label->text().contains("<a ") ? Qt::PointingHandCursor : Qt::ArrowCursor);
+            }
+        }
+    }
+    // 展开的列表，和改快捷键时才出现的按钮。
+    openSettingsPage("通用");
+    const QMenu *list = openList(m_settings->findChild<QComboBox *>("language"));
+    QVERIFY(list);
+    check(list, list->actionGeometry(list->actions().last()).center(), Qt::PointingHandCursor);
+    openShortcuts();
+    changeShortcut("箭头", Qt::Key_F5);
+    startChanging("箭头");
+    for (const char *name : {"restore", "clear"}) {
+        const auto *button = shortcutRow("箭头")->findChild<QPushButton *>(name);
+        QVERIFY2(button->isVisible(), name);
+        check(button, button->rect().center(), Qt::PointingHandCursor);
+    }
+    QVERIFY2(wrong.isEmpty(), qPrintable(wrong.join('\n')));
 }
 
 // 用 Tab 键移动时，控件四周画出强调色的框。用鼠标点的时候不画。

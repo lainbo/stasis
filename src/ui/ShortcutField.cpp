@@ -42,6 +42,7 @@ ShortcutField::ShortcutField(QWidget *parent)
     setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
     // 鼠标移进移出时重画。
     setAttribute(Qt::WA_Hover);
+    setCursor(Qt::PointingHandCursor);
     connect(this, &QAbstractButton::clicked, this, &ShortcutField::start);
 }
 

@@ -29,7 +29,7 @@ constexpr qreal kNotesIndent = 18;
 
 UpdatePage::UpdatePage(Updater *updater)
     : m_updater(updater)
-    , m_checkButton(new QPushButton(tr("settings.updates.check"), this))
+    , m_checkButton(createButton(tr("settings.updates.check"), this))
 {
     m_checkButton->setObjectName("check");
     createHeader(this, tr("settings.updates.title"), m_checkButton,
@@ -44,7 +44,7 @@ UpdatePage::UpdatePage(Updater *updater)
     m_status = new QLabel(row);
     m_status->setObjectName("status");
     m_status->setWordWrap(true);
-    m_updateButton = new QPushButton(row);
+    m_updateButton = createButton({}, row);
     m_updateButton->setObjectName("update");
     m_effect = createDetail({}, row);
     m_effect->setObjectName("effect");

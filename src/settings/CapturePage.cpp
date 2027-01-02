@@ -33,6 +33,8 @@ public:
     {
         // 滚轮也不会让光标进到里面。
         setFocusPolicy(Qt::StrongFocus);
+        // 两边的加号和减号用它，中间的输入框有自己的。
+        setCursor(Qt::PointingHandCursor);
     }
 
 protected:
@@ -124,7 +126,7 @@ CapturePage::CapturePage(CaptureHistory &history, ScreenshotArchive &archive)
                                 ScreenshotArchive::kMaxLimit, archive.limit(), tr("settings.archive.limit.hint"));
     count->setObjectName(QStringLiteral("archiveLimit"));
     connect(count, &QSpinBox::valueChanged, this, [&archive](int value) { archive.setLimit(value); });
-    auto *clear = new QPushButton(tr("settings.archive.clear.button"), archiveCard);
+    QPushButton *clear = createButton(tr("settings.archive.clear.button"), archiveCard);
     connect(clear, &QPushButton::clicked, this, [&archive] {
         if (ui::confirm(tr("settings.archive.clear.confirm"), tr("settings.archive.clear.detail"),
                         tr("settings.archive.clear.action")))
