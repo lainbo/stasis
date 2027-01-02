@@ -36,7 +36,7 @@
       "name": "debug",
       "configurePreset": "debug",
       "output": { "outputOnFailure": true },
-      "execution": { "jobs": 3 }
+      "execution": { "jobs": 6 }
     }
   ],
   "workflowPresets": [

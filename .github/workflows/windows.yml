@@ -46,7 +46,12 @@ jobs:
 
       - name: 构建并运行测试
         if: matrix.task == 'test'
-        run: cmake --workflow --preset debug
+        # 这里的核心少，同时运行 6 个时，最慢的测试可能超过 120 秒的上限。
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          cmake --preset debug
+          cmake --build --preset debug
+          ctest --preset debug -j 3
 
       # 这里的系统是 Windows Server，默认没有录屏用的媒体组件，package.ps1 会把它当成缺少的库。
       - name: 安装媒体组件
